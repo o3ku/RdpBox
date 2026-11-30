@@ -237,3 +237,187 @@
      `dataLen < 4` 拒收（WARN+ERROR_INVALID_DATA）；发送侧 `cliprdr_main.c:72` 线上 dataLen
      仍由实写回填——我们的 fail 响应形态（基载 8/cbRequested 0）在 3.32.1 同样正确。
 6. 结构性重构：P2-4 → P2-1 → P2-2（先搬目录再抽公共逻辑，否则抽完还得搬）
+
+## 性能专项：内存 / CPU 效率与代码简洁度（2026-11-30 走查）
+
+> 触发问题：「这个仓库的代码，对内存、CPU 的使用是否足够高效？代码是否足够简洁有用？」
+> 方法：全仓静态走查（帧路径、输入路径、剪贴板、持久化、更新、定时器、测试基建）+ 一次
+> `memcpy` 微基准，未在 Windows 上跑 GUI（容器无 MSVC/Qt/FreeRDP 运行时）。
+> 结论先说：**没有浪费型设计**（无忙等、无轮询风暴、无逐帧重分配、无泄漏面、无 TODO 债），
+> 但帧路径是「按整屏付费」的两段式实现，把常见小脏区负载的 CPU 放大了 1~2 个数量级；
+> 内存模型清晰可算（每会话 2 帧）却没有上限策略；简洁度的短板只有两处（QtMainWindow 单文件、
+> 测试可执行文件数量）。下面每条 = 一个可独立提交的改动。
+
+### 量级基线（先有数，再判「够不够」）
+
+帧缓冲 = `W × H × 4`；`memcpy` 实测（`g++ -O2`，本机 2 vCPU Xeon 8259CL，仅用于判断倍率）：
+
+| 分辨率 | 单帧 | 拷贝耗时 | 30 fps 纯拷贝占单核 |
+| --- | --- | --- | --- |
+| 1920×1080 | 7.91 MiB | 696 µs | 2.1 % |
+| 2560×1440 | 14.1 MiB | 1758 µs | 5.3 % |
+| 3840×2160 | 31.6 MiB | 6750 µs | 20.3 % |
+
+桌面机内存带宽通常 15–25 GB/s（上表这台共享 VM 只有 4.7–11 GB/s），绝对耗时约
+0.35 / 0.9 / 2.5 ms，比例同阶。**UI 侧还会再整屏读一次 + 写一次**（drawImage / SetDIBitsToDevice），
+所以「纯搬运」预算要按两倍算：1080p 4–6 % 单核、4K 30fps 30–40 % 单核。
+这就是当前实现的上界成本模型，也是下面 P4-1/P4-2 的依据。
+
+内存：每会话常驻 2 帧（worker 待展示 + UI 已展示），断线保留 1 帧（有意设计）。
+1080p → 16.6 MiB/会话；4K → 63 MiB/会话；无会话数/总内存上限。
+`FrameBufferMemory`（`FrameBufferMemory.h:10-29`）只做容量复用与「>2 倍且 >1 MiB 才缩容」，写得对。
+
+代码规模（`git ls-files` + `wc -l`）：src 24,812 行 / 157 文件（`.cpp`+`.h`）
+（common 11,507 / mfcui 7,876 / qtui 5,377），tests 6,725 行 / 62 文件。
+启发式统计约 807 个函数定义，中位 **10 行**，>100 行 7 个，>200 行 1 个；src 内 `TODO/FIXME/HACK` **0**；
+没有明显孤儿头（每个 `.h` 的文件名全仓至少有一处引用）。
+
+### 已经做对的部分（别误伤）
+
+- 帧交付：单 wake token（`RdpFrameWakeup`）+ generation 闸门 + `consumeFrame` 里 O(1) `swap`，
+  UI 侧不复制像素；MFC 收到帧消息先 `PeekMessage` 排干再 `Invalidate`（`RdpSessionViewMessages.cpp:82-89`），
+  Qt 靠 `update()` 合并 —— 帧风暴不会打爆消息队列。
+- 输入：鼠标移动 16 ms 合并 + `RdpMouseMoveCoalescer` 去重（MFC/Qt 同一份策略），
+  键盘走 router 纯逻辑类，物理键状态集中探测。
+- 剪贴板：格式列表只发不取（数据在 `ServerFormatDataRequest` 时才 `GlobalLock` 读），
+  且自带消息线程（`WindowsClipboardBackend.cpp:784`）——`clipboardTryOpenClipboard` 的
+  10×10 ms 重试（`:141-149`）不会卡 UI；重试上限明确，不是忙等。
+- 持久化：原子写（临时文件 + `MoveFileExW`，`AppPaths.cpp:58-85`）、日志 1 MiB 封顶（`:313-330`）、
+  窗口几何写机器本地状态文件而不是可能被 OneDrive 同步的 `profiles.json`。
+- 所有权：业务代码无裸 `new/delete`（仅 MFC 入口的 `frame` 与拖拽图两处，各有一句话说明）；
+  `unique_ptr`/`shared_ptr`/RAII 一致；freerdp context 单点释放。
+- 渲染路径零堆分配：Qt 的 `QImage` 只包装已有 buffer（`:345-349`），MFC 的 `BITMAPINFO` 在栈上
+  （`RdpSessionViewRendering.cpp:10-20`）；`WA_OpaquePaintEvent`/`OnEraseBkgnd` 省掉背景擦除。
+  （每次帧通知仍有 1~2 个小对象：Qt 的 queued lambda、MFC 的 `std::function` 拷贝；相对整帧拷贝可忽略。）
+
+### P4 问题清单
+
+- [ ] **P4-1 整帧 `memcpy` 在共享锁里做**（CPU 首恶 + 输入抖动，优先级最高）
+  - 位置：`FreeRdpProcess.cpp:1091-1145`（`writeFrameFromContext`：`:1114` 取 `m_d->mutex`，
+    `:1129` 整帧 memcpy）；同一把锁被 `state()`（`:760`）、`desktopSize()`（`:783`）、
+    `submit()`（`:867`）以及 UI 的 `consumeFrameIfNewer()`（`:772`）共用。
+  - 机理：UI 线程每帧消费、每次键鼠/状态查询都要拿这把锁，而 worker 持锁时长 = 一次整屏拷贝
+    （4K 在本机 6.75 ms，桌面机 ~2.5 ms）。帧率越高、分辨率越大，UI 被挡住的比例越高
+    （4K 30fps 约 20 % 的时间在锁上排队），表现为输入抖动、偶发卡顿，而不是稳定低帧率。
+  - 修法（两档，见 P4-2）：
+    - 止血档（小）：worker 独占一块 staging 帧，`memcpy` 在锁外做，完成后取锁 `swap` 进 pending、
+      `++generation`。锁内退回 O(1)。代价：多一块帧缓冲（1080p +8 MiB/会话，4K +32 MiB）。
+    - 推荐档：与 P4-2 合并做增量拷贝，锁内只拷脏矩形，内存不增加。
+  - 附带顺手项：`state()` 只是读一个 enum，可换 `std::atomic<State>`，把输入热路径从互斥锁上摘掉。
+
+- [ ] **P4-2 脏矩形被丢弃，每帧按整屏付费**（收益最大）
+  - 位置：`FreeRdpProcessNative.cpp:105-118`（`begin_paint` 直接 `invalid->null = TRUE; ninvalid = 0`）、
+    `:121-143`（`end_paint` 只看 `invalid->null` 就整帧 `nativefreerdp_copy_frame`）。
+  - 机理：一次输入一个字符（几十×几十像素）也触发一次 8–32 MiB 拷贝；滚动/光标闪烁同理。
+    FreeRDP 的 `hdc->hwnd->invalid` / `ninvalid` 在 `end_paint` 时点已经是本批次的脏区集合，
+    现在连读都没读就丢掉了。
+  - 修法：worker 持有一块常驻整帧 + 本批脏矩形列表，随 generation 一起发布；
+    UI 侧 `consumeFrame` 只把脏矩形从 worker 帧拷进自己那块显示帧（锁内字节数 ∝ 脏面积）。
+    退化条件：首帧 / 分辨率变化 / 闸门丢弃后 / UI 落后（generation 跨度 >1）时整帧拷贝一次。
+  - 量级：1080p 打字/滚动的每帧字节数从 8.3 MB 掉到几十 KB，**典型负载 CPU 直接降一到两个数量级**。
+  - 风险：中。需要 Windows GUI 手测（重连、缩放、断线保留末帧、切标签）；
+    `invalid/ninvalid` 语义需在目标 FreeRDP 版本（3.19 / 3.32）上确认后再落地。
+
+- [ ] **P4-3 UI 侧整窗重绘**
+  - 位置：`QtRdpSessionWidget.cpp:337-353`（`paintEvent` 无条件 `drawImage(rect(), image)`）、
+    `RdpSessionViewRendering.cpp:56-115`（整窗口 `SetDIBitsToDevice`/`StretchDIBits`）、
+    失效不带矩形（`RdpSessionViewMessages.cpp:88` 的 `Invalidate(FALSE)`、Qt 的 `update()`）。
+  - 修法：把 P4-2 的脏区透传到 UI（`update(rect)` / `InvalidateRect(&rect)`），缩放时按比例映射
+    并外扩 1 px（防插值边缘）。无脏区信息时保留整窗重绘即可。
+  - 附注：Qt 帧路径用 `QImage::Format_ARGB32` 包装 `PIXEL_FORMAT_BGRX32` 数据；`X` 位语义未定义，
+    且 ARGB32 会走 alpha 混合路径。改 `Format_RGB32`（忽略 alpha、走不透明快路径）更快也更准确，
+    与 MFC 的 `BI_RGB` 行为一致。注意只改帧路径，光标位图（`:723`）需要 alpha，不能动。
+
+- [ ] **P4-4 输入请求靠 10 ms 超时兜底（键鼠额外 0–10 ms 延迟）**
+  - 位置：`FreeRdpProcess.cpp:519`（`WaitForMultipleObjects(..., kEventWaitTimeoutMs=10)`）、
+    `:867-897`（`submit()` 只入队，**不 SetEvent**）、`:533`（醒来后才 `applyPendingRequests`）。
+  - 机理：会话空闲（无服务端刷新）时，一次按键要等 worker 的 10 ms 超时才会被应用，
+    平均 +5 ms、最坏 +10 ms，叠加在网络 RTT 上；LAN 场景里这是可感知的比例。
+    同时 10 ms 超时意味着每会话 100 次/秒空转唤醒（CPU 可忽略，但没必要）。
+  - 修法：backend 增加一个 manual-reset 事件，`submit()` 入队后 `SetEvent`；worker 把它追加进
+    `freerdp_get_event_handles()` 的结果数组（留 1 个空位，满了就退回超时路径），醒来后
+    `applyPendingRequests` + `ResetEvent`。空闲超时顺势提到 100 ms，空转唤醒降 10 倍。
+  - 风险：低-中（事件句柄必须与 backend 同生命周期；teardown/abandon 路径要复看一遍，
+    `FreeRdpStopSmoke` 可扩成「排队后立即 stop」的回归）。
+
+- [ ] **P4-5 后台/隐藏标签页仍在整帧拷贝**
+  - 位置：`writeFrameFromContext` 不感知可见性（`:1091`）；worker 与 UI 的消息队列合并只省「呈现」，
+    不省「拷贝」。
+  - 机理：8 个后台 1080p 会话即使低刷新率，也在持续做整屏拷贝与 8 MiB 内存写。
+  - 修法：每会话一个 `visible` 原子标志（UI 在 show/hide/切页置位）；不可见时跳过拷贝、
+    只推进 generation 或置 `needsFullFrame`；重新可见先 `requestRefresh()`（`:1071` 已有）
+    再恢复逐帧。风险：切回标签要有画面——先 refresh 后显示，或保留最后一帧。
+
+- [ ] **P4-6 帧内存无上限策略**
+  - 现状：每会话 2 帧常驻 + 断线保留 1 帧（AGENTS 明确的设计）；4K 单会话 63 MiB，
+    多标签线性增长，没有「总帧内存上限 / 后台释放」。
+  - 建议：二选一或组合——(a) 后台标签 N 分钟未呈现则释放显示帧，激活时 `requestRefresh()` 重绘；
+    (b) 设会话数或总帧内存上限，超限拒绝并在 UI 上说明。上线前先量一次真实多标签内存，
+    README 的「约为 RDCMan 1/4」是单会话还是多会话口径也要一并核实。
+
+- [ ] **P4-7 更新包下载峰值 2×，且启动即查、跨进程无节流**
+  - 位置：`UpdateClient.cpp:586-604`（整包下进 `vector`，再 `std::string(bytes.data(), ...)` 拷贝一次
+    交给 `writeFileContent`）、`:612+`（`sha256FileHex` 再把文件从磁盘整读一遍）。
+  - 修法：`WinHttpReadData` 直接写 `.tmp`（或边写边喂 `BCryptHashData`），省一次内存峰值
+    （≈2× 包体，10–20 MB）和一次整文件回读。
+  - 另：Qt 启动即 `QTimer::singleShot(0, ... startBackgroundUpdateCheck)`（`QtMainWindow.cpp:634-636`），
+    24 h 定时器只管进程存活期间；每次启动都会打一次 GitHub API。持久化 `lastCheckAt` 即可。
+
+- [ ] **P4-8 `ProfileRepository::save()` 每次写盘前先整文件重读**
+  - 位置：`ProfileRepository.cpp:377-400`——每次 add/update/remove/move/`lastConnectedAt` 都
+    `loadRepositoryRoot()` 重读 + `nlohmann::json::parse`，再与内存态比较再写。
+  - 量级：KB 级文件、用户操作频率，实际影响可忽略；但「每次开会话一次 read+parse+write」
+    在便携模式（同步盘）上放大 I/O。修法：缓存 `load()` 时的 root / 上次写盘快照用于比较，风险低。
+
+- [ ] **P4-9 微项（随手清）**
+  - 每键一次 `std::vector<KeyAction>` 堆分配（`RdpKeyboardInputRouter.cpp:179/205/234`），
+    可换 `SmallVector`/固定容量或返回 `std::array` 视图；键频低，纯洁癖级。
+  - `RdpKeyboardPhysicalState::pressedVirtualKeys` / `knowsNonModifierKeys` 全仓只读不写
+    （`RdpKeyboardInputRouter.cpp:52/55/406`）——死字段，删或补注释（P2-3 挂账项）。
+  - `WindowsClipboardBackend.cpp:338-356` 等 `GlobalUnlock`/错误路径已覆盖，无需改；
+    仅提示 `clipboardTryOpenClipboard` 的最坏 100 ms 现在被独立线程吸收了，别再搬到 UI 线程。
+
+- [ ] **P4-10 `QtMainWindow.cpp` 2,483 行未按 AGENTS 拆 partial（简洁度）**
+  - 现状：MFC 侧已拆 `MainWindowChrome/Sessions/Update`（连同 `MainWindow.cpp` 合计约 1,699 行），
+    Qt 侧仍单文件，最大函数 `showSettingsDialog` 209 行、`buildTitleBar` 177 行。
+  - 修法：同目录 partial（`QtMainWindowCaption/Settings/Update/Profiles.cpp`），纯搬移、零行为变化，
+    与 AGENTS「Large classes are split into same-directory `.cpp` partials」对齐。
+
+- [ ] **P4-11 62 个测试可执行文件（P3-8 残余）**
+  - 现状：`tests/CMakeLists.txt` 62 × `add_executable` / 68 × `add_test`；
+    `rdpbox_test_support` 已消除重复编译，剩下的是 62 次链接（每次都链 freerdp/winpr/MFC）。
+  - 可选：合并成 2–3 个二进制 + 轻量 runner（按目录分组），或只合并最轻的那批。
+    收益是 CI 墙钟，改动面大（CMake + 每个 `main`），风险低但性价比看 CI 实际耗时。
+
+### 直接回答（结论）
+
+1. **CPU：不够高效，但短板集中且明确。** 稳态成本的大头不是业务逻辑，而是「整屏搬运 ×2」；
+   对典型办公负载（小脏区、低帧率）是 10–50 倍的过量工作。P4-1/P4-2 值得做（一笔改动同时
+   解决锁竞争与拷贝量），P4-4 是 15 行换 0–10 ms 输入延迟的划算买卖；其余是小数点。
+2. **内存：模型清楚、没有泄漏面，但缺上限。** 1080p 单会话 16.6 MiB 完全合理；
+   4K 多标签会到几百 MB，「低占用」的口径要复核。P4-5/P4-6 是产品决策，不是 bug。
+3. **简洁度：整体良好。** 11.5k 行公共层、中位函数 10 行、0 TODO、0 孤儿头、前后端重复
+   已压到编排层（P2-1b/P2-2 的裁定站得住）。短板只有 QtMainWindow 单文件与测试可执行文件数量。
+4. **有用性：功能面完整、纯逻辑与崩溃面有测试兜底；缺的是性能回归层。**
+   P4-1~P4-5 这类回退目前 CI 抓不到。建议加一个不依赖 GUI 的基准/预算断言
+   （`FrameBufferMemory`、`RdpFrameDelivery`、`RdpMouseMoveCoalescer` 都是纯函数，好测）。
+
+实测入口：[P4 性能基线与验收单](tests/perf/README.md)。先保存未优化版本的原始样本，再按同场景比较候选版本；本节估算不作验收门槛。
+
+### 建议落地顺序
+
+1. P4-4（会话唤醒事件）：15 行，直接减 0–10 ms 键鼠延迟，独立可测。
+2. P4-1 止血档（staging + 锁外拷贝）：几十行，+1 帧内存，先把 UI 从拷贝锁上摘下来。
+3. P4-2 + P4-3（脏矩形贯通 + UI 局部失效）：收益最大，内存不变，需 Windows GUI 手测。
+4. P4-5 / P4-6（可见性门控、内存上限）：先量真实多标签内存再定策略。
+5. P4-7 / P4-8 / P4-9：顺手项。
+6. P4-10 / P4-11：纯工程化，随时可做。
+
+### 本次未验证
+
+- 未在 Windows 上测真实帧率/CPU/内存：容器无 MSVC、无 Qt、无 FreeRDP 运行时；
+  README 的「约为 RDCMan 1/4」未复核。
+- memcpy 数据来自 2 vCPU 云主机，只用于判断量级与倍率，不作为性能承诺。
+- P4-2 依赖 FreeRDP `hdc->hwnd->invalid/ninvalid` 在 `end_paint` 时点可用这一前提，
+  按 3.19/3.32 源码阅读推断，落地前需在目标版本上确认（尤其 `ninvalid` 是否始终填充、
+  是否已并成单个 union 矩形）。

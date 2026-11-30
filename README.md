@@ -24,3 +24,7 @@ RdpBox is a multi-tab Remote Desktop client built with MFC/Win32 and FreeRDP. It
 ## Building
 
 The default CMake presets build the legacy MFC `RdpBox.exe`. The Qt UI is optional and can be enabled with `-DRDPBOX_BUILD_QT=ON` when configuring CMake.
+
+## Performance testing
+
+See the [performance baseline and acceptance checklist](tests/perf/README.md) for the standalone frame-copy benchmark and the Windows session sampling procedure.
