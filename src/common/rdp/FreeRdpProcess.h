@@ -3,6 +3,12 @@
 #include "common/NativeTypes.h"
 #include "common/rdp/RdpInputEventUtil.h"
 
+// The RECT overload below needs windows.h on Windows (NativeTypes.h only
+// shims RECT elsewhere); see RdpFrameDirtyCopy.h.
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include "common/rdp/RdpSessionViewBehavior.h"
 #include <atomic>
 #include <cstdint>
@@ -68,6 +74,10 @@ public:
 
     State state() const;
     void writeFrameFromContext(void *rdpContext);
+    // Dirty-rect form: only the given rectangles are copied out of the
+    // FreeRDP primary buffer. A null list, an empty list, or rects that clip
+    // away to nothing all fall back to a whole-frame copy.
+    void writeFrameFromContext(void *rdpContext, const RECT *dirtyRects, int dirtyRectCount);
     bool consumeFrameIfNewer(uint64_t &lastSeenGeneration, FrameBuffer &target,
                              rdp::session_view::FrameGateState &gate,
                              rdp::session_view::FrameArrivalDecision &decision);

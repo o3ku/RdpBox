@@ -29,6 +29,7 @@ add_library(rdpbox_test_support STATIC
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpCursorClassifier.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpPointerAlpha.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpSessionViewBehavior.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpFrameDirtyCopy.cpp
     ${CMAKE_SOURCE_DIR}/src/mfcui/session/RdpProcessEventBehavior.cpp
     ${CMAKE_SOURCE_DIR}/src/mfcui/session/SessionCollectionBehavior.cpp
     ${CMAKE_SOURCE_DIR}/src/mfcui/session/SessionTabBehavior.cpp
@@ -68,6 +69,10 @@ endforeach()
 add_executable(RdpFrameDeliveryTests rdp/RdpFrameDeliveryTests.cpp)
 target_link_libraries(RdpFrameDeliveryTests PRIVATE rdpbox_test_support)
 add_test(NAME RdpFrameDeliveryTests COMMAND RdpFrameDeliveryTests)
+
+add_executable(RdpFrameDirtyCopyTests rdp/RdpFrameDirtyCopyTests.cpp)
+target_link_libraries(RdpFrameDirtyCopyTests PRIVATE rdpbox_test_support)
+add_test(NAME RdpFrameDirtyCopyTests COMMAND RdpFrameDirtyCopyTests)
 
 add_executable(RdpFrameWakeupTests rdp/RdpFrameWakeupTests.cpp)
 target_include_directories(RdpFrameWakeupTests PRIVATE ${CMAKE_SOURCE_DIR}/src)

@@ -3,6 +3,7 @@
 #include "common/Win32String.h"
 #include "common/rdp/FrameBufferMemory.h"
 #include "common/rdp/RdpFrameDelivery.h"
+#include "common/rdp/RdpFrameDirtyCopy.h"
 #include "common/rdp/FreeRdpProcessNative.h"
 #include "common/rdp/RdpInputEventUtil.h"
 #include "common/rdp/RdpSessionViewBehavior.h"
@@ -240,6 +241,11 @@ struct FreeRdpProcess::Private
     FrameBuffer frame;
     bool framesClosed = false;
     uint64_t frameGeneration = 0;
+    // Regions where frame differs from what the UI last presented, as of
+    // frameDisplayedGeneration. The writer resets the list whenever the UI
+    // has caught up and appends otherwise; the UI never clears it.
+    std::vector<RECT> frameDirtyRects;
+    std::uint64_t frameDisplayedGeneration = 0;
     SizeI desktopSize;
     CursorInfo cursor;
     bool hasFirstFrame = false;
@@ -371,6 +377,8 @@ void FreeRdpProcess::start(const std::wstring &host,
         std::scoped_lock lock(m_d->mutex);
         oldCursor = std::exchange(m_d->cursor, defaultCursorInfo());
         FrameBufferMemory::release(m_d->frame);
+        m_d->frameDirtyRects.clear();
+        m_d->frameDisplayedGeneration = 0;
         m_d->framesClosed = false;
         m_d->desktopSize = SizeI{static_cast<int>(desktopWidth), static_cast<int>(desktopHeight)};
         m_d->hasFirstFrame = false;
@@ -776,8 +784,12 @@ bool FreeRdpProcess::consumeFrameIfNewer(uint64_t &lastSeenGeneration, FrameBuff
     std::scoped_lock lock(m_d->mutex);
     if (m_d->framesClosed)
         return false;
-    return rdp::session_view::consumeFrame(m_d->frame, m_d->frameGeneration,
-                                          lastSeenGeneration, target, gate, decision);
+    const bool newer = rdp::session_view::consumeFrame(m_d->frame, m_d->frameGeneration,
+                                                       lastSeenGeneration, target, gate, decision,
+                                                       m_d->frameDirtyRects);
+    if (newer && decision.renderFrame)
+        m_d->frameDisplayedGeneration = m_d->frameGeneration;
+    return newer;
 }
 
 SizeI FreeRdpProcess::desktopSize() const
@@ -1090,6 +1102,12 @@ void FreeRdpProcess::requestRefresh()
 
 void FreeRdpProcess::writeFrameFromContext(void *rawContext)
 {
+    writeFrameFromContext(rawContext, nullptr, 0);
+}
+
+void FreeRdpProcess::writeFrameFromContext(void *rawContext, const RECT *dirtyRects,
+                                           int dirtyRectCount)
+{
     const rdpContext *context = static_cast<rdpContext *>(rawContext);
     if (!context || !context->gdi || !context->gdi->primary_buffer)
         return;
@@ -1119,14 +1137,45 @@ void FreeRdpProcess::writeFrameFromContext(void *rawContext)
         if (m_d->framesClosed)
             return;
 
-        if (m_d->frame.pixels.size() != requiredBytes
+        const bool sizeChanged = m_d->frame.pixels.size() != requiredBytes
             || m_d->frame.width != width
             || m_d->frame.height != height
-            || m_d->frame.stride != stride) {
+            || m_d->frame.stride != stride;
+        if (sizeChanged) {
             FrameBufferMemory::resize(m_d->frame, width, height, stride, requiredBytes);
         }
 
-        std::memcpy(m_d->frame.pixels.data(), context->gdi->primary_buffer, requiredBytes);
+        // A resize rebuilds the buffer, so the delta is the whole frame no
+        // matter what the batch reported. An empty clipped batch means the
+        // caller had no usable rectangles: fall back to a whole-frame copy
+        // rather than publishing a frame the display cannot catch up to.
+        const std::vector<RECT> batch =
+            sizeChanged ? std::vector<RECT>{rdp::session_view::fullFrameRect(width, height)}
+                        : rdp::session_view::clipDirtyRects(dirtyRects, dirtyRectCount, width,
+                                                            height);
+        const bool fullFrame = batch.empty();
+        if (fullFrame) {
+            std::memcpy(m_d->frame.pixels.data(), context->gdi->primary_buffer, requiredBytes);
+        } else if (!rdp::session_view::copyDirtyRectsFromRaw(
+                       m_d->frame,
+                       static_cast<const std::uint8_t *>(context->gdi->primary_buffer), stride,
+                       batch)) {
+            // A short buffer must never leave a half-copied frame on screen.
+            std::memcpy(m_d->frame.pixels.data(), context->gdi->primary_buffer, requiredBytes);
+        }
+
+        // Track what the display is still missing: if it already holds the
+        // previous generation this batch alone is the delta, otherwise the
+        // batch adds to the outstanding regions (collapsing to a full frame
+        // past the cap).
+        if (m_d->frameDisplayedGeneration == m_d->frameGeneration || fullFrame) {
+            m_d->frameDirtyRects =
+                fullFrame ? std::vector<RECT>{rdp::session_view::fullFrameRect(width, height)}
+                          : batch;
+        } else {
+            rdp::session_view::accumulateDirtyRects(m_d->frameDirtyRects, batch, width, height);
+        }
+
         desktopSizeChanged = (m_d->desktopSize.width != width || m_d->desktopSize.height != height);
         m_d->desktopSize = desktopSize;
         // Input mapping runs on this thread and must use the size the frame it
