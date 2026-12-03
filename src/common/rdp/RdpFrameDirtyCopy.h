@@ -1,5 +1,13 @@
 #pragma once
 
+// On Windows RECT comes from windows.h; elsewhere NativeTypes.h provides
+// the shim. The header must bring it in itself: translation units that
+// include only this header (e.g. the delivery tests) do not include
+// windows.h first, and MSVC otherwise fails with RECT undeclared.
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include "common/NativeTypes.h"
 
 #include <cstddef>

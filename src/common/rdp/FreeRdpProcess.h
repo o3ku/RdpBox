@@ -3,6 +3,12 @@
 #include "common/NativeTypes.h"
 #include "common/rdp/RdpInputEventUtil.h"
 
+// The RECT overload below needs windows.h on Windows (NativeTypes.h only
+// shims RECT elsewhere); see RdpFrameDirtyCopy.h.
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include "common/rdp/RdpSessionViewBehavior.h"
 #include <atomic>
 #include <cstdint>
