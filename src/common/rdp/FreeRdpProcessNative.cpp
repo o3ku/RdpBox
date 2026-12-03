@@ -3,6 +3,7 @@
 #include "common/Win32String.h"
 #include "common/AppPaths.h"
 #include "RdpCursorClassifier.h"
+#include "RdpFrameDirtyCopy.h"
 #include "RdpPointerAlpha.h"
 
 #include <algorithm>
@@ -11,8 +12,10 @@
 #include <cinttypes>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <freerdp/autodetect.h>
 #include <freerdp/codec/color.h>
@@ -126,6 +129,57 @@ void nativefreerdp_copy_frame(rdpContext *context)
     call.owner()->writeFrameFromContext(context);
 }
 
+void nativefreerdp_copy_frame_rects(rdpContext *context, const std::vector<RECT> &dirtyRects)
+{
+    if (!context)
+        return;
+
+    const OwnerCall call(toNativeContext(context));
+    if (!call.owner())
+        return;
+
+    call.owner()->writeFrameFromContext(context, dirtyRects.data(),
+                                         static_cast<int>(dirtyRects.size()));
+}
+
+// FreeRDP keeps the batch's dirty rectangles as GDI_RGN entries (x/y/w/h)
+// in hdc->hwnd->cinvalid[0..ninvalid-1]. hwnd->invalid is only the single
+// union bounding box, never the list. Snapshot the entries up front:
+// cinvalid is realloc'd as the batch grows, and the resize path fires
+// EndPaint without the update lock held.
+std::vector<RECT> snapshotDirtyRects(rdpContext *context)
+{
+    const int width = context->gdi->width;
+    const int height = context->gdi->height;
+    HGDI_WND hwnd = context->gdi->primary->hdc->hwnd;
+    if (width <= 0 || height <= 0 || !hwnd || !hwnd->cinvalid || hwnd->ninvalid <= 0)
+        return {};
+
+    // GDI_RGN coordinates are 32-bit; x + w is done in 64 bit and saturated
+    // into long range, and clipDirtyRects then clamps to the frame.
+    const auto toLong = [](long long value) {
+        if (value < static_cast<long long>(std::numeric_limits<long>::min()))
+            return std::numeric_limits<long>::min();
+        if (value > static_cast<long long>(std::numeric_limits<long>::max()))
+            return std::numeric_limits<long>::max();
+        return static_cast<long>(value);
+    };
+
+    std::vector<RECT> raw;
+    raw.reserve(static_cast<std::size_t>(hwnd->ninvalid));
+    for (int i = 0; i < hwnd->ninvalid; ++i) {
+        const GDI_RGN &region = hwnd->cinvalid[i];
+        RECT rect = {};
+        rect.left = toLong(region.x);
+        rect.top = toLong(region.y);
+        rect.right = toLong(static_cast<long long>(region.x) + region.w);
+        rect.bottom = toLong(static_cast<long long>(region.y) + region.h);
+        raw.push_back(rect);
+    }
+    return rdp::session_view::clipDirtyRects(raw.data(), static_cast<int>(raw.size()), width,
+                                              height);
+}
+
 BOOL nativefreerdp_end_paint(rdpContext *context)
 {
     if (!context || !context->gdi || !context->gdi->primary || !context->gdi->primary->hdc)
@@ -135,10 +189,27 @@ BOOL nativefreerdp_end_paint(rdpContext *context)
     if (!hdc || !hdc->hwnd || !hdc->hwnd->invalid)
         return FALSE;
 
-    if (hdc->hwnd->invalid->null)
+    // The dirty test is ninvalid > 0, not !invalid->null: on FreeRDP 3.32 a
+    // trailing invisible rect can wipe the union back to null while entries
+    // remain, and a failed SetRgn bumps ninvalid without filling its slot.
+    // A missing list is inconsistent state, so that falls back to a
+    // whole-frame copy; zero entries means nothing was painted this batch.
+    if (!hdc->hwnd->cinvalid) {
+        nativefreerdp_copy_frame(context);
+        return TRUE;
+    }
+    if (hdc->hwnd->ninvalid <= 0)
         return TRUE;
 
-    nativefreerdp_copy_frame(context);
+    const std::vector<RECT> dirty = snapshotDirtyRects(context);
+    if (dirty.empty()) {
+        // Every reported rect clipped away (or only stale zero-area slots):
+        // fall back to a whole-frame copy rather than showing nothing new.
+        nativefreerdp_copy_frame(context);
+        return TRUE;
+    }
+
+    nativefreerdp_copy_frame_rects(context, dirty);
     return TRUE;
 }
 
