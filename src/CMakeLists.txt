@@ -92,6 +92,8 @@ set(RDPBOX_COMMON_SOURCES
     common/profiles/ProfileRepository.cpp
     common/rdp/FrameBufferMemory.h
     common/rdp/RdpFrameDelivery.h
+    common/rdp/RdpFrameDirtyCopy.h
+    common/rdp/RdpFrameDirtyCopy.cpp
     common/rdp/RdpFrameWakeup.h
     common/rdp/FreeRdpProcess.h
     common/rdp/FreeRdpProcess.cpp
