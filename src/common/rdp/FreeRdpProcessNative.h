@@ -39,6 +39,11 @@ struct NativeRdpContext
     // un-hide: no shape rides along, so the last visible cursor goes back out.
     CursorInfo lastVisibleCursor{};
     bool pointerHidden = false;
+    // Set when a paint batch could not reach the owner (another callback
+    // held the route past the spin budget). Dirty-rect delivery only copies
+    // what changed, so a dropped batch would stay stale on screen until that
+    // region repaints; the next delivery copies the whole frame instead.
+    std::atomic_bool frameCopyMissed{false};
 };
 
 struct NativePointer : rdpPointer
@@ -63,6 +68,11 @@ UINT16 currentToggleState();
 // good. Used when stop() gives up on a worker: the worker outlives the
 // process, so the route back has to be severed before stop() returns.
 void nativefreerdp_detach_owner(NativeRdpContext *context);
+
+// Worker-loop tick: when the last paint batch was dropped and nothing has
+// painted since, copy the whole frame now (under the update lock) instead of
+// waiting for the next server update.
+void nativefreerdp_retry_missed_frame(rdpContext *context);
 
 BOOL nativefreerdp_global_init();
 void nativefreerdp_global_uninit();

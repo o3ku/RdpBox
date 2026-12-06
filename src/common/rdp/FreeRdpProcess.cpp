@@ -527,6 +527,7 @@ void FreeRdpProcess::runWorker(std::shared_ptr<FreeRdpBackend> backend)
             const DWORD waitResult = WaitForMultipleObjects(handleCount, handles, FALSE, kEventWaitTimeoutMs);
             if (waitResult == WAIT_TIMEOUT) {
                 applyPendingRequests(backend);
+                nativefreerdp_retry_missed_frame(context);
                 continue;
             }
             if (waitResult == WAIT_FAILED) {
@@ -539,6 +540,7 @@ void FreeRdpProcess::runWorker(std::shared_ptr<FreeRdpBackend> backend)
             }
 
             applyPendingRequests(backend);
+            nativefreerdp_retry_missed_frame(context);
         }
     }
 

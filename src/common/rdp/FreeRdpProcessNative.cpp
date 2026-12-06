@@ -81,6 +81,8 @@ public:
     OwnerCall &operator=(const OwnerCall &) = delete;
 
     FreeRdpProcess *owner() const { return m_owner; }
+    // False when the route was busy (not when the owner is gone for good).
+    bool acquired() const { return m_acquired; }
 
     // Cursor and state notifications both hand a reference the owner indexes by
     // cursor serial, so they go through the same lock as frame delivery.
@@ -117,16 +119,47 @@ BOOL nativefreerdp_begin_paint(rdpContext *context)
     return TRUE;
 }
 
+namespace
+{
+// Hand a paint batch to the owner. A null rect list means the whole frame.
+// When the route is busy the batch is not lost silently: the context
+// remembers it and the next delivery (or the worker's idle retry) copies the
+// whole frame, since the missed rectangles are no longer known.
+void deliverFrame(rdpContext *context, const std::vector<RECT> *dirtyRects)
+{
+    NativeRdpContext *nativeContext = toNativeContext(context);
+    if (!nativeContext)
+        return;
+
+    const OwnerCall call(nativeContext);
+    if (!call.owner()) {
+        if (!call.acquired()) {
+            nativeContext->frameCopyMissed.store(true, std::memory_order_release);
+            WLog_DBG("com.rdpbox.frame", "frame copy skipped: owner route busy");
+        }
+        return;
+    }
+
+    const bool recoverMissed =
+        nativeContext->frameCopyMissed.exchange(false, std::memory_order_acq_rel);
+    if (!dirtyRects || recoverMissed) {
+        if (recoverMissed)
+            WLog_DBG("com.rdpbox.frame", "recovering skipped frame copy with a full copy");
+        call.owner()->writeFrameFromContext(context);
+        return;
+    }
+
+    call.owner()->writeFrameFromContext(context, dirtyRects->data(),
+                                         static_cast<int>(dirtyRects->size()));
+}
+}
+
 void nativefreerdp_copy_frame(rdpContext *context)
 {
     if (!context)
         return;
 
-    const OwnerCall call(toNativeContext(context));
-    if (!call.owner())
-        return;
-
-    call.owner()->writeFrameFromContext(context);
+    deliverFrame(context, nullptr);
 }
 
 void nativefreerdp_copy_frame_rects(rdpContext *context, const std::vector<RECT> &dirtyRects)
@@ -134,12 +167,7 @@ void nativefreerdp_copy_frame_rects(rdpContext *context, const std::vector<RECT>
     if (!context)
         return;
 
-    const OwnerCall call(toNativeContext(context));
-    if (!call.owner())
-        return;
-
-    call.owner()->writeFrameFromContext(context, dirtyRects.data(),
-                                         static_cast<int>(dirtyRects.size()));
+    deliverFrame(context, &dirtyRects);
 }
 
 // FreeRDP keeps the batch's dirty rectangles as GDI_RGN entries (x/y/w/h)
@@ -751,6 +779,26 @@ DWORD nativefreerdp_verify_changed_certificate_ex(freerdp *instance, const char 
     challenge.changed = true;
 
     return call.owner()->challengeCertificate(challenge) ? 2 : 0;
+}
+
+// Outside the file-local namespace: the worker loop in FreeRdpProcess.cpp
+// calls it.
+void nativefreerdp_retry_missed_frame(rdpContext *context)
+{
+    if (!context || !context->update || !context->gdi)
+        return;
+
+    NativeRdpContext *nativeContext = toNativeContext(context);
+    if (!nativeContext || !nativeContext->frameCopyMissed.load(std::memory_order_acquire))
+        return;
+
+    // Same lock order as EndPaint (update lock, then the owner route), and
+    // the update lock keeps the primary buffer from being drawn or resized
+    // while it is copied.
+    rdp_update_lock(context->update);
+    if (context->gdi->primary_buffer)
+        deliverFrame(context, nullptr);
+    rdp_update_unlock(context->update);
 }
 
 void nativefreerdp_detach_owner(NativeRdpContext *context)
