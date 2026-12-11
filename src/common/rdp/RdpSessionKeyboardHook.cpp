@@ -63,6 +63,19 @@ bool isReservedLowLevelShortcut(const KBDLLHOOKSTRUCT *info)
                                             static_cast<unsigned int>(info->vkCode));
 }
 
+// WH_KEYBOARD_LL sees every key on the desktop, and GetFocus() only reports
+// this thread's local focus: a SetFocus made while the app is in the
+// background (a session reaching Running after the user switched away) still
+// makes the view "focused" locally. Only capture while the foreground window
+// belongs to the thread that installed the hook, which is the UI thread that
+// owns the session views.
+bool isForegroundOnHookThread()
+{
+    const HWND foreground = ::GetForegroundWindow();
+    return foreground
+        && ::GetWindowThreadProcessId(foreground, nullptr) == ::GetCurrentThreadId();
+}
+
 RdpLowLevelKeyEvent lowLevelKeyEventFromInfo(const KBDLLHOOKSTRUCT *info, bool keyUp)
 {
     if (!info)
@@ -72,7 +85,7 @@ RdpLowLevelKeyEvent lowLevelKeyEventFromInfo(const KBDLLHOOKSTRUCT *info, bool k
         static_cast<unsigned int>(info->vkCode),
         static_cast<unsigned int>(info->flags),
         keyUp,
-        g_systemKeyTarget && g_systemKeyTarget->hasWindowFocus(),
+        g_systemKeyTarget && g_systemKeyTarget->hasWindowFocus() && isForegroundOnHookThread(),
         isReservedLowLevelShortcut(info)
     };
 }
@@ -80,6 +93,8 @@ RdpLowLevelKeyEvent lowLevelKeyEventFromInfo(const KBDLLHOOKSTRUCT *info, bool k
 bool shouldCaptureLowLevelKey(const KBDLLHOOKSTRUCT *info, bool keyUp)
 {
     if (!info || !g_systemKeyTarget)
+        return false;
+    if (!isForegroundOnHookThread())
         return false;
 
     return g_systemKeyTarget->shouldCaptureLowLevelKey(
