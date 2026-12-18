@@ -367,10 +367,27 @@ void FreeRdpProcess::start(const std::wstring &host,
         freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444, TRUE);
         freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444v2, TRUE);
         freerdp_settings_set_bool(settings, FreeRDP_SupportGraphicsPipeline, TRUE);
-        freerdp_settings_set_bool(settings, FreeRDP_NetworkAutoDetect, TRUE);
+    }
+
+    // FreeRDP loads its rdpdr (device redirection) add-in whenever any of these
+    // RDP8 features is on ("these RDP8 features require rdpdr"), and that add-in
+    // registers a process-wide window class on Windows, so the second connection
+    // in one process dies in post-connect with ERROR_CLASS_ALREADY_EXISTS.
+    // RdpBox redirects no devices: keep the add-in out, and only turn the
+    // auto-detect back on afterwards, when the add-ins are already loaded.
+    if (configured) {
+        freerdp_settings_set_bool(settings, FreeRDP_NetworkAutoDetect, FALSE);
+        freerdp_settings_set_bool(settings, FreeRDP_SupportHeartbeatPdu, FALSE);
+        freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransport, FALSE);
     }
 
     if (!configured || freerdp_client_start(context) != 0) {
+        freerdp_client_context_free(context);
+        updateStateFromBackend(State::Finished);
+        return;
+    }
+
+    if (!freerdp_settings_set_bool(context->settings, FreeRDP_NetworkAutoDetect, TRUE)) {
         freerdp_client_context_free(context);
         updateStateFromBackend(State::Finished);
         return;
