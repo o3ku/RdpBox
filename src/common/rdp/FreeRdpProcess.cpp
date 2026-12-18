@@ -352,6 +352,10 @@ void FreeRdpProcess::start(const std::wstring &host,
         freerdp_settings_set_bool(settings, FreeRDP_SoftwareGdi, TRUE) &&
         freerdp_settings_set_bool(settings, FreeRDP_DynamicResolutionUpdate, TRUE) &&
         freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, TRUE) &&
+        // FreeRDP's default (9000) is also the cap on waiting for Demand Active: a
+        // Windows client host that must first disconnect the user's other session
+        // (mstsc left open) takes longer than that and reports an activation timeout.
+        freerdp_settings_set_uint32(settings, FreeRDP_TcpAckTimeout, 20000) &&
         freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, clipboardEnabled);
 
     if (configured) {
