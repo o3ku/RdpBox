@@ -209,8 +209,16 @@ bool winhttp_detail::readResponseBody(HINTERNET request,
             setWinHttpError(errorMessage, L"Failed to query update response size.");
             return false;
         }
-        if (available == 0)
+        if (available == 0) {
+            // A mirror (or a reset connection) can close the body early with a
+            // 200 still on the wire; a short read is a failed candidate, not a
+            // truncated update that only the SHA-256 gate rejects later.
+            if (totalBytes > 0 && receivedBytes != totalBytes) {
+                errorMessage = L"Update response was truncated.";
+                return false;
+            }
             return true;
+        }
 
         const std::size_t start = bytes.size();
         bytes.resize(start + available);
@@ -223,8 +231,13 @@ bool winhttp_detail::readResponseBody(HINTERNET request,
         receivedBytes += read;
         if (progressCallback)
             progressCallback(receivedBytes, totalBytes);
-        if (read == 0)
+        if (read == 0) {
+            if (totalBytes > 0 && receivedBytes != totalBytes) {
+                errorMessage = L"Update response was truncated.";
+                return false;
+            }
             return true;
+        }
     }
 }
 
@@ -372,6 +385,21 @@ bool winhttp_detail::sendHttpRequestOnce(const std::wstring &url,
         wchar_t buffer[64] = {};
         std::swprintf(buffer, std::size(buffer), L"Update request failed (%lu).", statusCode);
         errorMessage = buffer;
+        return false;
+    }
+    // A mirror that answers 200 with an HTML error/limit page (instead of the
+    // file) must count as a failed candidate so the direct GitHub fallback runs;
+    // only mirrors get this check, the API answers JSON.
+    const bool isMirror = url.rfind(L"https://ghfast.top/", 0) == 0
+                          || url.rfind(L"https://gh-proxy.com/", 0) == 0;
+    wchar_t contentType[128] = {};
+    DWORD contentTypeBytes = sizeof(contentType);
+    if (isMirror
+        && ::WinHttpQueryHeaders(static_cast<HINTERNET>(request.get()), WINHTTP_QUERY_CONTENT_TYPE,
+                                 WINHTTP_HEADER_NAME_BY_INDEX, contentType, &contentTypeBytes,
+                                 WINHTTP_NO_HEADER_INDEX)
+        && wcsncmp(contentType, L"text/html", 9) == 0) {
+        errorMessage = L"Update mirror returned a web page instead of the file.";
         return false;
     }
 
