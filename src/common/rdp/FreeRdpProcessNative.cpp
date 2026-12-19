@@ -831,6 +831,33 @@ void nativefreerdp_global_uninit()
 {
 }
 
+// FreeRDP's add-in loader derives DeviceRedirection from these three RDP8
+// flags ("these RDP8 features require rdpdr") and then loads the Windows
+// rdpdr add-in, whose process-wide window class makes a second connection
+// in this process fail post-connect with ERROR_CLASS_ALREADY_EXISTS. Hide
+// the flags only while the add-ins load: NetworkAutoDetect is read again
+// during the handshake (early capability flags, RTT autodetect).
+BOOL nativefreerdp_load_channels(freerdp *instance)
+{
+    if (!instance || !instance->context || !instance->context->settings)
+        return FALSE;
+
+    rdpSettings *settings = instance->context->settings;
+    const BOOL networkAutoDetect = freerdp_settings_get_bool(settings, FreeRDP_NetworkAutoDetect);
+    const BOOL heartbeatPdu = freerdp_settings_get_bool(settings, FreeRDP_SupportHeartbeatPdu);
+    const BOOL multitransport = freerdp_settings_get_bool(settings, FreeRDP_SupportMultitransport);
+
+    freerdp_settings_set_bool(settings, FreeRDP_NetworkAutoDetect, FALSE);
+    freerdp_settings_set_bool(settings, FreeRDP_SupportHeartbeatPdu, FALSE);
+    freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransport, FALSE);
+
+    const BOOL rc = freerdp_client_load_channels(instance);
+
+    freerdp_settings_set_bool(settings, FreeRDP_NetworkAutoDetect, networkAutoDetect);
+    freerdp_settings_set_bool(settings, FreeRDP_SupportHeartbeatPdu, heartbeatPdu);
+    freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransport, multitransport);
+    return rc;
+}
 BOOL nativefreerdp_client_new(freerdp *instance, rdpContext *context)
 {
     if (!instance || !context)
@@ -842,6 +869,10 @@ BOOL nativefreerdp_client_new(freerdp *instance, rdpContext *context)
     instance->AuthenticateEx = nativefreerdp_authenticate_ex;
     instance->VerifyCertificateEx = nativefreerdp_verify_certificate_ex;
     instance->VerifyChangedCertificateEx = nativefreerdp_verify_changed_certificate_ex;
+    // freerdp_client_common_new installed freerdp_client_load_channels;
+    // every load path (ClientStart and the reload inside freerdp_connect)
+    // goes through the instance hook, so wrap it here.
+    instance->LoadChannels = nativefreerdp_load_channels;
     return TRUE;
 }
 
@@ -860,7 +891,7 @@ int nativefreerdp_client_start(rdpContext *context)
     if (!context || !context->instance)
         return -1;
 
-    return freerdp_client_load_channels(context->instance) ? 0 : -1;
+    return nativefreerdp_load_channels(context->instance) ? 0 : -1;
 }
 
 int nativefreerdp_client_stop(rdpContext *context)
