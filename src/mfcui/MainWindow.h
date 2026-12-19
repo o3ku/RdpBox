@@ -51,7 +51,6 @@ protected:
     afx_msg void OnMainAbout();
     afx_msg void OnMainShortcuts();
     afx_msg void OnMainCheckUpdate();
-    afx_msg void OnMainSystemProxy();
     afx_msg void OnContextMenu(CWnd *window, CPoint point);
     afx_msg BOOL OnEraseBkgnd(CDC *dc);
     afx_msg BOOL OnNcActivate(BOOL active);
@@ -109,7 +108,6 @@ private:
     std::wstring downloadedUpdatePath() const;
     bool launchDownloadedUpdate() const;
 
-    void applySystemProxySetting();
     enum class UpdateButtonState
     {
         Hidden,
@@ -145,7 +143,6 @@ private:
     // Set by the Logo-menu command so the next completion of a check (this
     // one or already in flight) reports to the user instead of only the button.
     bool m_manualUpdateCheckPending = false;
-    bool m_useSystemProxy = true;
     bool m_updateDownloadInFlight = false;
     int m_updateDownloadProgress = -1;
     std::uint64_t m_updateCheckGeneration = 0;

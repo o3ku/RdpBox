@@ -171,6 +171,8 @@ bool sendHttpRequest(const std::wstring &url,
                      const updater::DownloadProgressCallback &progressCallback = {},
                      updater::DownloadCancellation *cancellation = nullptr);
 bool sendHttpRequestOnce(const std::wstring &url,
+                     unsigned long accessType,
+                     bool mirror,
                      const wchar_t *acceptTypes[],
                      std::vector<std::uint8_t> &responseBytes,
                      std::wstring &errorMessage,
@@ -249,26 +251,37 @@ bool winhttp_detail::sendHttpRequest(const std::wstring &url,
                      const updater::DownloadProgressCallback &progressCallback,
                      updater::DownloadCancellation *cancellation)
 {
-    // CN networks reset GitHub connections at random. Release downloads go
-    // through the ghfast.top mirror first (api.github.com cannot be mirrored),
-    // direct GitHub is the fallback; the API keeps two direct attempts.
-    std::vector<std::wstring> candidates;
-    if (url.rfind(L"https://github.com/", 0) == 0) {
+    // CN networks reset GitHub connections at random, and a broken system
+    // proxy must not take the mirrors down with it: every candidate is a URL
+    // plus the WinHTTP access type it is tried with, in order. Mirrors sit in
+    // CN and go direct; GitHub itself is asked through the system proxy first
+    // (WinHTTP decides per URL via PAC/WPAD, no proxy configured = direct) and
+    // then direct. api.github.com cannot be mirrored, so it only gets the two
+    // GitHub attempts.
+    struct Candidate
+    {
+        std::wstring url;
+        unsigned long accessType;
+        bool mirror;
+    };
+    std::vector<Candidate> candidates;
+    const bool isGithubRelease = url.rfind(L"https://github.com/", 0) == 0;
+    if (isGithubRelease) {
         // ghfast.top / gh-proxy.com: one gh-proxy service, two domains; hedges
         // domain-level DNS/CDN failure. ghproxy.net/cc/gh.llkk.cc died 2026-10.
-        candidates.push_back(L"https://ghfast.top/" + url);
-        candidates.push_back(L"https://gh-proxy.com/" + url);
-        candidates.push_back(url);
-    } else {
-        candidates.push_back(url);
-        candidates.push_back(url);
+        candidates.push_back({L"https://ghfast.top/" + url, WINHTTP_ACCESS_TYPE_NO_PROXY, true});
+        candidates.push_back({L"https://gh-proxy.com/" + url, WINHTTP_ACCESS_TYPE_NO_PROXY, true});
     }
+    candidates.push_back({url, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, false});
+    candidates.push_back({url, WINHTTP_ACCESS_TYPE_NO_PROXY, false});
+
     for (std::size_t i = 0; i < candidates.size(); ++i) {
         if (cancellation && cancellation->cancelled()) {
             errorMessage = L"Update request was cancelled.";
             return false;
         }
-        if (sendHttpRequestOnce(candidates[i], acceptTypes, responseBytes, errorMessage, progressCallback, cancellation))
+        if (sendHttpRequestOnce(candidates[i].url, candidates[i].accessType, candidates[i].mirror,
+                                acceptTypes, responseBytes, errorMessage, progressCallback, cancellation))
             return true;
         if (i + 1 < candidates.size())
             ::Sleep(1000);
@@ -276,6 +289,8 @@ bool winhttp_detail::sendHttpRequest(const std::wstring &url,
     return false;
 }
 bool winhttp_detail::sendHttpRequestOnce(const std::wstring &url,
+                     unsigned long accessType,
+                     bool mirror,
                      const wchar_t *acceptTypes[],
                      std::vector<std::uint8_t> &responseBytes,
                      std::wstring &errorMessage,
@@ -288,15 +303,9 @@ bool winhttp_detail::sendHttpRequestOnce(const std::wstring &url,
         return false;
     }
 
-    // Proxy policy comes from the front-end setting (General tab / Logo menu).
-    const updater::ProxyConfig proxy = updater::currentProxyConfig();
-    const unsigned long accessType = updater::winhttpAccessTypeFor(proxy);
     UniqueWinHttpHandle session(::WinHttpOpen(L"RdpBox/1.0",
                                               accessType,
-                                              accessType == WINHTTP_ACCESS_TYPE_NAMED_PROXY
-                                                  && !proxy.manualProxy.empty()
-                                                  ? proxy.manualProxy.c_str()
-                                                  : WINHTTP_NO_PROXY_NAME,
+                                              WINHTTP_NO_PROXY_NAME,
                                               WINHTTP_NO_PROXY_BYPASS,
                                               0));
     if (!session) {
@@ -308,7 +317,12 @@ bool winhttp_detail::sendHttpRequestOnce(const std::wstring &url,
     // sockets so a dead server cannot pin the download thread forever.
     // A slow-drip source under 30s/recv still passes every timeout, which is
     // what the cancellation handle closes: it unblocks even a live drip.
-    ::WinHttpSetTimeouts(static_cast<HINTERNET>(session.get()), 10'000, 10'000, 30'000, 30'000);
+    // Mirrors get short timeouts: a dead one must not hold the fallback for a
+    // full GitHub timeout cycle before the next candidate is tried.
+    if (mirror)
+        ::WinHttpSetTimeouts(static_cast<HINTERNET>(session.get()), 5'000, 5'000, 10'000, 10'000);
+    else
+        ::WinHttpSetTimeouts(static_cast<HINTERNET>(session.get()), 10'000, 10'000, 30'000, 30'000);
 
     UniqueWinHttpHandle connection(::WinHttpConnect(static_cast<HINTERNET>(session.get()),
                                                     parsed.host.c_str(),
@@ -390,11 +404,9 @@ bool winhttp_detail::sendHttpRequestOnce(const std::wstring &url,
     // A mirror that answers 200 with an HTML error/limit page (instead of the
     // file) must count as a failed candidate so the direct GitHub fallback runs;
     // only mirrors get this check, the API answers JSON.
-    const bool isMirror = url.rfind(L"https://ghfast.top/", 0) == 0
-                          || url.rfind(L"https://gh-proxy.com/", 0) == 0;
     wchar_t contentType[128] = {};
     DWORD contentTypeBytes = sizeof(contentType);
-    if (isMirror
+    if (mirror
         && ::WinHttpQueryHeaders(static_cast<HINTERNET>(request.get()), WINHTTP_QUERY_CONTENT_TYPE,
                                  WINHTTP_HEADER_NAME_BY_INDEX, contentType, &contentTypeBytes,
                                  WINHTTP_NO_HEADER_INDEX)
@@ -522,39 +534,6 @@ bool isNewerReleaseTag(const std::wstring &currentTag, const std::wstring &candi
     return false;
 }
 
-namespace
-{
-ProxyConfig &mutableProxyConfig()
-{
-    static ProxyConfig config;
-    return config;
-}
-}
-
-const ProxyConfig &currentProxyConfig()
-{
-    return mutableProxyConfig();
-}
-
-void setCurrentProxyConfig(const ProxyConfig &config)
-{
-    mutableProxyConfig() = config;
-}
-
-#ifdef _WIN32
-unsigned long winhttpAccessTypeFor(const ProxyConfig &proxy)
-{
-    switch (proxy.mode) {
-    case ProxyMode::None:
-        return WINHTTP_ACCESS_TYPE_NO_PROXY;
-    case ProxyMode::Manual:
-        return WINHTTP_ACCESS_TYPE_NAMED_PROXY;
-    case ProxyMode::System:
-    default:
-        return WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
-    }
-}
-#endif
 
 #ifdef _WIN32
 bool fetchLatestRelease(const std::wstring &owner,
