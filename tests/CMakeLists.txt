@@ -149,6 +149,15 @@ target_link_libraries(RdpConnectSequenceTests PRIVATE rdpbox_test_support)
 target_include_directories(RdpConnectSequenceTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME RdpConnectSequenceTests COMMAND RdpConnectSequenceTests)
 
+add_executable(RustDeskCryptoTests
+    rdp/RustDeskCryptoTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskCrypto.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskProto.cpp
+)
+target_include_directories(RustDeskCryptoTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(RustDeskCryptoTests PRIVATE OpenSSL::Crypto)
+add_test(NAME RustDeskCryptoTests COMMAND RustDeskCryptoTests)
+
 add_executable(RdpKeyboardInputRouterTests
     rdp/RdpKeyboardInputRouterTests.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpKeyboardInputRouter.cpp
