@@ -22,6 +22,7 @@ protected:
     void accept() override;
 
 private:
+    Profile profileFrom(const ProfileAddressListParse &parsed) const;
     void runRustDeskTest();
     void updateRustDeskTestButton();
 

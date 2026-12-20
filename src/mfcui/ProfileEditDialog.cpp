@@ -126,6 +126,14 @@ void ProfileEditDialog::OnOK()
     Profile candidate;
     CString addressError;
     const bool addressesValid = readFields(candidate, addressError);
+
+    // A malformed line leaves the address list empty, so report the line
+    // itself before the "nothing to connect to" check below.
+    if (!addressesValid) {
+        MessageBox(addressError, L"Invalid Address", MB_OK | MB_ICONWARNING);
+        return;
+    }
+
     const ProfileEditValidationResult validation =
         validateProfileEditFields(candidate.name, !candidate.host.empty(), candidate.rustdeskId);
 
@@ -142,11 +150,6 @@ void ProfileEditDialog::OnOK()
         MessageBox(L"Connection name cannot contain ',' or '\"'.",
                    L"Invalid Connection Name",
                    MB_OK | MB_ICONWARNING);
-        return;
-    }
-
-    if (!addressesValid) {
-        MessageBox(addressError, L"Invalid Address", MB_OK | MB_ICONWARNING);
         return;
     }
 

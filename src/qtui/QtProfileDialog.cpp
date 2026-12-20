@@ -160,6 +160,12 @@ void QtProfileDialog::setProfile(const Profile &profile)
 
 Profile QtProfileDialog::profile() const
 {
+    return profileFrom(
+        parseProfileAddressLines(m_addressesEdit->toPlainText().toStdWString()));
+}
+
+Profile QtProfileDialog::profileFrom(const ProfileAddressListParse &parsed) const
+{
     Profile profile = m_profile;
     profile.name = m_nameEdit->text().trimmed().toStdWString();
     profile.username = m_usernameEdit->text().trimmed().toStdWString();
@@ -170,8 +176,6 @@ Profile QtProfileDialog::profile() const
     profile.rustdeskId = m_rustDeskIdEdit->text().trimmed().toStdWString();
     profile.rustdeskPassword = m_rustDeskPasswordEdit->text().toStdWString();
 
-    const ProfileAddressListParse parsed =
-        parseProfileAddressLines(m_addressesEdit->toPlainText().toStdWString());
     if (parsed.addresses.empty()) {
         profile.host.clear();
         profile.port = 3389;
@@ -230,9 +234,21 @@ void QtProfileDialog::runRustDeskTest()
 
 void QtProfileDialog::accept()
 {
-    const Profile candidate = profile();
     const ProfileAddressListParse parsed =
         parseProfileAddressLines(m_addressesEdit->toPlainText().toStdWString());
+
+    // A malformed line leaves the address list empty, so report the line
+    // itself before the "nothing to connect to" check below.
+    if (parsed.badLine != 0) {
+        QMessageBox::warning(
+            this, tr("Invalid Address"),
+            tr("Line %1: \"%2\" is not a valid address. Use host or host:port.")
+                .arg(parsed.badLine)
+                .arg(QString::fromStdWString(parsed.badText)));
+        return;
+    }
+
+    const Profile candidate = profileFrom(parsed);
     const ProfileEditValidationResult validation =
         validateProfileEditFields(candidate.name, !candidate.host.empty(), candidate.rustdeskId);
 
@@ -249,15 +265,6 @@ void QtProfileDialog::accept()
             this,
             tr("Invalid Connection Name"),
             tr("Connection name cannot contain ',' or '\"'."));
-        return;
-    }
-
-    if (parsed.badLine != 0) {
-        QMessageBox::warning(
-            this, tr("Invalid Address"),
-            tr("Line %1: \"%2\" is not a valid address. Use host or host:port.")
-                .arg(parsed.badLine)
-                .arg(QString::fromStdWString(parsed.badText)));
         return;
     }
 
