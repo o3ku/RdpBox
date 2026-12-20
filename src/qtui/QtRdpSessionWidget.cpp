@@ -21,6 +21,11 @@
 #include <QPainter>
 #include <QResizeEvent>
 #include <QTimer>
+#include <QPointer>
+#include <QSharedPointer>
+#include <QApplication>
+
+#include <thread>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -212,21 +217,14 @@ void QtRdpSessionWidget::connectToCandidate()
     const rdp::ConnectCandidate *candidate = m_sequence.current();
     if (!candidate)
         return;
+    // The RustDesk handshake waits on the network; it runs on a worker and
+    // resumes the sequence here when the port is ready.
     if (m_sequence.currentIsTunnel()) {
         m_sequence.markConnecting();
         m_overlayText = QString::fromStdWString(m_sequence.overlayText());
         update();
-        std::string tunnelError;
-        if (!m_tunnel)
-            m_tunnel = rdp::makeRustDeskTunnel();
-        const int port = m_tunnel->open(rdp::RustDeskTunnelSpec{ m_profile.rustdeskId, m_profile.rustdeskPassword }, tunnelError);
-        if (port <= 0) {
-            m_sequence.noteFailure(tunnelError);
-            onCandidateFailed();
-            return;
-        }
-        m_sequence.resolveTunnel(port);
-        candidate = m_sequence.current();
+        beginTunnelCandidate();
+        return;
     }
     const SizeI size = viewSize();
     updateState(FreeRdpProcess::State::Starting);
@@ -243,6 +241,41 @@ void QtRdpSessionWidget::connectToCandidate()
                      m_profile.ignoreCertificate);
 }
 
+void QtRdpSessionWidget::beginTunnelCandidate()
+{
+    auto attempt = QSharedPointer<TunnelAttempt>::create();
+    attempt->tunnel = rdp::makeRustDeskTunnel();
+    m_tunnelAttempt = attempt;
+    const rdp::RustDeskTunnelSpec spec{ m_profile.rustdeskId, m_profile.rustdeskPassword };
+    QPointer<QtRdpSessionWidget> self(this);
+    std::thread([self, attempt, spec] {
+        attempt->port = attempt->tunnel->open(spec, attempt->error);
+        QMetaObject::invokeMethod(qApp, [self, attempt] {
+            if (self)
+                self->onTunnelReady(attempt);
+            else
+                attempt->tunnel->close();   // the widget is gone; the attempt owns the tunnel
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void QtRdpSessionWidget::onTunnelReady(QSharedPointer<TunnelAttempt> attempt)
+{
+    m_tunnelAttempt.clear();
+    if (!m_connectSequenceActive) {
+        attempt->tunnel->close();
+        return;
+    }
+    if (attempt->port <= 0) {
+        attempt->tunnel->close();
+        m_sequence.noteFailure(attempt->error);
+        onCandidateFailed();
+        return;
+    }
+    m_tunnel = std::move(attempt->tunnel);
+    m_sequence.resolveTunnel(attempt->port);
+    connectToCandidate();
+}
 void QtRdpSessionWidget::onCandidateFailed()
 {
     if (m_connectSequenceActive && m_sequence.noteFailure(m_process ? m_process->lastDisconnectError() : std::string())
