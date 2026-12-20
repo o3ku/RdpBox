@@ -36,6 +36,94 @@ void from_json(const nlohmann::json &j, WindowState &s)
         && j.contains("heightRatio");
 }
 
+namespace
+{
+std::vector<std::string> utf8Strings(const std::vector<std::wstring> &items)
+{
+    std::vector<std::string> out;
+    out.reserve(items.size());
+    for (const std::wstring &item : items)
+        out.push_back(utf8FromWide(item));
+    return out;
+}
+
+std::vector<std::wstring> wideStrings(const std::vector<std::string> &items)
+{
+    std::vector<std::wstring> out;
+    out.reserve(items.size());
+    for (const std::string &item : items)
+        out.push_back(wideFromUtf8(item));
+    return out;
+}
+}
+
+ProfileAddress parseProfileAddress(const std::wstring &text)
+{
+    ProfileAddress out;
+    std::wstring s = text;
+    // trim
+    const auto notSpace = [](wchar_t c) { return !iswspace(c); };
+    s.erase(s.begin(), std::find_if(s.begin(), s.end(), notSpace));
+    s.erase(std::find_if(s.rbegin(), s.rend(), notSpace).base(), s.end());
+
+    if (s.empty())
+        return out;
+
+    if (s.front() == L'[') {
+        const size_t close = s.find(L']');
+        if (close == std::wstring::npos)
+            return out;
+        out.host = s.substr(1, close - 1);
+        if (close + 1 < s.size()) {
+            if (s[close + 1] != L':')
+                return ProfileAddress{};
+            const std::wstring portText = s.substr(close + 2);
+            if (portText.empty() || portText.find_first_not_of(L"0123456789") != std::wstring::npos)
+                return ProfileAddress{};
+            out.port = std::stoi(portText);
+        }
+        return out;
+    }
+
+    const size_t colon = s.rfind(L':');
+    if (colon == std::wstring::npos) {
+        out.host = s;
+        return out;
+    }
+    // more than one colon and no brackets: bare IPv6, not host:port
+    if (s.find(L':') != colon)
+        return ProfileAddress{ s, 3389 };
+    out.host = s.substr(0, colon);
+    const std::wstring portText = s.substr(colon + 1);
+    if (out.host.empty() || portText.empty() || portText.find_first_not_of(L"0123456789") != std::wstring::npos)
+        return ProfileAddress{};
+    out.port = std::stoi(portText);
+    return out;
+}
+
+std::wstring formatProfileAddress(const std::wstring &host, int port)
+{
+    const bool v6 = host.find(L':') != std::wstring::npos;
+    std::wstring out = v6 ? L"[" + host + L"]" : host;
+    if (port != 3389)
+        out += L":" + std::to_wstring(port);
+    return out;
+}
+
+std::vector<ProfileAddress> profileAddresses(const Profile &profile)
+{
+    std::vector<ProfileAddress> out;
+    out.reserve(1 + profile.extraAddresses.size());
+    if (!profile.host.empty())
+        out.push_back({ profile.host, profile.port });
+    for (const std::wstring &extra : profile.extraAddresses) {
+        const ProfileAddress parsed = parseProfileAddress(extra);
+        if (!parsed.host.empty())
+            out.push_back(parsed);
+    }
+    return out;
+}
+
 void to_json(nlohmann::json &j, const Profile &p)
 {
     j = nlohmann::json{
@@ -48,11 +136,19 @@ void to_json(nlohmann::json &j, const Profile &p)
         {"ignoreCertificate", p.ignoreCertificate},
         {"fullScreenOnConnect", p.fullScreenOnConnect},
         {"lastConnectedAt", p.lastConnectedAt},
+        {"extraAddresses", utf8Strings(p.extraAddresses)},
+        {"rustdeskId", utf8FromWide(p.rustdeskId)},
     };
     if (PasswordProtection::mode() == PasswordProtection::Mode::Portable)
         j["passwordPortable"] = PasswordProtection::protectPortable(p.password);
     else
         j["passwordProtected"] = PasswordProtection::protectDpapi(p.password);
+
+    // RustDesk password follows the same mode as the RDP password.
+    if (PasswordProtection::mode() == PasswordProtection::Mode::Portable)
+        j["rustdeskPasswordPortable"] = PasswordProtection::protectPortable(p.rustdeskPassword);
+    else
+        j["rustdeskPasswordProtected"] = PasswordProtection::protectDpapi(p.rustdeskPassword);
 }
 
 void from_json(const nlohmann::json &j, Profile &p)
@@ -68,6 +164,8 @@ void from_json(const nlohmann::json &j, Profile &p)
     p.ignoreCertificate = true;
     p.fullScreenOnConnect = j.value("fullScreenOnConnect", false);
     p.lastConnectedAt = j.value("lastConnectedAt", "");
+    p.extraAddresses = wideStrings(j.value("extraAddresses", std::vector<std::string>()));
+    p.rustdeskId = wideFromUtf8(j.value("rustdeskId", ""));
 
     if (j.contains("passwordPortable") && j["passwordPortable"].is_string()) {
         bool ok = false;
@@ -81,6 +179,19 @@ void from_json(const nlohmann::json &j, Profile &p)
             p.password.clear();
     } else {
         p.password = wideFromUtf8(j.value("password", ""));
+    }
+    if (j.contains("rustdeskPasswordPortable") && j["rustdeskPasswordPortable"].is_string()) {
+        bool ok = false;
+        p.rustdeskPassword = PasswordProtection::unprotectPortable(j["rustdeskPasswordPortable"].get_ref<const std::string &>(), &ok);
+        if (!ok)
+            p.rustdeskPassword.clear();
+    } else if (j.contains("rustdeskPasswordProtected") && j["rustdeskPasswordProtected"].is_string()) {
+        bool ok = false;
+        p.rustdeskPassword = PasswordProtection::unprotectDpapi(j["rustdeskPasswordProtected"].get_ref<const std::string &>(), &ok);
+        if (!ok)
+            p.rustdeskPassword.clear();
+    } else {
+        p.rustdeskPassword = wideFromUtf8(j.value("rustdeskPassword", ""));
     }
 }
 
@@ -232,7 +343,9 @@ bool sameProfilesIgnoringVolatile(const std::vector<Profile> &left, const std::v
         const Profile &b = right[i];
         if (a.name != b.name || a.host != b.host || a.port != b.port
             || a.username != b.username || a.domain != b.domain || a.password != b.password
-            || a.fullScreenOnConnect != b.fullScreenOnConnect)
+            || a.fullScreenOnConnect != b.fullScreenOnConnect
+            || a.extraAddresses != b.extraAddresses || a.rustdeskId != b.rustdeskId
+            || a.rustdeskPassword != b.rustdeskPassword)
             return false;
     }
     return true;

@@ -124,6 +124,10 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/RdpModifierSyncTracker.h
     common/rdp/RdpModifierSyncTracker.cpp
     common/rdp/RdpReconnectInteraction.h
+    common/rdp/RdpConnectSequence.h
+    common/rdp/RdpConnectSequence.cpp
+    common/rdp/RustDeskTunnel.h
+    common/rdp/RustDeskTunnel.cpp
     common/rdp/RdpReservedShortcutTracker.h
     common/rdp/RdpReservedShortcutTracker.cpp
     common/rdp/RdpSessionKeyboardState.h
@@ -244,6 +248,8 @@ set(RDPBOX_SOURCES
     mfcui/MainWindowLayoutBehavior.cpp
     mfcui/FlatButton.h
     mfcui/FlatButton.cpp
+    mfcui/CardStatic.h
+    mfcui/CardStatic.cpp
     mfcui/SessionHostWnd.h
     mfcui/SessionHostWnd.cpp
     mfcui/ParentResizeForwarder.h

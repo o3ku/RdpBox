@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -330,6 +331,73 @@ int main()
         std::filesystem::remove(churnPath);
         PasswordProtection::setMode(PasswordProtection::Mode::Dpapi);
     }
+
+    {
+        // Multiple addresses and the RustDesk fallback round-trip; a legacy file
+        // without the new keys still loads (empty extras, no fallback).
+        const std::filesystem::path multiPath =
+            std::filesystem::temp_directory_path()
+            / wideFromUtf8("RdpBox-ProfileRepositoryMultiTests-" + createGuidString() + ".json");
+        std::filesystem::remove(multiPath);
+
+        {
+            ProfileRepository repository(multiPath.wstring());
+            Profile profile = Profile::create();
+            profile.name = L"multi";
+            profile.host = L"10.0.0.8";
+            profile.port = 3390;
+            profile.extraAddresses = { L"pc.example.com", L"[::1]:3389", L"192.168.1.20" };
+            profile.rustdeskId = L"123456789";
+            profile.rustdeskPassword = L"rd-secret";
+            assert(repository.addProfile(profile));
+        }
+        {
+            ProfileRepository repository(multiPath.wstring());
+            const Profile stored = repository.profileByName(L"multi");
+            assert(stored.extraAddresses.size() == 3);
+            assert(stored.extraAddresses[1] == L"[::1]:3389");
+            assert(stored.rustdeskId == L"123456789");
+            assert(stored.rustdeskPassword == L"rd-secret");
+
+            const std::vector<ProfileAddress> addresses = profileAddresses(stored);
+            assert(addresses.size() == 4);
+            assert(addresses[0] == (ProfileAddress{ L"10.0.0.8", 3390 }));
+            assert(addresses[1] == (ProfileAddress{ L"pc.example.com", 3389 }));
+            assert(addresses[2] == (ProfileAddress{ L"::1", 3389 }));
+            assert(addresses[3] == (ProfileAddress{ L"192.168.1.20", 3389 }));
+
+            cJSON *root = parseJsonFile(multiPath);
+            cJSON *storedJson = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(root, "profiles"), 0);
+            // The legacy host/port pair stays in sync with the first address.
+            assert(strcmp(cJSON_GetObjectItemCaseSensitive(storedJson, "host")->valuestring, "10.0.0.8") == 0);
+            assert(cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(storedJson, "extraAddresses")) == 3);
+            cJSON_Delete(root);
+        }
+        {
+            ProfileRepository repository(multiPath.wstring());
+            const Profile edited = [&] {
+                Profile p = repository.profileByName(L"multi");
+                p.extraAddresses.push_back(L"10.10.10.10:3391");
+                return p;
+            }();
+            assert(repository.updateProfile(L"multi", edited)); // a changed address list is a real edit
+            assert(repository.profileByName(L"multi").extraAddresses.size() == 4);
+        }
+        std::filesystem::remove(multiPath);
+    }
+
+    assert(parseProfileAddress(L"10.0.0.8").port == 3389);
+    assert(parseProfileAddress(L" pc.example.com:3390 ").port == 3390);
+    assert(parseProfileAddress(L"pc.example.com:3390").host == L"pc.example.com");
+    assert(parseProfileAddress(L"[fe80::1]:3390").host == L"fe80::1");
+    assert(parseProfileAddress(L"fe80::1").host == L"fe80::1"); // bare IPv6, no brackets
+    assert(parseProfileAddress(L"fe80::1").port == 3389);
+    assert(parseProfileAddress(L"host:abc").host.empty());      // malformed: rejected
+    assert(parseProfileAddress(L"host:").host.empty());
+    assert(parseProfileAddress(L"").host.empty());
+    assert(formatProfileAddress(L"10.0.0.8", 3389) == L"10.0.0.8");
+    assert(formatProfileAddress(L"10.0.0.8", 3390) == L"10.0.0.8:3390");
+    assert(formatProfileAddress(L"::1", 3389) == L"[::1]");
     std::filesystem::remove(filePath);
     return 0;
 }

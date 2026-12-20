@@ -29,6 +29,7 @@ add_library(rdpbox_test_support STATIC
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpCursorClassifier.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpPointerAlpha.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpSessionViewBehavior.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpConnectSequence.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpFrameDirtyCopy.cpp
     ${CMAKE_SOURCE_DIR}/src/mfcui/session/RdpProcessEventBehavior.cpp
     ${CMAKE_SOURCE_DIR}/src/mfcui/session/SessionCollectionBehavior.cpp
@@ -142,6 +143,11 @@ target_include_directories(RdpModifierSyncTrackerTests PRIVATE
 )
 
 add_test(NAME RdpModifierSyncTrackerTests COMMAND RdpModifierSyncTrackerTests)
+
+add_executable(RdpConnectSequenceTests rdp/RdpConnectSequenceTests.cpp)
+target_link_libraries(RdpConnectSequenceTests PRIVATE rdpbox_test_support)
+target_include_directories(RdpConnectSequenceTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME RdpConnectSequenceTests COMMAND RdpConnectSequenceTests)
 
 add_executable(RdpKeyboardInputRouterTests
     rdp/RdpKeyboardInputRouterTests.cpp
