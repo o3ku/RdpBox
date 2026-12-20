@@ -1,9 +1,10 @@
 #include "common/ui/ProfileEditBehavior.h"
 
 ProfileEditValidationResult validateProfileEditFields(const std::wstring &name,
-                                                      const std::wstring &host)
+                                                      bool hasAddress,
+                                                      const std::wstring &rustdeskId)
 {
-    if (name.empty() || host.empty())
+    if (name.empty() || (!hasAddress && rustdeskId.empty()))
         return ProfileEditValidationResult::MissingRequiredField;
 
     if (name.find(L',') != std::wstring::npos || name.find(L'"') != std::wstring::npos)

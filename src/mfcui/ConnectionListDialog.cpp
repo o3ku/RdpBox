@@ -404,10 +404,13 @@ void ConnectionListDialog::refreshList(const std::vector<Profile> &profiles)
     for (int idx = 0; idx < static_cast<int>(profiles.size()); ++idx) {
         const auto &p = profiles[idx];
         const CString name(p.name.c_str());
-        const CString host(p.host.c_str());
+        CString host(p.host.c_str());
+        if (host.IsEmpty() && !p.rustdeskId.empty())
+            host = (L"RustDesk " + p.rustdeskId).c_str();
         const CString user(p.username.c_str());
         CString portStr;
-        portStr.Format(L"%d", p.port);
+        if (!p.host.empty())
+            portStr.Format(L"%d", p.port);
 
         list->InsertItem(idx, name);
         list->SetItemText(idx, kColumnHost, host);

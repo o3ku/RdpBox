@@ -9,7 +9,10 @@ enum class ProfileEditValidationResult
     InvalidNameCharacter,
 };
 
+// A profile needs a name and something to connect to: at least one address,
+// a RustDesk id (tunnel-only), or both.
 ProfileEditValidationResult validateProfileEditFields(const std::wstring &name,
-                                                      const std::wstring &host);
+                                                      bool hasAddress,
+                                                      const std::wstring &rustdeskId);
 
 int normalizedProfilePort(int port);
