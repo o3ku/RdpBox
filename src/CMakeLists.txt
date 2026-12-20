@@ -4,6 +4,7 @@ if(WIN32)
     project(RdpBox VERSION 2.1.18 LANGUAGES CXX RC)
 else()
     project(RdpBox VERSION 2.1.18 LANGUAGES CXX)
+    find_package(OpenSSL REQUIRED)
 endif()
 
 set(CMAKE_CXX_STANDARD 20)
@@ -24,6 +25,7 @@ if(WIN32)
     find_package(FreeRDP CONFIG REQUIRED)
     find_package(FreeRDP-Client CONFIG REQUIRED)
     find_package(WinPR CONFIG REQUIRED)
+    find_package(OpenSSL REQUIRED)
 
     get_target_property(FREERDP_INCLUDE_DIRS freerdp INTERFACE_INCLUDE_DIRECTORIES)
 else()
@@ -124,6 +126,14 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/RdpModifierSyncTracker.h
     common/rdp/RdpModifierSyncTracker.cpp
     common/rdp/RdpReconnectInteraction.h
+    common/rdp/RdpConnectSequence.h
+    common/rdp/RdpConnectSequence.cpp
+    common/rdp/RustDeskTunnel.h
+    common/rdp/RustDeskTunnel.cpp
+    common/rdp/RustDeskProto.h
+    common/rdp/RustDeskProto.cpp
+    common/rdp/RustDeskCrypto.h
+    common/rdp/RustDeskCrypto.cpp
     common/rdp/RdpReservedShortcutTracker.h
     common/rdp/RdpReservedShortcutTracker.cpp
     common/rdp/RdpSessionKeyboardState.h
@@ -165,6 +175,7 @@ set(RDPBOX_COMMON_WIN32_SOURCES
     common/rdp/WindowsClipboardBackendFormats.cpp
     common/rdp/WindowsClipboardBackendInternal.h
     common/rdp/WindowsClipboardBehavior.cpp
+    common/rdp/RustDeskTunnelWin.cpp
     resources/resource.h
     resources/app_icon.rc
 )
@@ -244,6 +255,8 @@ set(RDPBOX_SOURCES
     mfcui/MainWindowLayoutBehavior.cpp
     mfcui/FlatButton.h
     mfcui/FlatButton.cpp
+    mfcui/CardStatic.h
+    mfcui/CardStatic.cpp
     mfcui/SessionHostWnd.h
     mfcui/SessionHostWnd.cpp
     mfcui/ParentResizeForwarder.h
@@ -317,12 +330,14 @@ if(RDPBOX_BUILD_QT)
             cjson
 
             Bcrypt
+            Ws2_32
             Crypt32
             Imm32
             Ole32
             Shell32
             User32
             Gdi32
+            OpenSSL::Crypto
         )
 
         if(TARGET Qt5::WinMain)
@@ -383,6 +398,8 @@ if(RDPBOX_BUILD_LEGACY)
         Msimg32
         UxTheme
         Gdiplus
+            Ws2_32
+            OpenSSL::Crypto
     )
 
     if(MSVC)

@@ -4,3 +4,4 @@ build/
 .vcpkg-cache/
 vcpkg_installed/
 .qoder/
+.proto/

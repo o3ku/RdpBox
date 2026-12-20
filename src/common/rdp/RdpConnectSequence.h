@@ -1,0 +1,72 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "common/profiles/Profile.h"
+
+// Drives one connection attempt through the profile's addresses, in order,
+// and only then through the RustDesk tunnel. Every failure moves to the next
+// candidate; the sequence ends when one connects or all have failed. The UI
+// owns the FreeRdpProcess and asks this what to start next.
+namespace rdp
+{
+struct ConnectCandidate
+{
+    std::wstring label;   // what the overlay shows: "host:port" or "RustDesk <id>"
+    std::wstring host;    // what FreeRDP connects to; empty for the tunnel candidate
+    int port = 3389;
+    bool tunnel = false;
+};
+
+enum class CandidateOutcome
+{
+    Pending,
+    Connecting,
+    Failed,
+    Connected,
+};
+
+class ConnectSequence
+{
+public:
+    // Builds the candidate list from the profile; a profile without a valid
+    // first address yields an empty sequence.
+    void reset(const Profile &profile);
+
+    bool empty() const;
+    bool exhausted() const;
+
+    const ConnectCandidate *current() const;   // nullptr once exhausted
+    bool currentIsTunnel() const;
+
+    // The view is about to connect to current(): mark it connecting.
+    void markConnecting();
+    // current() failed with this error text (may be empty); advances unless the
+    // failure is one every other address would hit with the same credentials.
+    // Returns true when another candidate remains.
+    bool noteFailure(const std::string &errorText);
+    // current() connected: the sequence is done until the next reset().
+    void noteConnected();
+
+    // The RustDesk tunnel is up on this loopback port: resolves the tunnel
+    // candidate so the next current() is the loopback address to hand to FreeRDP.
+    void resolveTunnel(int loopbackPort);
+
+    // Multi-line overlay: one line per candidate, "symbol  label  error", and
+    // a trailing hint once every candidate has failed.
+    std::wstring overlayText() const;
+
+private:
+    struct Entry
+    {
+        ConnectCandidate candidate;
+        CandidateOutcome outcome = CandidateOutcome::Pending;
+        std::string error;
+    };
+
+    std::vector<Entry> m_entries;
+    std::size_t m_index = 0;
+    int m_tunnelPort = 0;
+};
+}

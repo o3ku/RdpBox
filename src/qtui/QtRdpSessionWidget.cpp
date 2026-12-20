@@ -10,6 +10,7 @@
 #include "common/rdp/RdpReconnectInteraction.h"
 #include "common/rdp/RdpSessionAutoReconnect.h"
 #include "common/rdp/RdpSessionViewBehavior.h"
+#include "common/rdp/RustDeskTunnel.h"
 
 #include <QEvent>
 #include <QFocusEvent>
@@ -20,6 +21,11 @@
 #include <QPainter>
 #include <QResizeEvent>
 #include <QTimer>
+#include <QPointer>
+#include <QSharedPointer>
+#include <QApplication>
+
+#include <thread>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -199,10 +205,33 @@ void QtRdpSessionWidget::connectToHost()
     m_frame = {};
     bindProcessCallbacks();
     m_reconnectInFlight = false;
+    m_sequence.reset(m_profile);
+    m_connectSequenceActive = !m_sequence.empty();
+    connectToCandidate();
+}
+
+void QtRdpSessionWidget::connectToCandidate()
+{
+    if (!m_process)
+        return;
+    const rdp::ConnectCandidate *candidate = m_sequence.current();
+    if (!candidate)
+        return;
+    // The RustDesk handshake waits on the network; it runs on a worker and
+    // resumes the sequence here when the port is ready.
+    if (m_sequence.currentIsTunnel()) {
+        m_sequence.markConnecting();
+        m_overlayText = QString::fromStdWString(m_sequence.overlayText());
+        update();
+        beginTunnelCandidate();
+        return;
+    }
     const SizeI size = viewSize();
     updateState(FreeRdpProcess::State::Starting);
-    m_process->start(m_profile.host,
-                     m_profile.port,
+    m_sequence.markConnecting();
+    m_overlayText = QString::fromStdWString(m_sequence.overlayText());
+    m_process->start(candidate->host,
+                     candidate->port,
                      m_profile.username,
                      m_profile.password,
                      m_profile.domain,
@@ -212,6 +241,57 @@ void QtRdpSessionWidget::connectToHost()
                      m_profile.ignoreCertificate);
 }
 
+void QtRdpSessionWidget::beginTunnelCandidate()
+{
+    auto attempt = QSharedPointer<TunnelAttempt>::create();
+    attempt->tunnel = rdp::makeRustDeskTunnel();
+    attempt->process = m_process.get();
+    m_tunnelAttempt = attempt;
+    const rdp::RustDeskTunnelSpec spec{ m_profile.rustdeskId, m_profile.rustdeskPassword };
+    QPointer<QtRdpSessionWidget> self(this);
+    std::thread([self, attempt, spec] {
+        attempt->port = attempt->tunnel->open(spec, attempt->error);
+        QMetaObject::invokeMethod(qApp, [self, attempt] {
+            if (self)
+                self->onTunnelReady(attempt);
+            else
+                attempt->tunnel->close();   // the widget is gone; the attempt owns the tunnel
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void QtRdpSessionWidget::onTunnelReady(QSharedPointer<TunnelAttempt> attempt)
+{
+    if (m_tunnelAttempt == attempt)
+        m_tunnelAttempt.clear();
+    if (!m_connectSequenceActive || attempt->process != m_process.get()) {
+        attempt->tunnel->close();
+        return;
+    }
+    if (attempt->port <= 0) {
+        attempt->tunnel->close();
+        m_sequence.noteFailure(attempt->error);
+        onCandidateFailed();
+        return;
+    }
+    m_tunnel = std::move(attempt->tunnel);
+    m_sequence.resolveTunnel(attempt->port);
+    connectToCandidate();
+}
+void QtRdpSessionWidget::onCandidateFailed()
+{
+    if (m_connectSequenceActive && m_sequence.noteFailure(m_process ? m_process->lastDisconnectError() : std::string())
+        && !m_sequence.exhausted()) {
+        connectToCandidate();
+        return;
+    }
+    // Every candidate failed: keep the per-address errors and the click hint on screen.
+    m_connectSequenceActive = false;
+    if (m_tunnel)
+        m_tunnel->close();
+    m_overlayText = QString::fromStdWString(m_sequence.overlayText());
+    update();
+}
 void QtRdpSessionWidget::reconnect()
 {
     // Nothing reconnects on its own any more (see RdpSessionAutoReconnect.h):
@@ -541,6 +621,9 @@ void QtRdpSessionWidget::clearProcessCallbacks()
 
 void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay)
 {
+    if (m_tunnel)
+        m_tunnel->close();
+    m_connectSequenceActive = false;
     if (!m_process)
         return;
 
@@ -589,7 +672,9 @@ void QtRdpSessionWidget::updateState(FreeRdpProcess::State state)
         || state == FreeRdpProcess::State::Finished)
         m_reconnectInFlight = false;
     m_overlayText = stateText(state, m_reconnecting);
-    if (state == FreeRdpProcess::State::Finished && m_process) {
+    if (m_connectSequenceActive && (state == FreeRdpProcess::State::Starting || state == FreeRdpProcess::State::Finished))
+        m_overlayText = QString::fromStdWString(m_sequence.overlayText());
+    if (state == FreeRdpProcess::State::Finished && m_process && !m_connectSequenceActive) {
         // Nothing retries itself any more (see RdpSessionAutoReconnect.h), so
         // the overlay always names the reason the session ended.
         const std::string error = m_process->lastDisconnectError();
@@ -597,6 +682,8 @@ void QtRdpSessionWidget::updateState(FreeRdpProcess::State state)
             m_overlayText = QString::fromStdWString(rdp::session_view::finishedOverlayText(error));
     }
     if (state == FreeRdpProcess::State::Running) {
+        m_connectSequenceActive = false;
+        m_sequence.noteConnected();
         if (m_process && m_frameGate.active) {
             const auto info = m_process->connectionInfo();
             m_frameGate.remaining =
@@ -632,6 +719,8 @@ void QtRdpSessionWidget::updateState(FreeRdpProcess::State state)
     }
     if (state == FreeRdpProcess::State::Running || state == FreeRdpProcess::State::Finished)
         m_reconnecting = false;
+    if (state == FreeRdpProcess::State::Finished && m_connectSequenceActive)
+        onCandidateFailed();
     if (m_stateChanged)
         m_stateChanged(state);
     update();

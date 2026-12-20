@@ -29,6 +29,7 @@ add_library(rdpbox_test_support STATIC
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpCursorClassifier.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpPointerAlpha.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpSessionViewBehavior.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpConnectSequence.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpFrameDirtyCopy.cpp
     ${CMAKE_SOURCE_DIR}/src/mfcui/session/RdpProcessEventBehavior.cpp
     ${CMAKE_SOURCE_DIR}/src/mfcui/session/SessionCollectionBehavior.cpp
@@ -142,6 +143,53 @@ target_include_directories(RdpModifierSyncTrackerTests PRIVATE
 )
 
 add_test(NAME RdpModifierSyncTrackerTests COMMAND RdpModifierSyncTrackerTests)
+
+add_executable(RdpConnectSequenceTests rdp/RdpConnectSequenceTests.cpp)
+target_link_libraries(RdpConnectSequenceTests PRIVATE rdpbox_test_support)
+target_include_directories(RdpConnectSequenceTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME RdpConnectSequenceTests COMMAND RdpConnectSequenceTests)
+
+add_executable(RustDeskCryptoTests
+    rdp/RustDeskCryptoTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskCrypto.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskProto.cpp
+)
+target_include_directories(RustDeskCryptoTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(RustDeskCryptoTests PRIVATE OpenSSL::Crypto)
+add_test(NAME RustDeskCryptoTests COMMAND RustDeskCryptoTests)
+
+add_executable(RustDeskTunnelTests
+    rdp/RustDeskTunnelTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnel.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnelWin.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskProto.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskCrypto.cpp
+)
+target_include_directories(RustDeskTunnelTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(RustDeskTunnelTests PRIVATE OpenSSL::Crypto Ws2_32)
+add_test(NAME RustDeskTunnelTests COMMAND RustDeskTunnelTests)
+
+add_executable(RustDeskFakeHbbsTests
+    rdp/RustDeskFakeHbbsTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnel.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnelWin.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskProto.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskCrypto.cpp
+)
+target_include_directories(RustDeskFakeHbbsTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(RustDeskFakeHbbsTests PRIVATE OpenSSL::Crypto Ws2_32)
+add_test(NAME RustDeskFakeHbbsTests COMMAND RustDeskFakeHbbsTests)
+
+# Manual PoC against a live peer; built but not registered with ctest.
+add_executable(RustDeskTunnelPoc
+    rdp/RustDeskTunnelPoc.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnel.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnelWin.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskProto.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskCrypto.cpp
+)
+target_include_directories(RustDeskTunnelPoc PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(RustDeskTunnelPoc PRIVATE rdpbox_test_support OpenSSL::Crypto Ws2_32)
 
 add_executable(RdpKeyboardInputRouterTests
     rdp/RdpKeyboardInputRouterTests.cpp
@@ -884,6 +932,12 @@ if(RDPBOX_BUILD_QT)
         ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpResolutionRecovery.cpp
         ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpCertificatePromptBehavior.cpp
         ${CMAKE_SOURCE_DIR}/src/common/ui/MainWindowShortcuts.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpConnectSequence.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/profiles/ProfileRepository.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnel.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnelWin.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskProto.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskCrypto.cpp
     )
     target_include_directories(rdpbox_session_test_support PUBLIC
         ${CMAKE_SOURCE_DIR}/src ${FREERDP_STOP_SMOKE_FREERDP_INCLUDE_DIRS})
@@ -902,7 +956,7 @@ if(RDPBOX_BUILD_QT)
         ${CMAKE_SOURCE_DIR}/src/qtui/QtRdpSessionWidget.cpp
         ${CMAKE_SOURCE_DIR}/src/qtui/QtShortcutSettings.cpp)
     set_target_properties(QtRdpCursorLifecycleTests PROPERTIES AUTOMOC ON)
-    target_link_libraries(QtRdpCursorLifecycleTests PRIVATE rdpbox_session_test_support Qt5::Widgets)
+    target_link_libraries(QtRdpCursorLifecycleTests PRIVATE rdpbox_session_test_support Qt5::Widgets OpenSSL::Crypto Ws2_32)
     add_test(NAME QtRdpCursorLifecycleTests COMMAND QtRdpCursorLifecycleTests)
     rdpbox_prepend_test_runtime_path(QtRdpCursorLifecycleTests Qt5::Widgets)
     add_test(NAME QtRdpCursorLifecycleStop COMMAND QtRdpCursorLifecycleTests stop)
