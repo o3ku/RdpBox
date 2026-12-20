@@ -3,16 +3,21 @@
 #include <memory>
 #include <string>
 
+#include "common/NativeTypes.h"
+
 // Opens a loopback TCP port that forwards to the controlled machine's RDP
-// service through the RustDesk relay. The relay client speaks only the
-// hbbr path (no hole punching): the controlled side keeps running the
-// official RustDesk service.
+// service through the RustDesk relay. Only the relay path is implemented: no
+// hole punching. The controlled side keeps running the official RustDesk
+// service; this side speaks the rendezvous (hbbs), relay (hbbr) and peer
+// handshake itself.
 namespace rdp
 {
 struct RustDeskTunnelSpec
 {
     std::wstring id;
     std::wstring password;
+    std::wstring server;   // "host:port" of hbbs; empty = RustDesk public server
+    std::wstring key;      // hbbs public key, base64; empty = public server key
 };
 
 class RustDeskTunnel

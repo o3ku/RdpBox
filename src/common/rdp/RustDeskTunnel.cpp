@@ -1,26 +1,602 @@
 #include "RustDeskTunnel.h"
 
+#include "common/rdp/RustDeskCrypto.h"
+#include "common/rdp/RustDeskProto.h"
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <mutex>
+#include <thread>
+
 namespace rdp
 {
 namespace
 {
-// shortcut: relay client not implemented yet; the UI and the connect
-// sequence are wired, so this reports the reason instead of pretending.
-// Upgrade: speak the hbbr relay protocol (see 4nkitd/rustdesk-cli internal/hbb/relay.go).
-class UnavailableTunnel final : public RustDeskTunnel
+namespace proto = rustdesk::proto;
+namespace crypto = rustdesk::crypto;
+using Bytes = proto::Bytes;
+
+struct WsaSession
+{
+    WsaSession()
+    {
+        WSADATA data{};
+        ::WSAStartup(MAKEWORD(2, 2), &data);
+    }
+    ~WsaSession() { ::WSACleanup(); }
+};
+
+WsaSession &wsaSession()
+{
+    static WsaSession session;
+    return session;
+}
+constexpr const char *kPublicRendezvous = "rs-ny.rustdesk.com";
+constexpr const char *kPublicServerKey = "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=";   // rustdesk/hbb_common config.rs RS_PUB_KEY (public constant)
+constexpr int kRendezvousPort = 21116;
+constexpr int kRelayPort = 21117;
+constexpr int kConnTypePortForward = 2;
+constexpr const char *kVersion = "1.5.0";
+constexpr int kHandshakeTimeoutMs = 15000;
+
+std::string narrow(const std::wstring &wide)
+{
+    return std::string(wide.begin(), wide.end());
+}
+
+std::wstring widen(const std::string &s)
+{
+    return std::wstring(s.begin(), s.end());
+}
+
+void shutdownSocket(SOCKET s)
+{
+    if (s != INVALID_SOCKET) {
+        ::shutdown(s, SD_BOTH);
+        ::closesocket(s);
+    }
+}
+
+bool waitReadable(SOCKET s, int timeoutMs)
+{
+    fd_set set;
+    FD_ZERO(&set);
+    FD_SET(s, &set);
+    timeval tv{};
+    tv.tv_sec = timeoutMs / 1000;
+    tv.tv_usec = (timeoutMs % 1000) * 1000;
+    const int r = ::select(0, &set, nullptr, nullptr, &tv);
+    return r == 1;
+}
+
+// Sends every byte or returns false.
+bool sendAll(SOCKET s, const Bytes &data)
+{
+    std::size_t off = 0;
+    while (off < data.size()) {
+        const int n = ::send(s, reinterpret_cast<const char *>(data.data() + off),
+                             static_cast<int>(std::min<std::size_t>(data.size() - off, 1 << 20)), 0);
+        if (n <= 0)
+            return false;
+        off += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+bool recvSome(SOCKET s, Bytes &into)
+{
+    unsigned char buf[16384];
+    const int n = ::recv(s, reinterpret_cast<char *>(buf), sizeof buf, 0);
+    if (n <= 0)
+        return false;
+    into.insert(into.end(), buf, buf + n);
+    return true;
+}
+
+// hbb_common BytesCodec framing: 1-4 byte little-endian length with the
+// header size in the low two bits, length << 2.
+Bytes encodeFrame(const Bytes &payload)
+{
+    const std::uint32_t len = static_cast<std::uint32_t>(payload.size());
+    Bytes out;
+    if (len <= 0x3f) {
+        out.push_back(static_cast<unsigned char>(len << 2));
+    } else if (len <= 0x3fff) {
+        const std::uint32_t h = (len << 2) | 1;
+        out.push_back(static_cast<unsigned char>(h));
+        out.push_back(static_cast<unsigned char>(h >> 8));
+    } else if (len <= 0x3fffff) {
+        const std::uint32_t h = (len << 2) | 2;
+        out.push_back(static_cast<unsigned char>(h));
+        out.push_back(static_cast<unsigned char>(h >> 8));
+        out.push_back(static_cast<unsigned char>(h >> 16));
+    } else {
+        const std::uint32_t h = (len << 2) | 3;
+        out.push_back(static_cast<unsigned char>(h));
+        out.push_back(static_cast<unsigned char>(h >> 8));
+        out.push_back(static_cast<unsigned char>(h >> 16));
+        out.push_back(static_cast<unsigned char>(h >> 24));
+    }
+    out.insert(out.end(), payload.begin(), payload.end());
+    return out;
+}
+
+// Pulls one frame out of buf; false when no complete frame is buffered yet.
+bool decodeFrame(Bytes &buf, Bytes &frame)
+{
+    if (buf.empty())
+        return false;
+    const int headLen = (buf[0] & 3) + 1;
+    if (buf.size() < static_cast<std::size_t>(headLen))
+        return false;
+    std::uint32_t n = 0;
+    for (int i = 0; i < headLen; ++i)
+        n |= static_cast<std::uint32_t>(buf[static_cast<std::size_t>(i)]) << (8 * i);
+    const std::uint32_t payloadLen = n >> 2;
+    if (payloadLen > (1u << 26))
+        return false;
+    const std::size_t total = static_cast<std::size_t>(headLen) + payloadLen;
+    if (buf.size() < total)
+        return false;
+    frame.assign(buf.begin() + headLen, buf.begin() + total);
+    buf.erase(buf.begin(), buf.begin() + total);
+    return true;
+}
+
+// One framed, optionally encrypted, stream. The encryptor is RustDesk's
+// tcp::Encrypt: XSalsa20-Poly1305 with a little-endian 64-bit counter in the
+// nonce, both directions counting from 1.
+class Stream
 {
 public:
-    int open(const RustDeskTunnelSpec &, std::string &errorText) override
+    Stream(SOCKET s, std::atomic<bool> *cancelled)
+        : m_socket(s)
+        , m_cancelled(cancelled)
     {
-        errorText = "RustDesk relay client not implemented yet";
-        return 0;
     }
-    void close() override {}
+    ~Stream() { shutdownSocket(m_socket); }
+    Stream(const Stream &) = delete;
+    Stream &operator=(const Stream &) = delete;
+
+    void setKey(const crypto::Key32 &key) { m_key = key; m_encrypted = true; }
+
+    bool write(const Bytes &payload)
+    {
+        std::lock_guard<std::mutex> lock(m_writeMutex);
+        Bytes body = payload;
+        if (m_encrypted) {
+            body = crypto::secretbox(payload, nonceFor(++m_sendCount), m_key);
+            if (body.empty())
+                return false;
+        }
+        return sendAll(m_socket, encodeFrame(body));
+    }
+
+    // Blocks up to the deadline for one complete frame.
+    bool read(Bytes &payload, int timeoutMs)
+    {
+        for (;;) {
+            Bytes frame;
+            if (decodeFrame(m_buf, frame)) {
+                if (m_encrypted) {
+                    if (frame.size() <= 1) {   // hbb_common skips empty frames without advancing the counter
+                        payload = frame;
+                        return true;
+                    }
+                    auto plain = crypto::secretboxOpen(frame, nonceFor(++m_recvCount), m_key);
+                    if (!plain)
+                        return false;
+                    payload = std::move(*plain);
+                } else {
+                    payload = std::move(frame);
+                }
+                return true;
+            }
+            if (m_cancelled && m_cancelled->load())
+                return false;
+            if (!waitReadable(m_socket, std::min(timeoutMs, 200)))
+                return false;
+            if (!recvSome(m_socket, m_buf))
+                return false;
+        }
+    }
+
+private:
+    static std::array<unsigned char, 24> nonceFor(std::uint64_t counter)
+    {
+        std::array<unsigned char, 24> n{};
+        for (int i = 0; i < 8; ++i)
+            n[static_cast<std::size_t>(i)] = static_cast<unsigned char>(counter >> (8 * i));
+        return n;
+    }
+
+    SOCKET m_socket;
+    std::atomic<bool> *m_cancelled;
+    bool m_encrypted = false;
+    crypto::Key32 m_key{};
+    std::uint64_t m_sendCount = 0;
+    std::uint64_t m_recvCount = 0;
+    std::mutex m_writeMutex;
+    Bytes m_buf;
+};
+
+SOCKET dialTcp(const std::string &host, int port, int timeoutMs, std::string &error)
+{
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo *result = nullptr;
+    if (::getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &result) != 0 || !result) {
+        error = "cannot resolve " + host;
+        return INVALID_SOCKET;
+    }
+    SOCKET s = ::socket(result->ai_family, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) {
+        ::freeaddrinfo(result);
+        error = "socket() failed";
+        return INVALID_SOCKET;
+    }
+    // Non-blocking connect with a deadline, then back to blocking.
+    u_long nb = 1;
+    ::ioctlsocket(s, FIONBIO, &nb);
+    int rc = ::connect(s, result->ai_addr, static_cast<int>(result->ai_addrlen));
+    ::freeaddrinfo(result);
+    if (rc == SOCKET_ERROR && WSAGetLastError() != WSAEWOULDBLOCK) {
+        shutdownSocket(s);
+        error = "cannot connect to " + host;
+        return INVALID_SOCKET;
+    }
+    fd_set set;
+    FD_ZERO(&set);
+    FD_SET(s, &set);
+    timeval tv{};
+    tv.tv_sec = timeoutMs / 1000;
+    tv.tv_usec = (timeoutMs % 1000) * 1000;
+    if (::select(0, nullptr, &set, nullptr, &tv) != 1) {
+        shutdownSocket(s);
+        error = "connect to " + host + " timed out";
+        return INVALID_SOCKET;
+    }
+    nb = 0;
+    ::ioctlsocket(s, FIONBIO, &nb);
+    return s;
+}
+
+std::string base64Decode(const std::string &in)
+{
+    static const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    int val = 0, bits = 0;
+    for (char c : in) {
+        if (c == '=')
+            break;
+        const std::size_t pos = chars.find(c);
+        if (pos == std::string::npos)
+            continue;
+        val = (val << 6) | static_cast<int>(pos);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<char>((val >> bits) & 0xff));
+        }
+    }
+    return out;
+}
+
+class RelayTunnel final : public RustDeskTunnel
+{
+public:
+    ~RelayTunnel() override { close(); }
+
+    int open(const RustDeskTunnelSpec &spec, std::string &errorText) override
+    {
+        close();
+        wsaSession();
+        m_cancelled = std::make_shared<std::atomic<bool>>(false);
+        const std::string id = narrow(spec.id);
+        const std::string keyB64 = spec.key.empty() ? kPublicServerKey : narrow(spec.key);
+        std::string host = kPublicRendezvous;
+        int hbbsPort = kRendezvousPort;
+        if (!spec.server.empty()) {
+            const std::string server = narrow(spec.server);
+            const std::size_t colon = server.rfind(':');
+            if (colon != std::string::npos) {
+                host = server.substr(0, colon);
+                hbbsPort = std::atoi(server.c_str() + colon + 1);
+            } else {
+                host = server;
+            }
+        }
+        const std::string serverKeyRaw = base64Decode(keyB64);
+        crypto::Key32 serverPk{};
+        if (serverKeyRaw.size() != 32) {
+            errorText = "RustDesk server key is not valid base64 (32 bytes)";
+            return 0;
+        }
+        std::memcpy(serverPk.data(), serverKeyRaw.data(), 32);
+
+        // ---- hbbs: ask for the peer, force the relay path ----
+        std::string error;
+        SOCKET hbbs = dialTcp(host, hbbsPort, kHandshakeTimeoutMs, error);
+        if (hbbs == INVALID_SOCKET) {
+            errorText = "RustDesk server unreachable: " + error;
+            return 0;
+        }
+        Stream rendezvous(hbbs, m_cancelled.get());
+        if (!rendezvous.write(proto::encodeRendezvous(proto::encodePunchHoleRequest(id, true, kConnTypePortForward), 8))) {
+            errorText = "RustDesk server closed the connection";
+            return 0;
+        }
+        proto::RelayResponse relay;
+        bool gotRelay = false;
+        for (int i = 0; i < 8 && !gotRelay; ++i) {
+            Bytes raw;
+            if (!rendezvous.read(raw, kHandshakeTimeoutMs)) {
+                errorText = "no answer from RustDesk server";
+                return 0;
+            }
+            const auto msg = proto::decodeRendezvous(raw);
+            if (!msg)
+                continue;
+            if (msg->kind == proto::RendezvousKind::RelayResponse) {
+                relay = msg->relayResponse;
+                gotRelay = true;
+            } else if (msg->kind == proto::RendezvousKind::PunchHoleResponse) {
+                const auto &ph = msg->punchHoleResponse;
+                if (!ph.otherFailure.empty()) {
+                    errorText = ph.otherFailure;
+                    return 0;
+                }
+                if (ph.failure == 2) {
+                    errorText = "RustDesk " + id + " is offline";
+                    return 0;
+                }
+                if (ph.failure == 3) {
+                    errorText = "RustDesk server key mismatch";
+                    return 0;
+                }
+                if (ph.failure == 0) {
+                    errorText = "RustDesk " + id + " not found";
+                    return 0;
+                }
+            }
+            // PunchHole / FetchLocalAddr: hole punching we did not ask for; wait for the relay answer.
+        }
+        if (!gotRelay) {
+            errorText = "RustDesk server did not offer a relay";
+            return 0;
+        }
+        if (!relay.refuseReason.empty()) {
+            errorText = relay.refuseReason;
+            return 0;
+        }
+        if (relay.uuid.empty()) {
+            errorText = "RustDesk server gave no relay session";
+            return 0;
+        }
+        const Bytes signedIdPk = relay.pk;
+        if (signedIdPk.size() <= 64) {
+            errorText = "RustDesk server did not sign the peer identity";
+            return 0;
+        }
+
+        // ---- hbbr: claim the relay session ----
+        std::string relayHost = host;
+        int relayPort = kRelayPort;
+        if (!relay.relayServer.empty()) {
+            const std::size_t colon = relay.relayServer.rfind(':');
+            if (colon != std::string::npos) {
+                relayHost = relay.relayServer.substr(0, colon);
+                relayPort = std::atoi(relay.relayServer.c_str() + colon + 1);
+            } else {
+                relayHost = relay.relayServer;
+            }
+        }
+        SOCKET hbbr = dialTcp(relayHost, relayPort, kHandshakeTimeoutMs, error);
+        if (hbbr == INVALID_SOCKET) {
+            errorText = "RustDesk relay unreachable: " + error;
+            return 0;
+        }
+        m_relay = std::make_unique<Stream>(hbbr, m_cancelled.get());
+        if (!m_relay->write(proto::encodeRendezvous(proto::encodeRequestRelay(id, relay.uuid, kConnTypePortForward), 18))) {
+            errorText = "RustDesk relay closed the connection";
+            return 0;
+        }
+
+        // ---- peer handshake: SignedId, then key exchange ----
+        Bytes raw;
+        if (!m_relay->read(raw, kHandshakeTimeoutMs)) {
+            errorText = "RustDesk " + id + " did not answer through the relay";
+            return 0;
+        }
+        const proto::PeerMessage first = proto::decodePeerMessage(raw);
+        if (first.kind != proto::PeerKind::SignedId) {
+            errorText = "unexpected message from RustDesk " + id;
+            return 0;
+        }
+        Bytes idPkRaw;
+        if (!crypto::verify(first.signedId.id, serverPk, idPkRaw)) {
+            errorText = "RustDesk " + id + ": identity not signed by the server";
+            return 0;
+        }
+        const auto idPk = proto::decodeIdPk(idPkRaw);
+        if (!idPk || idPk->id != id || idPk->pk.size() != 32) {
+            errorText = "RustDesk " + id + ": identity mismatch";
+            return 0;
+        }
+        crypto::Key32 peerPk{};
+        std::copy(idPk->pk.begin(), idPk->pk.end(), peerPk.begin());
+
+        auto ephemeral = crypto::generateKeyPair();
+        auto sessionKey = crypto::randomKey();
+        if (!ephemeral || !sessionKey) {
+            errorText = "cannot generate session keys";
+            return 0;
+        }
+        const Bytes sessionKeyBytes(sessionKey->begin(), sessionKey->end());
+        const auto sealed = crypto::boxSeal(sessionKeyBytes, peerPk, ephemeral->privateKey);
+        if (!sealed) {
+            errorText = "cannot seal the session key";
+            return 0;
+        }
+        proto::PublicKey pkMsg;
+        pkMsg.asymmetricValue.assign(ephemeral->publicKey.begin(), ephemeral->publicKey.end());
+        pkMsg.symmetricValue = *sealed;
+        if (!m_relay->write(proto::encodeRendezvous(proto::encodePublicKey(pkMsg), 4))) {
+            errorText = "RustDesk relay closed the connection";
+            return 0;
+        }
+        m_relay->setKey(*sessionKey);
+
+        // ---- login: wait for the challenge, answer with the hashed password ----
+        proto::Hash challenge;
+        bool gotChallenge = false;
+        for (int i = 0; i < 16 && !gotChallenge; ++i) {
+            if (!m_relay->read(raw, kHandshakeTimeoutMs)) {
+                errorText = "RustDesk " + id + " did not ask for login";
+                return 0;
+            }
+            const proto::PeerMessage msg = proto::decodePeerMessage(raw);
+            if (msg.kind == proto::PeerKind::Hash) {
+                challenge = msg.hash;
+                gotChallenge = true;
+            } else if (msg.kind == proto::PeerKind::TestDelay) {
+                m_relay->write(proto::encodeRendezvous(msg.raw, 5));
+            }
+        }
+        if (!gotChallenge) {
+            errorText = "RustDesk " + id + " sent no login challenge";
+            return 0;
+        }
+        const Bytes salt(challenge.salt.begin(), challenge.salt.end());
+        const Bytes pw(spec.password.begin(), spec.password.end());
+        const Bytes h1 = crypto::sha256(pw, salt);
+        const Bytes chal(challenge.challenge.begin(), challenge.challenge.end());
+        const Bytes proof = crypto::sha256(h1, chal);
+
+        const std::string myId = "rdpbox";
+        if (!m_relay->write(proto::encodeRendezvous(proto::encodeLoginRequest(
+                id, proof, myId, "RdpBox", kVersion, "Windows", "127.0.0.1", 3389), 7))) {
+            errorText = "RustDesk relay closed the connection";
+            return 0;
+        }
+        for (int i = 0; i < 16; ++i) {
+            if (!m_relay->read(raw, kHandshakeTimeoutMs)) {
+                errorText = "RustDesk " + id + " did not accept the login";
+                return 0;
+            }
+            const proto::PeerMessage msg = proto::decodePeerMessage(raw);
+            if (msg.kind == proto::PeerKind::LoginResponse) {
+                if (!msg.loginResponse.error.empty()) {
+                    errorText = msg.loginResponse.error.find("assword") != std::string::npos
+                        ? "wrong RustDesk password"
+                        : "RustDesk " + id + ": " + msg.loginResponse.error;
+                    return 0;
+                }
+                m_loginOk = true;
+                break;
+            }
+            if (msg.kind == proto::PeerKind::Misc) {
+                errorText = "RustDesk " + id + " refused the tunnel (check \"Allow TCP tunneling\")";
+                return 0;
+            }
+            if (msg.kind == proto::PeerKind::TestDelay)
+                m_relay->write(proto::encodeRendezvous(msg.raw, 5));
+        }
+        if (!m_loginOk) {
+            errorText = "RustDesk " + id + " did not confirm the login";
+            return 0;
+        }
+
+        // ---- loopback listener; the session is raw bytes from here on ----
+        SOCKET listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (listener == INVALID_SOCKET) {
+            errorText = "cannot open a loopback listener";
+            return 0;
+        }
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        if (::bind(listener, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == SOCKET_ERROR
+            || ::listen(listener, 1) == SOCKET_ERROR) {
+            shutdownSocket(listener);
+            errorText = "cannot bind a loopback port";
+            return 0;
+        }
+        int len = sizeof addr;
+        ::getsockname(listener, reinterpret_cast<sockaddr *>(&addr), &len);
+        m_listener = listener;
+        m_port = ntohs(addr.sin_port);
+        m_acceptThread = std::thread([this] { acceptLoop(); });
+        return m_port;
+    }
+
+    void close() override
+    {
+        if (m_cancelled)
+            m_cancelled->store(true);
+        if (m_listener != INVALID_SOCKET) {
+            shutdownSocket(m_listener);
+            m_listener = INVALID_SOCKET;
+        }
+        if (m_acceptThread.joinable())
+            m_acceptThread.join();
+        m_relay.reset();
+        m_port = 0;
+        m_loginOk = false;
+    }
+
+private:
+    // Accepts one FreeRDP connection at a time; the relay session is a single
+    // stream, so a second connect waits for the first to end.
+    // Accepts one FreeRDP connection at a time; the relay session is a single
+    // stream, so a second connect waits for the first to end. A closed local
+    // connection ends that relay stream; the tunnel stays open for a retry.
+    void acceptLoop()
+    {
+        while (m_listener != INVALID_SOCKET && !m_cancelled->load()) {
+            SOCKET client = ::accept(m_listener, nullptr, nullptr);
+            if (client == INVALID_SOCKET)
+                return;
+            std::shared_ptr<std::atomic<bool>> flowDone = std::make_shared<std::atomic<bool>>(false);
+            Stream local(client, flowDone.get());
+            const int one = 1;
+            ::setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&one), sizeof one);
+            std::thread relayToLocal([this, &local, flowDone] {
+                Bytes buf;
+                while (!flowDone->load() && m_relay->read(buf, 1000))
+                    if (!local.write(buf))
+                        break;
+                flowDone->store(true);
+            });
+            Bytes buf;
+            while (!flowDone->load() && local.read(buf, 1000))
+                if (!m_relay->write(buf))
+                    break;
+            flowDone->store(true);
+            relayToLocal.join();
+            // The relay session is spent: the peer closed or we did. End the tunnel.
+            break;
+        }
+    }
+
+    std::shared_ptr<std::atomic<bool>> m_cancelled;
+    std::unique_ptr<Stream> m_relay;
+    SOCKET m_listener = INVALID_SOCKET;
+    std::thread m_acceptThread;
+    int m_port = 0;
+    bool m_loginOk = false;
 };
 }
 
+
 std::unique_ptr<RustDeskTunnel> makeRustDeskTunnel()
 {
-    return std::make_unique<UnavailableTunnel>();
+    return std::make_unique<RelayTunnel>();
 }
 }

@@ -395,6 +395,7 @@ if(RDPBOX_BUILD_LEGACY)
         Msimg32
         UxTheme
         Gdiplus
+            Ws2_32
             OpenSSL::Crypto
     )
 
