@@ -4,6 +4,7 @@
 #include <afxdialogex.h>
 
 #include "common/profiles/Profile.h"
+#include "mfcui/CardStatic.h"
 #include "mfcui/FlatButton.h"
 
 class ProfileEditDialog : public CDialogEx
@@ -25,15 +26,24 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
+    afx_msg void OnMoreClicked();
+    afx_msg void OnRustDeskTestClicked();
+    void applyMoreExpanded(bool expanded);
+    bool readAddressFields(Profile &p, CString &error) const;
+
     Profile m_profile;
     CString m_name;
-    CString m_host;
-    int m_port = 3389;
-    CString m_domain;
+    CString m_address;
+    CString m_extra1;
+    CString m_extra2;
     CString m_username;
     CString m_password;
-    BOOL m_fullScreenOnConnect = FALSE;
+    CString m_rdId;
+    CString m_rdPassword;
+    bool m_moreExpanded = false;
 
     FlatButton m_btnOK;
     FlatButton m_btnCancel;
+    CardStatic m_cardRdp;
+    CardStatic m_cardRustDesk;
 };

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -12,6 +13,8 @@
 
 #include "common/profiles/Profile.h"
 #include "common/rdp/FreeRdpProcess.h"
+#include "common/rdp/RdpConnectSequence.h"
+#include "common/rdp/RustDeskTunnel.h"
 #include "common/rdp/RdpRemoteCursorState.h"
 #include "common/rdp/RdpResolutionRecovery.h"
 #include "common/rdp/RdpSessionKeyboardState.h"
@@ -122,6 +125,7 @@ private:
     bool isCurrentGeneration(std::uintptr_t generation) const;
     void disableLocalIme() const;
     void startProcess();
+    void showSequenceFinished();
     void stopProcess(bool showDisconnectedOverlay = true);
     void onStateChanged(FreeRdpProcess::State state);
     void updateCursorFromProcess();
@@ -173,6 +177,12 @@ private:
     // Last error reported by the process. It has to outlive the process: a
     // give-up shows it after the session has already been torn down.
     std::string m_lastDisconnectError;
+    // Which address the current attempt is on, and what the overlay lists.
+    rdp::ConnectSequence m_sequence;
+    std::unique_ptr<rdp::RustDeskTunnel> m_tunnel;
+    // True while attempts are still being stepped through; a Finished while
+    // this is set means "that address failed", not "the session ended".
+    bool m_connectSequenceActive = false;
     rdp::session_view::FrameGateState m_frameGate;
     uint64_t m_cachedFrameGeneration = 0;
     FrameBuffer m_cachedFrame;

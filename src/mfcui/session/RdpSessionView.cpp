@@ -138,6 +138,8 @@ void CRdpSessionView::connectToHost(const Profile &profile)
     m_profile = profile;
     stopProcess(false);
 
+    m_sequence.reset(profile);
+    m_connectSequenceActive = !m_sequence.empty();
     m_process = std::make_shared<FreeRdpProcess>();
     m_inputSuspended = false;
     bindProcessCallbacks(++m_processGeneration);
@@ -310,6 +312,10 @@ void CRdpSessionView::startProcess()
     if (!m_process || m_inputSuspended || !GetSafeHwnd())
         return;
 
+    const rdp::ConnectCandidate *candidate = m_sequence.current();
+    if (!candidate)
+        return;
+
     KillTimer(kResumeRecoveryTimerId);
     m_resumeRecovery.reset();
     m_connected = false;
@@ -328,15 +334,57 @@ void CRdpSessionView::startProcess()
     m_keyboardState.reset();
     m_mouseState.reset();
     m_resolutionRecovery.reset();
-    showOverlay(rdp::session_view::startOverlayText(m_reconnecting).c_str());
     m_reconnecting = false;
 
+    // The RustDesk candidate is the only one that needs work before FreeRDP
+    // can be pointed at it: a loopback port that forwards through the relay.
+    if (m_sequence.currentIsTunnel()) {
+        m_sequence.markConnecting();
+        showOverlay(m_sequence.overlayText().c_str());
+        std::string tunnelError;
+        if (!m_tunnel)
+            m_tunnel = rdp::makeRustDeskTunnel();
+        const int port = m_tunnel->open(rdp::RustDeskTunnelSpec{ m_profile.rustdeskId, m_profile.rustdeskPassword },
+                                        tunnelError);
+        if (port <= 0) {
+            if (m_process)
+                m_process->stop();
+            if (m_sequence.noteFailure(tunnelError) && m_connectSequenceActive)
+                startProcess();
+            else
+                showSequenceFinished();
+            return;
+        }
+        m_sequence.resolveTunnel(port);
+        candidate = m_sequence.current();
+    }
+
+    m_sequence.markConnecting();
+    showOverlay(m_sequence.overlayText().c_str());
+
     const SizeI viewSize = currentViewSize();
-    m_process->start(m_profile.host, m_profile.port,
-                     m_profile.username, m_profile.password,
+    m_process->start(candidate->host,
+                     candidate->port,
+                     m_profile.username,
+                     m_profile.password,
                      m_profile.domain,
-                     viewSize.width, viewSize.height,
-                     m_profile.clipboardEnabled, m_profile.ignoreCertificate);
+                     viewSize.width,
+                     viewSize.height,
+                     m_profile.clipboardEnabled,
+                     m_profile.ignoreCertificate);
+}
+
+// All candidates failed: the overlay keeps the per-address errors and gains the
+// click-to-reconnect hint. Whole view is clickable (shouldReconnectOnPointerDown).
+void CRdpSessionView::showSequenceFinished()
+{
+    m_connectSequenceActive = false;
+    if (m_tunnel)
+        m_tunnel->close();
+    m_lastDisconnectError.clear();
+    showOverlay(m_sequence.overlayText().c_str());
+    releaseCursorHandle();
+    Invalidate(FALSE);
 }
 
 void CRdpSessionView::stopProcess(bool showDisconnectedOverlay)
@@ -359,6 +407,10 @@ void CRdpSessionView::stopProcess(bool showDisconnectedOverlay)
         releaseAllPressedKeys();
         clearProcessCallbacks();
     }
+
+    if (m_tunnel)
+        m_tunnel->close();
+    m_connectSequenceActive = false;
 
     ++m_processGeneration;
 
@@ -408,6 +460,8 @@ void CRdpSessionView::onStateChanged(FreeRdpProcess::State state)
     case FreeRdpProcess::State::Running: {
         m_reconnectInFlight = false;
         m_connected = true;
+        m_connectSequenceActive = false;
+        m_sequence.noteConnected();
         if (m_process && m_frameGate.active) {
             auto info = m_process->connectionInfo();
             m_frameGate.remaining =
@@ -429,12 +483,10 @@ void CRdpSessionView::onStateChanged(FreeRdpProcess::State state)
             m_connectedCallback();
         break;
     }
-    case FreeRdpProcess::State::Finished:
+    case FreeRdpProcess::State::Finished: {
         m_connected = false;
         if (m_process)
             m_lastDisconnectError = m_process->lastDisconnectError();
-        // The attempt is over and nothing retries it on its own, so the
-        // reconnect marker comes down here.
         m_reconnectInFlight = false;
         m_frameGate.resolutionUpdatePending = false;
         m_frameGate.waitingForFirstContentFrame = false;
@@ -444,12 +496,25 @@ void CRdpSessionView::onStateChanged(FreeRdpProcess::State state)
         KillTimer(kResumeRecoveryTimerId);
         m_resolutionRecovery.reset();
         m_resumeRecovery.reset();
+        releaseCursorHandle();
+
+        // Still stepping through addresses: this one failed, try the next.
+        // A session that ran and then dropped is not part of the sequence.
+        if (m_connectSequenceActive && m_sequence.noteFailure(m_lastDisconnectError)) {
+            startProcess();
+            break;
+        }
+        if (m_connectSequenceActive) {
+            showSequenceFinished();
+            break;
+        }
         // Nothing retries itself any more (see RdpSessionAutoReconnect.h), so
         // the overlay always names the reason the session ended. The error
         // outlives the process: it is shown after the session has been torn down.
         showOverlay(rdp::session_view::finishedOverlayText(m_lastDisconnectError).c_str());
-        releaseCursorHandle();
         Invalidate(FALSE);
+        break;
+    }
         break;
     default:
         break;
