@@ -33,6 +33,7 @@ public:
     virtual void close() = 0;
 };
 
-// Production implementation (src/common/rdp/RustDeskTunnel.cpp).
+// Production implementation. On Windows it is the relay client
+// (RustDeskTunnelWin.cpp); elsewhere a stub that reports the platform.
 std::unique_ptr<RustDeskTunnel> makeRustDeskTunnel();
 }

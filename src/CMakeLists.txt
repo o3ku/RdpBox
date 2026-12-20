@@ -175,6 +175,7 @@ set(RDPBOX_COMMON_WIN32_SOURCES
     common/rdp/WindowsClipboardBackendFormats.cpp
     common/rdp/WindowsClipboardBackendInternal.h
     common/rdp/WindowsClipboardBehavior.cpp
+    common/rdp/RustDeskTunnelWin.cpp
     resources/resource.h
     resources/app_icon.rc
 )
