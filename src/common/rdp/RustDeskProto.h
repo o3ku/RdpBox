@@ -103,6 +103,27 @@ struct LoginResponse
 {
     std::string error;   // non-empty: login refused, this is the reason
 };
+// PortForwardChannel (Message field 33): the multiplexed tunnel 1.5 peers
+// expect. The controller opens a channel, the peer confirms with its window,
+// then Data frames flow both ways under that window.
+struct PortForwardChannel
+{
+    enum class Kind { Unknown, Open, Opened, Data, Close, WindowUpdate } kind = Kind::Unknown;
+    std::int32_t channelId = 0;
+    std::string host;             // Open
+    std::int32_t port = 0;        // Open
+    std::uint32_t window = 0;     // Open / Opened
+    bool success = false;         // Opened
+    std::string message;          // Opened (reason on failure)
+    Bytes data;                   // Data
+    std::uint32_t add = 0;        // WindowUpdate
+};
+Bytes encodePortForwardChannel(const PortForwardChannel &m);
+PortForwardChannel decodePortForwardChannel(const Bytes &in);
+Bytes encodeLoginRequestMultiplex(const std::string &username, const Bytes &password,
+                                  const std::string &myId, const std::string &myName,
+                                  const std::string &version, const std::string &platform,
+                                  const std::string &forwardHost, int forwardPort);
 // Message wrapper: only the variants the tunnel exchanges.
 enum class PeerKind
 {
@@ -114,6 +135,7 @@ enum class PeerKind
     LoginResponse,
     TestDelay,
     Misc,
+    PortForwardChannel,
 };
 struct PeerMessage
 {
@@ -123,6 +145,7 @@ struct PeerMessage
     PublicKey publicKey;
     Hash hash;
     LoginResponse loginResponse;
+    PortForwardChannel portForwardChannel;
 };
 PeerMessage decodePeerMessage(const Bytes &in);
 Bytes encodeSignedId(const SignedId &m);

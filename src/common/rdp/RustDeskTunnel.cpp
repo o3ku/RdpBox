@@ -9,8 +9,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <thread>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdio>
 #include <fstream>
 
@@ -45,6 +48,8 @@ constexpr int kConnTypePortForward = 2;
 
 constexpr const char *kVersion = "1.5.0";
 constexpr int kHandshakeTimeoutMs = 15000;
+constexpr std::uint32_t kChannelWindow = 256 * 1024;                     // port_forward_mux.rs CHANNEL_WINDOW
+constexpr std::uint64_t kWindowUpdateThreshold = kChannelWindow / 2;     // UPDATE_THRESHOLD
 
 std::string narrow(const std::wstring &wide)
 {
@@ -169,7 +174,9 @@ public:
     // After login the relay carries framed-but-not-protobuf bytes: the RDP
     // stream, each chunk secretbox-sealed as one frame. Frame layering stays,
     // payload interpretation does not matter here.
-    // Plain byte pipe (the loopback side): no framing, no crypto.
+    // Plain byte pipe: no framing, no crypto. The loopback side always is;
+    // the relay side becomes one after login (the peer's port_forward data
+    // is raw bytes, as the reference client's SetRaw does).
     void setPlain(bool plain) { m_plain = plain; }
 
     bool write(const Bytes &payload)
@@ -192,9 +199,20 @@ public:
     {
         if (m_plain) {
             payload.clear();
-            if (!waitReadable(m_socket, std::min(timeoutMs, 200)))
-                return false;
-            return recvSome(m_socket, payload);
+            for (int waited = 0;;) {
+                if (m_cancelled && m_cancelled->load()) {
+                    return false;
+                }
+                if (waited >= timeoutMs) {
+                    return false;
+                }
+                const int slice = std::min(timeoutMs - waited, 200);
+                if (waitReadable(m_socket, slice)) {
+                    const bool ok = recvSome(m_socket, payload);
+                    return ok;
+                }
+                waited += slice;
+            }
         }
         for (int waited = 0;;) {
             Bytes frame;
@@ -581,7 +599,7 @@ public:
         const Bytes proof = crypto::sha256(h1, chal);
 
         const std::string myId = "rdpbox";
-        if (!m_relay->write(proto::encodeRendezvous(proto::encodeLoginRequest(
+        if (!m_relay->write(proto::encodeRendezvous(proto::encodeLoginRequestMultiplex(
                 id, proof, myId, "RdpBox", kVersion, "Windows", "127.0.0.1", 3389), 7))) {
             errorText = "RustDesk relay closed the connection";
             return 0;
@@ -613,6 +631,9 @@ public:
             errorText = "RustDesk " + id + " did not confirm the login";
             return 0;
         }
+
+        // Port-forward payload is raw bytes from here on: no framing, no crypto,
+        // exactly as the reference client's SetRaw() after login.
 
         // ---- loopback listener; the session is raw bytes from here on ----
         SOCKET listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -654,40 +675,113 @@ public:
     }
 
 private:
-    // Accepts one FreeRDP connection at a time; the relay session is a single
-    // stream, so a second connect waits for the first to end.
-    // Accepts one FreeRDP connection at a time; the relay session is a single
-    // stream, so a second connect waits for the first to end. A closed local
-    // connection ends that relay stream; the tunnel stays open for a retry.
+    // The relay carries PortForwardChannel messages; every loopback connection
+    // is one channel. A reader thread demultiplexes the relay to the live
+    // channels; each accepted socket gets a writer thread of its own.
     void acceptLoop()
     {
+        std::thread reader([this] { relayReaderLoop(); });
         while (m_listener != INVALID_SOCKET && !m_cancelled->load()) {
             SOCKET client = ::accept(m_listener, nullptr, nullptr);
             if (client == INVALID_SOCKET)
-                return;
-            std::shared_ptr<std::atomic<bool>> flowDone = std::make_shared<std::atomic<bool>>(false);
-            Stream local(client, flowDone.get());
-            local.setPlain(true);
+                break;
             const int one = 1;
             ::setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&one), sizeof one);
-            std::thread relayToLocal([this, &local, flowDone] {
-                Bytes buf;
-                while (!flowDone->load() && m_relay->read(buf, 60000)) {
-                    if (!local.write(buf))
-                        break;
-                }
-                flowDone->store(true);
-            });
-            Bytes buf;
-            while (!flowDone->load() && local.read(buf, 60000)) {
-                if (!m_relay->write(buf))
-                    break;
+            const std::int32_t channelId = ++m_nextChannelId;
+            {
+                std::lock_guard<std::mutex> lock(m_channelsMutex);
+                m_channels[channelId] = client;
             }
-            flowDone->store(true);
-            relayToLocal.join();
-            // The relay session is spent: the peer closed or we did. End the tunnel.
-            break;
+            proto::PortForwardChannel open;
+            open.kind = proto::PortForwardChannel::Kind::Open;
+            open.channelId = channelId;
+            open.host = "127.0.0.1";
+            open.port = 3389;
+            open.window = kChannelWindow;
+            const bool opened = m_relay->write(proto::encodePortForwardChannel(open));
+            std::thread([this, client, channelId] { channelWriter(client, channelId); }).detach();
         }
+        m_cancelled->store(true);
+        reader.join();
+    }
+
+    // relay -> channels
+    void relayReaderLoop()
+    {
+        Bytes raw;
+        while (!m_cancelled->load() && m_relay->read(raw, 60000)) {
+            const proto::PeerMessage msg = proto::decodePeerMessage(raw);
+            if (msg.kind == proto::PeerKind::TestDelay) {
+                m_relay->write(proto::encodeRendezvous(msg.raw, 5));
+                continue;
+            }
+            if (msg.kind != proto::PeerKind::PortForwardChannel)
+                continue;
+            const proto::PortForwardChannel &ch = msg.portForwardChannel;
+            using Kind = proto::PortForwardChannel::Kind;
+            if (ch.kind == Kind::Data) {
+                const SOCKET s = socketFor(ch.channelId);
+                if (s != INVALID_SOCKET) {
+                    sendAll(s, ch.data);
+                    std::uint64_t &drained = m_drained[ch.channelId];
+                    drained += std::max<std::uint64_t>(ch.data.size(), 64);
+                    if (drained >= kWindowUpdateThreshold) {
+                        proto::PortForwardChannel wu;
+                        wu.kind = Kind::WindowUpdate;
+                        wu.channelId = ch.channelId;
+                        wu.add = static_cast<std::uint32_t>(drained);
+                        m_relay->write(proto::encodePortForwardChannel(wu));
+                        drained = 0;
+                    }
+                }
+            } else if (ch.kind == Kind::Close || (ch.kind == Kind::Opened && !ch.success)) {
+                closeChannel(ch.channelId);
+            }
+        }
+    }
+
+    // one loopback socket -> relay
+    void channelWriter(SOCKET client, std::int32_t channelId)
+    {
+        Bytes buf(16384);
+        for (;;) {
+            const int n = ::recv(client, reinterpret_cast<char *>(buf.data()), static_cast<int>(buf.size()), 0);
+            if (n <= 0 || m_cancelled->load())
+                break;
+            proto::PortForwardChannel d;
+            d.kind = proto::PortForwardChannel::Kind::Data;
+            d.channelId = channelId;
+            d.data.assign(buf.begin(), buf.begin() + n);
+            if (!m_relay->write(proto::encodePortForwardChannel(d)))
+                break;
+        }
+        proto::PortForwardChannel close;
+        close.kind = proto::PortForwardChannel::Kind::Close;
+        close.channelId = channelId;
+        m_relay->write(proto::encodePortForwardChannel(close));
+        closeChannel(channelId);
+    }
+
+    SOCKET socketFor(std::int32_t channelId)
+    {
+        std::lock_guard<std::mutex> lock(m_channelsMutex);
+        const auto it = m_channels.find(channelId);
+        return it == m_channels.end() ? INVALID_SOCKET : it->second;
+    }
+
+    void closeChannel(std::int32_t channelId)
+    {
+        SOCKET s = INVALID_SOCKET;
+        {
+            std::lock_guard<std::mutex> lock(m_channelsMutex);
+            const auto it = m_channels.find(channelId);
+            if (it != m_channels.end()) {
+                s = it->second;
+                m_channels.erase(it);
+            }
+        }
+        if (s != INVALID_SOCKET)
+            shutdownSocket(s);
     }
 
     std::shared_ptr<std::atomic<bool>> m_cancelled;
@@ -696,6 +790,10 @@ private:
     std::thread m_acceptThread;
     int m_port = 0;
     bool m_loginOk = false;
+    std::mutex m_channelsMutex;
+    std::map<std::int32_t, SOCKET> m_channels;
+    std::map<std::int32_t, std::uint64_t> m_drained;
+    std::int32_t m_nextChannelId = 0;
 };
 }
 

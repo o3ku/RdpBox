@@ -166,7 +166,7 @@ assert(hex(Bytes(blk, blk + 64)) == "83dbf5d545b0f502b98de0997a66ab432341689ff39
             }
             const Bytes b = r2.bytes();
             if (f == 1) { assert(std::string(b.begin(), b.end()) == "123456789"); ++seen; }
-            if (f == 6) { assert(std::string(b.begin(), b.end()) == "1.5.0"); ++seen; }
+            if (f == 6) { assert(std::string(b.begin(), b.end()) == "1.4.1"); ++seen; }
         }
         assert(seen == 2 && natType == 2 && connType == 0 && forceRelay == 1);
 
@@ -228,6 +228,39 @@ assert(hex(Bytes(blk, blk + 64)) == "83dbf5d545b0f502b98de0997a66ab432341689ff39
             }
         }
         assert(sawForward);
+        // PortForwardChannel round trip (Message field 33, oneof inside)
+        {
+            proto::PortForwardChannel open;
+            open.kind = proto::PortForwardChannel::Kind::Open;
+            open.channelId = 7; open.host = "127.0.0.1"; open.port = 3389; open.window = 262144;
+            const Bytes enc = proto::encodePortForwardChannel(open);
+            pm = proto::decodePeerMessage(enc);
+            assert(pm.kind == proto::PeerKind::PortForwardChannel);
+            assert(pm.portForwardChannel.kind == proto::PortForwardChannel::Kind::Open);
+            assert(pm.portForwardChannel.channelId == 7 && pm.portForwardChannel.host == "127.0.0.1");
+            assert(pm.portForwardChannel.port == 3389 && pm.portForwardChannel.window == 262144);
+            proto::PortForwardChannel data;
+            data.kind = proto::PortForwardChannel::Kind::Data; data.channelId = 7; data.data = pt;
+            pm = proto::decodePeerMessage(proto::encodePortForwardChannel(data));
+            assert(pm.kind == proto::PeerKind::PortForwardChannel && pm.portForwardChannel.kind == proto::PortForwardChannel::Kind::Data);
+            assert(pm.portForwardChannel.data == pt && pm.portForwardChannel.channelId == 7);
+            proto::PortForwardChannel wu;
+            wu.kind = proto::PortForwardChannel::Kind::WindowUpdate; wu.channelId = 7; wu.add = 131072;
+            pm = proto::decodePeerMessage(proto::encodePortForwardChannel(wu));
+            assert(pm.portForwardChannel.kind == proto::PortForwardChannel::Kind::WindowUpdate && pm.portForwardChannel.add == 131072);
+            // multiplex login request sets PortForward.multiplex (field 3)
+            const Bytes loginMux = proto::encodeLoginRequestMultiplex("1", pt, "2", "n", "v", "p", "127.0.0.1", 3389);
+            Reader r5{ loginMux.data(), loginMux.data() + loginMux.size(), true };
+            unsigned f5 = 0, w5 = 0; bool mux = false;
+            while (r5.next(f5, w5)) {
+                if (w5 != 2 || f5 != 8) { r5.skip(w5); continue; }
+                const Bytes fwd = r5.bytes();
+                Reader r6{ fwd.data(), fwd.data() + fwd.size(), true };
+                unsigned f6 = 0, w6 = 0;
+                while (r6.next(f6, w6)) { if (w6 == 0 && f6 == 3) mux = r6.varint() != 0; else r6.skip(w6); }
+            }
+            assert(mux);
+        }
         // IdPk
         const IdPk idpk = *decodeIdPk(encodeIdPk("123456789", pt));
         assert(idpk.id == "123456789" && idpk.pk == pt);

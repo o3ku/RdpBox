@@ -27,6 +27,7 @@ constexpr unsigned kFLoginRequest = 7;
 constexpr unsigned kFLoginResponse = 8;
 constexpr unsigned kFHash = 9;
 constexpr unsigned kFMisc = 19;
+constexpr unsigned kFPortForwardChannel = 33;
 }
 
 void putVarint(Bytes &out, std::uint64_t value)
@@ -454,6 +455,10 @@ PeerMessage decodePeerMessage(const Bytes &in)
             break;
         case kFMisc:
             msg.kind = PeerKind::Misc;
+        case kFPortForwardChannel:
+            msg.kind = PeerKind::PortForwardChannel;
+            msg.portForwardChannel = decodePortForwardChannel(sub);
+            break;
             break;
         case kFLoginRequest:
             msg.kind = PeerKind::LoginRequest;
@@ -466,4 +471,108 @@ PeerMessage decodePeerMessage(const Bytes &in)
     }
     return msg;
 }
+
+
+PortForwardChannel decodePortForwardChannel(const Bytes &in)
+{
+    PortForwardChannel m;
+    Reader rd{ in.data(), in.data() + in.size(), true };
+    unsigned f = 0, w = 0;
+    while (rd.next(f, w)) {
+        if (w != kLen64) { rd.skip(w); continue; }
+        const Bytes sub = rd.bytes();
+        Reader r2{ sub.data(), sub.data() + sub.size(), true };
+        unsigned f2 = 0, w2 = 0;
+        switch (f) {
+        case 1:
+            m.kind = PortForwardChannel::Kind::Open;
+            while (r2.next(f2, w2)) {
+                if (w2 == 0) { const auto v = r2.varint(); if (f2 == 1) m.channelId = static_cast<std::int32_t>(v); else if (f2 == 3) m.port = static_cast<std::int32_t>(v); else if (f2 == 4) m.window = static_cast<std::uint32_t>(v); }
+                else { const Bytes b = r2.bytes(); if (f2 == 2) m.host.assign(b.begin(), b.end()); }
+            }
+            break;
+        case 2:
+            m.kind = PortForwardChannel::Kind::Opened;
+            while (r2.next(f2, w2)) {
+                if (w2 == 0) { const auto v = r2.varint(); if (f2 == 1) m.channelId = static_cast<std::int32_t>(v); else if (f2 == 2) m.success = v != 0; else if (f2 == 4) m.window = static_cast<std::uint32_t>(v); }
+                else { const Bytes b = r2.bytes(); if (f2 == 3) m.message.assign(b.begin(), b.end()); }
+            }
+            break;
+        case 3:
+            m.kind = PortForwardChannel::Kind::Data;
+            while (r2.next(f2, w2)) {
+                if (w2 == 0) { if (f2 == 1) m.channelId = static_cast<std::int32_t>(r2.varint()); }
+                else if (f2 == 2) m.data = r2.bytes();
+                else r2.skip(w2);
+            }
+            break;
+        case 4:
+            m.kind = PortForwardChannel::Kind::Close;
+            while (r2.next(f2, w2)) { if (w2 == 0 && f2 == 1) m.channelId = static_cast<std::int32_t>(r2.varint()); else r2.skip(w2); }
+            break;
+        case 5:
+            m.kind = PortForwardChannel::Kind::WindowUpdate;
+            while (r2.next(f2, w2)) {
+                if (w2 == 0) { const auto v = r2.varint(); if (f2 == 1) m.channelId = static_cast<std::int32_t>(v); else if (f2 == 2) m.add = static_cast<std::uint32_t>(v); }
+                else r2.skip(w2);
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    return m;
 }
+
+Bytes encodePortForwardChannel(const PortForwardChannel &m)
+{
+    Bytes sub;
+    switch (m.kind) {
+    case PortForwardChannel::Kind::Open: {
+        putVarintField(sub, 1, static_cast<std::uint32_t>(m.channelId));
+        putStringField(sub, 2, m.host);
+        putVarintField(sub, 3, static_cast<std::uint32_t>(m.port));
+        putVarintField(sub, 4, m.window);
+        Bytes out; putMessageField(out, 1, sub); return encodeRendezvous(out, kFPortForwardChannel);
+    }
+    case PortForwardChannel::Kind::Data: {
+        putVarintField(sub, 1, static_cast<std::uint32_t>(m.channelId));
+        putBytesField(sub, 2, m.data);
+        Bytes out; putMessageField(out, 3, sub); return encodeRendezvous(out, kFPortForwardChannel);
+    }
+    case PortForwardChannel::Kind::Close: {
+        putVarintField(sub, 1, static_cast<std::uint32_t>(m.channelId));
+        Bytes out; putMessageField(out, 4, sub); return encodeRendezvous(out, kFPortForwardChannel);
+    }
+    case PortForwardChannel::Kind::WindowUpdate: {
+        putVarintField(sub, 1, static_cast<std::uint32_t>(m.channelId));
+        putVarintField(sub, 2, m.add);
+        Bytes out; putMessageField(out, 5, sub); return encodeRendezvous(out, kFPortForwardChannel);
+    }
+    default:
+        return {};
+    }
+}
+
+Bytes encodeLoginRequestMultiplex(const std::string &username, const Bytes &password,
+                                  const std::string &myId, const std::string &myName,
+                                  const std::string &version, const std::string &platform,
+                                  const std::string &forwardHost, int forwardPort)
+{
+    Bytes forward;
+    putStringField(forward, 1, forwardHost);
+    putVarintField(forward, 2, static_cast<std::uint64_t>(static_cast<std::uint32_t>(forwardPort)));
+    putBoolField(forward, 3, true);   // multiplex
+
+    Bytes m;
+    putStringField(m, 1, username);
+    putBytesField(m, 2, password);
+    putStringField(m, 4, myId);
+    putStringField(m, 5, myName);
+    putMessageField(m, 8, forward);
+    putStringField(m, 11, version);
+    putStringField(m, 13, platform);
+    return m;
+}
+}
+

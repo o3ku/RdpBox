@@ -30,7 +30,14 @@ int main(int argc, char **argv)
     }
     std::printf("TUNNEL OK loopback=%d\n", port);
 
-    // Connect to the loopback port and speak the first RDP PDU.
+    // With --hold: keep the tunnel up for a real client (mstsc / RdpBox) to
+    // connect to the loopback port; otherwise send one X.224 request and read.
+    if (argc > 3 && std::string(argv[3]) == "--hold") {
+        std::printf("HOLDING loopback=%d for 120 s\n", port);
+        ::Sleep(120000);
+        tunnel->close();
+        return 0;
+    }
     SOCKET s = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
@@ -40,7 +47,6 @@ int main(int argc, char **argv)
         std::printf("LOOPBACK CONNECT FAILED wsa=%d\n", WSAGetLastError());
         return 1;
     }
-    // X.224 Connection Request: TPKT + RDP_NEG_REQ asking for TLS (protocol 1)
     const unsigned char req[] = {
         0x03, 0x00, 0x00, 0x13, 0x0e, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x01, 0x08, 0x00, 0x01, 0x00, 0x03, 0x00, 0x00 };
@@ -56,7 +62,5 @@ int main(int argc, char **argv)
     }
     std::printf("RDP ANSWER %d bytes, TPKT len=%u, RDP_NEG_RSP type=0x%02x selected=%u\n",
                 n, (buf[2] << 8) | buf[3], buf[11], (buf[15] << 24) | (buf[14] << 16) | (buf[13] << 8) | buf[12]);
-    ::closesocket(s);
-    tunnel->close();
     return 0;
 }
