@@ -160,13 +160,16 @@ bool Reader::skip(unsigned wireType)
 
 // ---- rendezvous.proto ----
 
-Bytes encodePunchHoleRequest(const std::string &id, bool forceRelay, int connType)
+Bytes encodePunchHoleRequest(const std::string &id, bool forceRelay, const std::string &token)
 {
+    // Same fields the reference client sends for a forced relay: id, nat_type
+    // SYMMETRIC (no hole punching), the account token the public server
+    // requires, version. conn_type is left out: hbbs only forwards it.
     Bytes m;
     putStringField(m, 1, id);
-    putVarintField(m, 2, 2 /* NatType SYMMETRIC: no hole punching, go straight to relay */);
-    putVarintField(m, 4, static_cast<std::uint64_t>(connType));
-    putStringField(m, 6, "1.5.0");   // the peer gates features on the version string
+    putVarintField(m, 2, 2 /* NatType SYMMETRIC */);
+    putStringField(m, 5, token);
+    putStringField(m, 6, "1.4.1");
     putBoolField(m, 8, forceRelay);
     return m;
 }
@@ -232,6 +235,14 @@ std::optional<RelayResponse> decodeRelayResponse(const Bytes &in)
     return r;
 }
 
+Bytes encodeKeyExchangeReply(const Bytes &asymmetricValue, const Bytes &symmetricValue)
+{
+    Bytes kx;
+    putBytesField(kx, 1, asymmetricValue);
+    putBytesField(kx, 1, symmetricValue);
+    return encodeRendezvous(kx, kKeyExchange);
+}
+
 Bytes encodeRequestRelay(const std::string &id, const std::string &uuid, int connType)
 {
     Bytes m;
@@ -272,8 +283,20 @@ std::optional<RendezvousMessage> decodeRendezvous(const Bytes &in)
                 msg.relayResponse = *r;
             }
             break;
-        case kKeyExchange:
+        case kKeyExchange: {
             msg.kind = RendezvousKind::KeyExchange;
+            // keys[0] is the server's signed public key; read the repeated bytes field.
+            Reader r2{ sub.data(), sub.data() + sub.size(), true };
+            unsigned f2 = 0, w2 = 0;
+            while (r2.next(f2, w2)) {
+                if (f2 == 1 && w2 == kLen64) {
+                    msg.keyExchangeSignedPk = r2.bytes();
+                    break;
+                }
+                r2.skip(w2);
+            }
+            break;
+        }
             break;
         default:
             break;

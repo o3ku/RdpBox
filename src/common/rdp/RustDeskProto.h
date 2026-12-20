@@ -39,7 +39,9 @@ struct Reader
 
 // ---- rendezvous.proto ----
 // PunchHoleRequest: only the fields the tunnel sets.
-Bytes encodePunchHoleRequest(const std::string &id, bool forceRelay, int connType);
+// PunchHoleRequest: only the fields the tunnel sets. token is the account
+// token the public server requires before it will even answer a punch.
+Bytes encodePunchHoleRequest(const std::string &id, bool forceRelay, const std::string &token);
 // PunchHoleResponse: failure enum values, relay server and signed id+pk.
 struct PunchHoleResponse
 {
@@ -74,8 +76,11 @@ struct RendezvousMessage
     RendezvousKind kind = RendezvousKind::Unknown;
     PunchHoleResponse punchHoleResponse;
     RelayResponse relayResponse;
+    Bytes keyExchangeSignedPk;   // hbbs -> client: signature(64) || x25519 public key(32)
 };
 Bytes encodeRendezvous(const Bytes &field, unsigned fieldNumber);
+// KeyExchange client -> hbbs: keys = [ephemeral x25519 public key, box-sealed session key].
+Bytes encodeKeyExchangeReply(const Bytes &asymmetricValue, const Bytes &symmetricValue);
 std::optional<RendezvousMessage> decodeRendezvous(const Bytes &in);
 
 // ---- message.proto (peer session) ----

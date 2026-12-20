@@ -1,8 +1,7 @@
 // Manual PoC: opens the relay tunnel against a real hbbs/hbbr and the
 // controlled peer, then sends an RDP X.224 Connection Request through it and
 // waits for the peer's Confirm. Not a ctest: it needs a live peer.
-//   RustDeskTunnelPoc <id> <password> <server host:port> <server key base64>
-#include <cstdio>
+//   RustDeskTunnelPoc <id> <password>
 #include <cstring>
 #include <string>
 
@@ -12,15 +11,13 @@
 
 int main(int argc, char **argv)
 {
-    if (argc < 5) {
-        std::fprintf(stderr, "usage: %s <id> <password> <server> <key>\n", argv[0]);
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: %s <id> <password>\n", argv[0]);
         return 2;
     }
     rdp::RustDeskTunnelSpec spec;
     spec.id.assign(argv[1], argv[1] + std::strlen(argv[1]));
     spec.password.assign(argv[2], argv[2] + std::strlen(argv[2]));
-    spec.server.assign(argv[3], argv[3] + std::strlen(argv[3]));
-    spec.key.assign(argv[4], argv[4] + std::strlen(argv[4]));
 
     WSADATA data{};
     ::WSAStartup(MAKEWORD(2, 2), &data);

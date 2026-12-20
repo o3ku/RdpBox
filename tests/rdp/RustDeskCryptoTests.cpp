@@ -151,7 +151,7 @@ assert(hex(Bytes(blk, blk + 64)) == "83dbf5d545b0f502b98de0997a66ab432341689ff39
         assert(rd.varint() == 300 && rd.ok);
 
         // PunchHoleRequest: strings/bools at the field numbers rendezvous.proto assigns.
-        const Bytes phr = encodePunchHoleRequest("123456789", true, 2);
+        const Bytes phr = encodePunchHoleRequest("123456789", true, "tok");
         Reader r2{ phr.data(), phr.data() + phr.size(), true };
         unsigned f = 0, w = 0;
         int seen = 0;
@@ -168,7 +168,7 @@ assert(hex(Bytes(blk, blk + 64)) == "83dbf5d545b0f502b98de0997a66ab432341689ff39
             if (f == 1) { assert(std::string(b.begin(), b.end()) == "123456789"); ++seen; }
             if (f == 6) { assert(std::string(b.begin(), b.end()) == "1.5.0"); ++seen; }
         }
-        assert(seen == 2 && natType == 2 && connType == 2 && forceRelay == 1);
+        assert(seen == 2 && natType == 2 && connType == 0 && forceRelay == 1);
 
         // RelayResponse decode (uuid=2, relay_server=3, pk=5, refuse_reason=6)
         Bytes rr;
