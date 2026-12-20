@@ -365,6 +365,12 @@ public:
         wsaSession();
         m_cancelled = std::make_shared<std::atomic<bool>>(false);
         const std::string id = narrow(spec.id);
+
+        // RustDesk ids are 9 digits; anything else is refused before touching the network.
+        if (id.size() != 9 || id.find_first_not_of("0123456789") != std::string::npos) {
+            errorText = "RustDesk ID must be 9 digits";
+            return 0;
+        }
         crypto::Key32 serverPk{};
         std::memcpy(serverPk.data(), base64Decode(kPublicServerKey).data(), 32);
 
@@ -667,11 +673,28 @@ public:
             shutdownSocket(m_listener);
             m_listener = INVALID_SOCKET;
         }
+        // Closing the client sockets makes every writer's recv() return, so the
+        // writers finish before anything they touch goes away.
+        {
+            std::lock_guard<std::mutex> lock(m_channelsMutex);
+            for (auto &[id, s] : m_channels)
+                shutdownSocket(s);
+            m_channels.clear();
+        }
         if (m_acceptThread.joinable())
-            m_acceptThread.join();
+            m_acceptThread.join();   // also joins the relay reader; no new writer after this
+        {
+            std::lock_guard<std::mutex> lock(m_writersMutex);
+            for (auto &t : m_writers)
+                if (t.joinable())
+                    t.join();
+            m_writers.clear();
+        }
         m_relay.reset();
+        m_drained.clear();
         m_port = 0;
         m_loginOk = false;
+        m_nextChannelId = 0;
     }
 
 private:
@@ -699,7 +722,8 @@ private:
             open.port = 3389;
             open.window = kChannelWindow;
             const bool opened = m_relay->write(proto::encodePortForwardChannel(open));
-            std::thread([this, client, channelId] { channelWriter(client, channelId); }).detach();
+            std::lock_guard<std::mutex> lock(m_writersMutex);
+            m_writers.emplace_back([this, client, channelId] { channelWriter(client, channelId); });
         }
         m_cancelled->store(true);
         reader.join();
@@ -746,7 +770,7 @@ private:
         Bytes buf(16384);
         for (;;) {
             const int n = ::recv(client, reinterpret_cast<char *>(buf.data()), static_cast<int>(buf.size()), 0);
-            if (n <= 0 || m_cancelled->load())
+            if (n <= 0 || (m_cancelled && m_cancelled->load()))
                 break;
             proto::PortForwardChannel d;
             d.kind = proto::PortForwardChannel::Kind::Data;
@@ -794,6 +818,8 @@ private:
     std::map<std::int32_t, SOCKET> m_channels;
     std::map<std::int32_t, std::uint64_t> m_drained;
     std::int32_t m_nextChannelId = 0;
+    std::mutex m_writersMutex;
+    std::vector<std::thread> m_writers;
 };
 }
 

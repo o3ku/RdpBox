@@ -162,8 +162,8 @@ void ProfileEditDialog::OnOK()
 
     CString rdId = m_rdId;
     rdId.Trim();
-    if (!rdId.IsEmpty() && rdId.FindOneOf(L"0123456789") < 0 || rdId.SpanIncluding(L"0123456789") != rdId.GetLength()) {
-        MessageBox(L"RustDesk ID must be digits only.", L"Invalid RustDesk ID", MB_OK | MB_ICONWARNING);
+    if (!rdId.IsEmpty() && (rdId.GetLength() != 9 || rdId.SpanIncluding(L"0123456789") != 9)) {
+        MessageBox(L"RustDesk ID must be 9 digits.", L"Invalid RustDesk ID", MB_OK | MB_ICONWARNING);
         return;
     }
 

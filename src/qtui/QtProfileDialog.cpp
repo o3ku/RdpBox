@@ -281,8 +281,8 @@ void QtProfileDialog::accept()
     }
 
     if (!candidate.rustdeskId.empty()
-        && QString::fromStdWString(candidate.rustdeskId).trimmed().contains(QRegularExpression(QStringLiteral("[^0-9]")))) {
-        QMessageBox::warning(this, tr("Invalid RustDesk ID"), tr("RustDesk ID must be digits only."));
+        && !QString::fromStdWString(candidate.rustdeskId).trimmed().contains(QRegularExpression(QStringLiteral("^\\d{9}$")))) {
+        QMessageBox::warning(this, tr("Invalid RustDesk ID"), tr("RustDesk ID must be 9 digits."));
         return;
     }
 
