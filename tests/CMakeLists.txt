@@ -921,6 +921,12 @@ if(RDPBOX_BUILD_QT)
         ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpResolutionRecovery.cpp
         ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpCertificatePromptBehavior.cpp
         ${CMAKE_SOURCE_DIR}/src/common/ui/MainWindowShortcuts.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpConnectSequence.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/profiles/ProfileRepository.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnel.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnelWin.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskProto.cpp
+        ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskCrypto.cpp
     )
     target_include_directories(rdpbox_session_test_support PUBLIC
         ${CMAKE_SOURCE_DIR}/src ${FREERDP_STOP_SMOKE_FREERDP_INCLUDE_DIRS})
@@ -939,7 +945,7 @@ if(RDPBOX_BUILD_QT)
         ${CMAKE_SOURCE_DIR}/src/qtui/QtRdpSessionWidget.cpp
         ${CMAKE_SOURCE_DIR}/src/qtui/QtShortcutSettings.cpp)
     set_target_properties(QtRdpCursorLifecycleTests PROPERTIES AUTOMOC ON)
-    target_link_libraries(QtRdpCursorLifecycleTests PRIVATE rdpbox_session_test_support Qt5::Widgets)
+    target_link_libraries(QtRdpCursorLifecycleTests PRIVATE rdpbox_session_test_support Qt5::Widgets OpenSSL::Crypto Ws2_32)
     add_test(NAME QtRdpCursorLifecycleTests COMMAND QtRdpCursorLifecycleTests)
     rdpbox_prepend_test_runtime_path(QtRdpCursorLifecycleTests Qt5::Widgets)
     add_test(NAME QtRdpCursorLifecycleStop COMMAND QtRdpCursorLifecycleTests stop)
