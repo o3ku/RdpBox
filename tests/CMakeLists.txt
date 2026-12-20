@@ -169,6 +169,17 @@ target_include_directories(RustDeskTunnelTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(RustDeskTunnelTests PRIVATE OpenSSL::Crypto Ws2_32)
 add_test(NAME RustDeskTunnelTests COMMAND RustDeskTunnelTests)
 
+add_executable(RustDeskFakeHbbsTests
+    rdp/RustDeskFakeHbbsTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnel.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnelWin.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskProto.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskCrypto.cpp
+)
+target_include_directories(RustDeskFakeHbbsTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(RustDeskFakeHbbsTests PRIVATE OpenSSL::Crypto Ws2_32)
+add_test(NAME RustDeskFakeHbbsTests COMMAND RustDeskFakeHbbsTests)
+
 # Manual PoC against a live peer; built but not registered with ctest.
 add_executable(RustDeskTunnelPoc
     rdp/RustDeskTunnelPoc.cpp

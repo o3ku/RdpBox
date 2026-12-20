@@ -455,6 +455,7 @@ PeerMessage decodePeerMessage(const Bytes &in)
             break;
         case kFMisc:
             msg.kind = PeerKind::Misc;
+            break;
         case kFPortForwardChannel:
             msg.kind = PeerKind::PortForwardChannel;
             msg.portForwardChannel = decodePortForwardChannel(sub);

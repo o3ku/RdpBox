@@ -118,6 +118,8 @@ private:
     // until the result lands on the UI thread.
     struct TunnelAttempt
     {
+        // Which process this attempt was started for; a reconnect makes a new one.
+        FreeRdpProcess *process = nullptr;
         int port = 0;
         std::string error;
         std::unique_ptr<rdp::RustDeskTunnel> tunnel;

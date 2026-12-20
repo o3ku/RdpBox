@@ -16,6 +16,8 @@
 #include <cstdlib>
 #include <cstdio>
 #include <fstream>
+#include <cstdio>
+#include <cstdlib>
 
 namespace rdp
 {
@@ -366,12 +368,30 @@ public:
             errorText = "RustDesk ID must be 9 digits";
             return 0;
         }
+        const std::string serverKeyB64 = spec.serverKey.empty() ? kPublicServerKey : narrow(spec.serverKey);
+        const std::string serverKeyRaw = base64Decode(serverKeyB64);
         crypto::Key32 serverPk{};
-        std::memcpy(serverPk.data(), base64Decode(kPublicServerKey).data(), 32);
+        if (serverKeyRaw.size() != 32) {
+            errorText = "RustDesk server key is not 32 bytes";
+            return 0;
+        }
+        std::memcpy(serverPk.data(), serverKeyRaw.data(), 32);
 
         // ---- hbbs: ask for the peer, force the relay path ----
         std::string error;
-        SOCKET hbbs = dialTcp(kPublicRendezvous, kRendezvousPort, kHandshakeTimeoutMs, error);
+        std::string hbbsHost = kPublicRendezvous;
+        int hbbsPort = kRendezvousPort;
+        if (!spec.rendezvous.empty()) {
+            const std::string r = narrow(spec.rendezvous);
+            const std::size_t colon = r.rfind(':');
+            if (colon == std::string::npos) {
+                errorText = "RustDesk rendezvous must be host:port";
+                return 0;
+            }
+            hbbsHost = r.substr(0, colon);
+            hbbsPort = std::atoi(r.c_str() + colon + 1);
+        }
+        SOCKET hbbs = dialTcp(hbbsHost, hbbsPort, kHandshakeTimeoutMs, error);
         if (hbbs == INVALID_SOCKET) {
             errorText = "RustDesk server unreachable: " + error;
             return 0;
@@ -441,7 +461,7 @@ public:
         bool gotRelay = false;
         for (int i = 0; i < 8 && !gotRelay; ++i) {
             Bytes raw;
-            if (rendezvous.read(raw, kHandshakeTimeoutMs) == Stream::ReadResult::Frame) {
+            if (rendezvous.read(raw, kHandshakeTimeoutMs) != Stream::ReadResult::Frame) {
                 errorText = "no answer from RustDesk server";
                 return 0;
             }

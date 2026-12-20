@@ -245,6 +245,7 @@ void QtRdpSessionWidget::beginTunnelCandidate()
 {
     auto attempt = QSharedPointer<TunnelAttempt>::create();
     attempt->tunnel = rdp::makeRustDeskTunnel();
+    attempt->process = m_process.get();
     m_tunnelAttempt = attempt;
     const rdp::RustDeskTunnelSpec spec{ m_profile.rustdeskId, m_profile.rustdeskPassword };
     QPointer<QtRdpSessionWidget> self(this);
@@ -261,8 +262,9 @@ void QtRdpSessionWidget::beginTunnelCandidate()
 
 void QtRdpSessionWidget::onTunnelReady(QSharedPointer<TunnelAttempt> attempt)
 {
-    m_tunnelAttempt.clear();
-    if (!m_connectSequenceActive) {
+    if (m_tunnelAttempt == attempt)
+        m_tunnelAttempt.clear();
+    if (!m_connectSequenceActive || attempt->process != m_process.get()) {
         attempt->tunnel->close();
         return;
     }
