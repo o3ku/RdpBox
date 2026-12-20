@@ -42,8 +42,9 @@ public:
 
     // The view is about to connect to current(): mark it connecting.
     void markConnecting();
-    // current() failed with this error text (may be empty); advances. Returns
-    // true when another candidate remains.
+    // current() failed with this error text (may be empty); advances unless the
+    // failure is one every other address would hit with the same credentials.
+    // Returns true when another candidate remains.
     bool noteFailure(const std::string &errorText);
     // current() connected: the sequence is done until the next reset().
     void noteConnected();

@@ -82,6 +82,12 @@ bool ConnectSequence::noteFailure(const std::string &errorText)
     m_entries[m_index].error = errorText;
     ++m_index;
     m_tunnelPort = 0;
+    // The same credentials go to every address, so a refused logon would be
+    // refused everywhere; retrying it only risks locking the account.
+    // FreeRDP reports it as ERRCONNECT_AUTH_FAILED.
+    if (errorText.find("ERRCONNECT_AUTH_FAILED") != std::string::npos
+        || errorText.find("Logon failed") != std::string::npos)
+        m_index = m_entries.size();
     return !exhausted();
 }
 

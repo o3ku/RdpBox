@@ -25,7 +25,7 @@ BEGIN
     EDITTEXT IDC_PROFILE_EXTRA2, 66, 126, 180, 14, ES_AUTOHSCROLL
     LTEXT "&Also:", IDC_STATIC, 16, 108, 46, 8
     LTEXT "&Also:", IDC_STATIC, 16, 126, 46, 8
-    LTEXT "Tried top to bottom, 3 s each.", IDC_STATIC, 16, 146, 230, 8
+    LTEXT "Tried top to bottom; any failure moves on.", IDC_STATIC, 16, 146, 230, 8
 
     CONTROL "", IDC_CARD_RUSTDESK, "Static", SS_OWNERDRAW | WS_CHILD | WS_VISIBLE, 6, 186, 250, 76
     LTEXT "RustDesk &ID:", IDC_STATIC, 16, 200, 58, 8

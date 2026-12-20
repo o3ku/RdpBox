@@ -85,7 +85,7 @@ QtProfileDialog::QtProfileDialog(QWidget *parent)
     rdpCardLayout->addLayout(rdpForm);
     rdpCardLayout->addWidget(m_moreHint);
     rdpCardLayout->addWidget(m_extraRows);
-    rdpCardLayout->addWidget(new QLabel(tr("Tried top to bottom, 3 s each."), rdpCard));
+    rdpCardLayout->addWidget(new QLabel(tr("Tried top to bottom; any failure moves on."), rdpCard));
 
     // RustDesk card
     auto *rustDeskCard = makeCard(tr("RustDesk"), this);
@@ -171,6 +171,10 @@ Profile QtProfileDialog::profile() const
     const ProfileAddress first = parseProfileAddress(m_addressEdit->text().trimmed().toStdWString());
     profile.host = first.host;
     profile.port = first.port;
+    // The dialog has room for two extras; a profile that carries more keeps
+    // the rest, since those are not shown and so not edited here.
+    std::vector<std::wstring> extras(m_profile.extraAddresses.begin() + std::min<std::size_t>(2, m_profile.extraAddresses.size()),
+                                     m_profile.extraAddresses.end());
     profile.extraAddresses.clear();
     for (const QLineEdit *edit : m_extraEdits) {
         const QString text = edit->text().trimmed();
@@ -180,9 +184,10 @@ Profile QtProfileDialog::profile() const
         if (!parsed.host.empty())
             profile.extraAddresses.push_back(formatProfileAddress(parsed.host, parsed.port));
     }
+    profile.extraAddresses.insert(profile.extraAddresses.end(), extras.begin(), extras.end());
     profile.username = m_usernameEdit->text().trimmed().toStdWString();
     profile.password = m_passwordEdit->text().toStdWString();
-    profile.domain.clear();  // no longer edited; DOMAIN\user goes in the username
+    // Domain is not edited; whatever the profile had stays in force.
     profile.clipboardEnabled = true;   // no longer a UI option: always on
     profile.ignoreCertificate = true;  // no longer a UI option: always on
     profile.rustdeskId = m_rustDeskIdEdit->text().trimmed().toStdWString();

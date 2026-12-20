@@ -33,10 +33,13 @@ int main()
     assert(text.find(L"reconnect") == std::wstring::npos);
 
     // Failure advances and keeps the error on that candidate's line.
-    assert(seq.noteFailure("ERRCONNECT_AUTH_FAILED: logon failed"));
+    // A transport failure advances and keeps the error on that candidate's line.
+    assert(seq.noteFailure("ERRCONNECT_CONNECT_FAILED: no route to host"));
     assert(seq.current()->label == L"pc.example.com");
     text = seq.overlayText();
-    assert(text.find(L"\x2715  10.0.0.8:3390  ERRCONNECT_AUTH_FAILED: logon failed") != std::wstring::npos);
+    assert(text.find(L"\x2715  10.0.0.8:3390  ERRCONNECT_CONNECT_FAILED: no route to host") != std::wstring::npos);
+    assert(seq.current()->label == L"pc.example.com");
+    text = seq.overlayText();
     assert(text.find(L"\x25CB") == std::wstring::npos); // nothing marked connecting until asked
 
     // Every failure moves on, including an empty error text.
@@ -77,6 +80,20 @@ int main()
     assert(text.find(L"\x2715  10.0.0.8:3390  x y") != std::wstring::npos);
     assert(text.size() >= 2 && text.substr(text.size() - 2) == L"ct");
 
+
+    // A refused logon ends the sequence: the same credentials go to every
+    // address, so retrying them only risks a lockout.
+    {
+        ConnectSequence auth;
+        auth.reset(profile);
+        auth.markConnecting();
+        assert(!auth.noteFailure("ERRCONNECT_AUTH_FAILED: Logon failed."));
+        assert(auth.exhausted());
+        const std::wstring t = auth.overlayText();
+        assert(t.find(L"\x2715  10.0.0.8:3390  ERRCONNECT_AUTH_FAILED: Logon failed.") != std::wstring::npos);
+        assert(t.find(L"\x2022  pc.example.com") != std::wstring::npos);   // never tried
+        assert(t.find(L"reconnect") != std::wstring::npos);
+    }
     // No RustDesk id: no tunnel candidate. No valid host: nothing to try.
     Profile plain = Profile::create();
     plain.name = L"plain";

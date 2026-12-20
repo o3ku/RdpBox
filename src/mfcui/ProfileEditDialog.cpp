@@ -181,8 +181,8 @@ bool ProfileEditDialog::readAddressFields(Profile &p, CString &error) const
     p.ignoreCertificate = true;  // no longer a UI option: always on
     p.rustdeskId = static_cast<LPCWSTR>(rdId);
     p.rustdeskPassword = static_cast<LPCWSTR>(m_rdPassword);
-    // Domain is no longer edited here; a stale value would override DOMAIN\user.
-    p.domain.clear();
+    // Domain is not edited here; whatever the profile had stays in force (a
+    // DOMAIN\\user username takes precedence inside FreeRDP).
 
     const ProfileAddress first = parseProfileAddress(static_cast<LPCWSTR>(m_address));
     if (first.host.empty()) {
@@ -191,7 +191,11 @@ bool ProfileEditDialog::readAddressFields(Profile &p, CString &error) const
     }
     p.host = first.host;
     p.port = first.port;
-    p.extraAddresses.clear();
+    // The dialog has room for two extras; a profile that carries more keeps
+    // the rest, since those are not shown and so not edited here.
+    std::vector<std::wstring> extras(m_profile.extraAddresses.begin() + std::min<std::size_t>(2, m_profile.extraAddresses.size()),
+                                     m_profile.extraAddresses.end());
+    std::vector<std::wstring> shown;
     for (const CString *v : { &m_extra1, &m_extra2 }) {
         CString s = *v;
         s.Trim();
@@ -202,8 +206,10 @@ bool ProfileEditDialog::readAddressFields(Profile &p, CString &error) const
             error.Format(L"\"%s\" is not a valid address. Use host or host:port.", static_cast<LPCWSTR>(s));
             return false;
         }
-        p.extraAddresses.push_back(formatProfileAddress(parsed.host, parsed.port));
+        shown.push_back(formatProfileAddress(parsed.host, parsed.port));
     }
+    shown.insert(shown.end(), extras.begin(), extras.end());
+    p.extraAddresses = std::move(shown);
     return true;
 }
 
