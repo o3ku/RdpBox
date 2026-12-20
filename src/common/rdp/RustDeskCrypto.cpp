@@ -233,14 +233,17 @@ std::optional<Bytes> secretboxRaw(bool encrypt, const Bytes &input,
 // crypto_box_beforenm: HSalsa20(shared, 0^16) with sigma as the constant,
 // i.e. the plain Salsa20 key setup on the shared secret (libsodium
 // crypto_box/crypto_box_beforenm.c -> crypto_core_hsalsa20(k, ZERO, s, sigma)).
-Key32 beforenm(const Key32 &sk, const Key32 &pk)
+// nullopt on a degenerate peer key: the caller must not encrypt with a
+// zero key (which would send the session key in the clear).
+std::optional<Key32> beforenm(const Key32 &sk, const Key32 &pk)
 {
-    Key32 k{};
-    if (auto shared = x25519(sk, pk)) {
-        const unsigned char zero16[16] = {};
-        k = hsalsa20(*shared, zero16);
-    }
-    return k;
+    // crypto_box_beforenm: HSalsa20 of the X25519 shared secret with the
+    // "expand 32-byte k" constant in the nonce position (libsodium crypto_box/crypto_box.c).
+    auto shared = x25519(sk, pk);
+    if (!shared)
+        return std::nullopt;
+    const unsigned char zero16[16] = {};
+    return hsalsa20(*shared, zero16);
 }
 }
 
@@ -305,14 +308,20 @@ std::optional<Bytes> boxSeal(const Bytes &plaintext, const Key32 &theirPublicKey
 {
     // crypto_box (not sealedbox): zero nonce, key = beforenm(ourSk, theirPk),
     // exactly as create_symmetric_key_msg seals the session key.
+    const std::optional<Key32> k = beforenm(ourEphemeralPrivate, theirPublicKey);
+    if (!k)
+        return std::nullopt;
     const std::array<unsigned char, 24> zeroNonce{};
-    return secretboxRaw(true, plaintext, zeroNonce, beforenm(ourEphemeralPrivate, theirPublicKey));
+    return secretboxRaw(true, plaintext, zeroNonce, *k);
 }
 
 std::optional<Bytes> boxOpen(const Bytes &ciphertext, const Key32 &theirEphemeralPublic, const Key32 &ourEphemeralPrivate)
 {
+    const std::optional<Key32> k = beforenm(ourEphemeralPrivate, theirEphemeralPublic);
+    if (!k)
+        return std::nullopt;
     const std::array<unsigned char, 24> zeroNonce{};
-    return secretboxRaw(false, ciphertext, zeroNonce, beforenm(ourEphemeralPrivate, theirEphemeralPublic));
+    return secretboxRaw(false, ciphertext, zeroNonce, *k);
 }
 
 std::optional<Bytes> sign(const Bytes &message, const Key32 &privateKey)

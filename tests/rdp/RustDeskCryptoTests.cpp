@@ -104,6 +104,12 @@ assert(hex(Bytes(blk, blk + 64)) == "83dbf5d545b0f502b98de0997a66ab432341689ff39
         assert(opened && *opened == pt);
         // Shared secret agrees both ways.
         assert(crypto::x25519(ourSk, theirPk) == crypto::x25519(theirSk, ourPk));
+
+        // A degenerate (all-zero) peer public key makes X25519 fail; the seal
+        // must refuse rather than encrypt under a zero key.
+        crypto::Key32 zero{};
+        assert(!crypto::boxSeal(pt, zero, ourSk).has_value());
+        assert(!crypto::boxOpen(*sealed, zero, theirSk).has_value());
     }
 
     // ---- Ed25519 sign/verify (signature prepended) ----

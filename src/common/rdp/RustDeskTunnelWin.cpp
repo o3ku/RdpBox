@@ -167,6 +167,15 @@ public:
     {
     }
     ~Stream() { shutdownSocket(m_socket); }
+
+    // Unblocks a pending read from another thread (close()); the socket is
+    // dead afterwards, which is what close() means.
+    void abort()
+    {
+        if (m_cancelled)
+            m_cancelled->store(true);
+        shutdownSocket(m_socket);
+    }
     Stream(const Stream &) = delete;
     Stream &operator=(const Stream &) = delete;
 
@@ -195,55 +204,33 @@ public:
 
     // Blocks up to the deadline for one complete frame.
     // Waits up to timeoutMs in 200 ms slices so close() is noticed promptly.
-    bool read(Bytes &payload, int timeoutMs)
+    enum class ReadResult { Frame, Timeout, Closed, Cancelled };
+    ReadResult read(Bytes &payload, int timeoutMs)
     {
-        if (m_plain) {
-            payload.clear();
-            for (int waited = 0;;) {
-                if (m_cancelled && m_cancelled->load()) {
-                    return false;
-                }
-                if (waited >= timeoutMs) {
-                    return false;
-                }
-                const int slice = std::min(timeoutMs - waited, 200);
-                if (waitReadable(m_socket, slice)) {
-                    const bool ok = recvSome(m_socket, payload);
-                    return ok;
-                }
-                waited += slice;
-            }
-        }
         for (int waited = 0;;) {
             Bytes frame;
             if (decodeFrame(m_buf, frame)) {
                 if (m_encrypted) {
                     if (frame.size() <= 1) {
                         payload = frame;
-                        return true;
+                        return ReadResult::Frame;
                     }
                     auto plain = crypto::secretboxOpen(frame, nonceFor(++m_recvCount), m_key);
-                    if (!plain) {
-                            std::fprintf(stderr, "[stream] decrypt failed frame=%zu recvCount=%llu\n", frame.size(), static_cast<unsigned long long>(m_recvCount));
-                        return false;
-                    }
+                    if (!plain)
+                        return ReadResult::Closed;
                     payload = std::move(*plain);
                 } else {
                     payload = std::move(frame);
                 }
-                return true;
+                return ReadResult::Frame;
             }
             if (m_cancelled && m_cancelled->load())
-                return false;
-            if (waited >= timeoutMs) {
-                    std::fprintf(stderr, "[stream] read timeout after %d ms, buf=%zu\n", waited, m_buf.size());
-                return false;
-            }
+                return ReadResult::Cancelled;
+            if (waited >= timeoutMs)
+                return ReadResult::Timeout;
             const int slice = std::min(timeoutMs - waited, 200);
-            if (waitReadable(m_socket, slice) && !recvSome(m_socket, m_buf)) {
-                    std::fprintf(stderr, "[stream] recv failed wsa=%d\n", WSAGetLastError());
-                return false;
-            }
+            if (waitReadable(m_socket, slice) && !recvSome(m_socket, m_buf))
+                return ReadResult::Closed;
             waited += slice;
         }
     }
@@ -391,7 +378,7 @@ public:
         Bytes kxRaw;
         std::optional<proto::RendezvousMessage> kxMsg;
         for (int attempts = 0; attempts < 4 && !kxMsg; ++attempts) {
-            if (!rendezvous.read(kxRaw, kHandshakeTimeoutMs)) {
+            if (rendezvous.read(kxRaw, kHandshakeTimeoutMs) != Stream::ReadResult::Frame) {
                 errorText = "RustDesk server sent no key exchange";
                 return 0;
             }
@@ -447,7 +434,7 @@ public:
         bool gotRelay = false;
         for (int i = 0; i < 8 && !gotRelay; ++i) {
             Bytes raw;
-            if (!rendezvous.read(raw, kHandshakeTimeoutMs)) {
+            if (rendezvous.read(raw, kHandshakeTimeoutMs) == Stream::ReadResult::Frame) {
                 errorText = "no answer from RustDesk server";
                 return 0;
             }
@@ -519,6 +506,8 @@ public:
             if (colon != std::string::npos) {
                 relayHost = relay.relayServer.substr(0, colon);
                 relayPort = std::atoi(relay.relayServer.c_str() + colon + 1);
+                if (relayPort < 1 || relayPort > 65535)
+                    relayPort = kRelayPort;   // malformed server field: fall back to the standard port
             } else {
                 relayHost = relay.relayServer;
             }
@@ -536,7 +525,7 @@ public:
 
         // ---- peer handshake: SignedId, then key exchange ----
         Bytes raw;
-        if (!m_relay->read(raw, kHandshakeTimeoutMs)) {
+        if (m_relay->read(raw, kHandshakeTimeoutMs) != Stream::ReadResult::Frame) {
             errorText = "RustDesk " + id + " did not answer through the relay";
             return 0;
         }
@@ -583,7 +572,7 @@ public:
         proto::Hash challenge;
         bool gotChallenge = false;
         for (int i = 0; i < 16 && !gotChallenge; ++i) {
-            if (!m_relay->read(raw, kHandshakeTimeoutMs)) {
+            if (m_relay->read(raw, kHandshakeTimeoutMs) != Stream::ReadResult::Frame) {
                 errorText = "RustDesk " + id + " did not ask for login";
                 return 0;
             }
@@ -612,8 +601,11 @@ public:
             return 0;
         }
         for (int i = 0; i < 16; ++i) {
-            if (!m_relay->read(raw, kHandshakeTimeoutMs)) {
-                errorText = "RustDesk " + id + " did not accept the login";
+            const Stream::ReadResult rr = m_relay->read(raw, kHandshakeTimeoutMs);
+            if (rr != Stream::ReadResult::Frame) {
+                errorText = rr == Stream::ReadResult::Timeout
+                    ? "RustDesk " + id + " did not answer the login in time"
+                    : "RustDesk " + id + " closed the tunnel during login (check \"Allow TCP tunneling\")";
                 return 0;
             }
             const proto::PeerMessage msg = proto::decodePeerMessage(raw);
@@ -628,6 +620,8 @@ public:
                 break;
             }
             if (msg.kind == proto::PeerKind::Misc) {
+                // The peer names its reason in Misc.close_reason; without one it
+                // is the tunnel permission.
                 errorText = "RustDesk " + id + " refused the tunnel (check \"Allow TCP tunneling\")";
                 return 0;
             }
@@ -670,20 +664,18 @@ public:
     {
         if (m_cancelled)
             m_cancelled->store(true);
+        // Shutting the listener and the relay first unblocks accept() and the
+        // reader; the channel sockets unblock the writers. Then everything is
+        // joined in order, and nothing is freed under a running thread.
         if (m_listener != INVALID_SOCKET) {
             shutdownSocket(m_listener);
             m_listener = INVALID_SOCKET;
         }
-        // Closing the client sockets makes every writer's recv() return, so the
-        // writers finish before anything they touch goes away.
-        {
-            std::lock_guard<std::mutex> lock(m_channelsMutex);
-            for (auto &[id, s] : m_channels)
-                shutdownSocket(s);
-            m_channels.clear();
-        }
+        if (m_relay)
+            m_relay->abort();
+        closeAllChannels();
         if (m_acceptThread.joinable())
-            m_acceptThread.join();   // also joins the relay reader; no new writer after this
+            m_acceptThread.join();   // joins the relay reader, then closes channels
         {
             std::lock_guard<std::mutex> lock(m_writersMutex);
             for (auto &t : m_writers)
@@ -699,42 +691,51 @@ public:
     }
 
 private:
-    // The relay carries PortForwardChannel messages; every loopback connection
-    // is one channel. A reader thread demultiplexes the relay to the live
-    // channels; each accepted socket gets a writer thread of its own.
+    // The relay carries PortForwardChannel messages; the loopback connection
+    // FreeRDP makes becomes the one channel. The listener closes as soon as
+    // that connection is in, so the port is reachable only for the moment
+    // between the tunnel coming up and FreeRDP connecting.
     void acceptLoop()
     {
         std::thread reader([this] { relayReaderLoop(); });
-        while (m_listener != INVALID_SOCKET && !m_cancelled->load()) {
+        if (m_listener != INVALID_SOCKET && !m_cancelled->load()) {
             SOCKET client = ::accept(m_listener, nullptr, nullptr);
-            if (client == INVALID_SOCKET)
-                break;
-            const int one = 1;
-            ::setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&one), sizeof one);
-            const std::int32_t channelId = ++m_nextChannelId;
-            {
-                std::lock_guard<std::mutex> lock(m_channelsMutex);
-                m_channels[channelId] = client;
+            // One shot, whatever came in: stop listening before anything else.
+            const SOCKET listener = m_listener;
+            m_listener = INVALID_SOCKET;
+            shutdownSocket(listener);
+            if (client != INVALID_SOCKET) {
+                const int one = 1;
+                ::setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&one), sizeof one);
+                const std::int32_t channelId = ++m_nextChannelId;
+                {
+                    std::lock_guard<std::mutex> lock(m_channelsMutex);
+                    m_channels[channelId] = client;
+                }
+                proto::PortForwardChannel open;
+                open.kind = proto::PortForwardChannel::Kind::Open;
+                open.channelId = channelId;
+                open.host = "127.0.0.1";
+                open.port = 3389;
+                open.window = kChannelWindow;
+                m_relay->write(proto::encodePortForwardChannel(open));
+                std::lock_guard<std::mutex> lock(m_writersMutex);
+                m_writers.emplace_back([this, client, channelId] { channelWriter(client, channelId); });
             }
-            proto::PortForwardChannel open;
-            open.kind = proto::PortForwardChannel::Kind::Open;
-            open.channelId = channelId;
-            open.host = "127.0.0.1";
-            open.port = 3389;
-            open.window = kChannelWindow;
-            const bool opened = m_relay->write(proto::encodePortForwardChannel(open));
-            std::lock_guard<std::mutex> lock(m_writersMutex);
-            m_writers.emplace_back([this, client, channelId] { channelWriter(client, channelId); });
         }
-        m_cancelled->store(true);
+        // The session ends when the relay reader does (close(), or the peer went
+        // away). Tear the channel down so FreeRDP sees the drop instead of a
+        // socket that never answers.
         reader.join();
+        m_cancelled->store(true);
+        closeAllChannels();
     }
 
     // relay -> channels
     void relayReaderLoop()
     {
         Bytes raw;
-        while (!m_cancelled->load() && m_relay->read(raw, 60000)) {
+        while (!m_cancelled->load() && m_relay->read(raw, 60000) == Stream::ReadResult::Frame) {
             const proto::PeerMessage msg = proto::decodePeerMessage(raw);
             if (msg.kind == proto::PeerKind::TestDelay) {
                 m_relay->write(proto::encodeRendezvous(msg.raw, 5));
@@ -792,6 +793,19 @@ private:
         std::lock_guard<std::mutex> lock(m_channelsMutex);
         const auto it = m_channels.find(channelId);
         return it == m_channels.end() ? INVALID_SOCKET : it->second;
+    }
+
+    void closeAllChannels()
+    {
+        std::vector<SOCKET> sockets;
+        {
+            std::lock_guard<std::mutex> lock(m_channelsMutex);
+            for (auto &[id, s] : m_channels)
+                sockets.push_back(s);
+            m_channels.clear();
+        }
+        for (SOCKET s : sockets)
+            shutdownSocket(s);
     }
 
     void closeChannel(std::int32_t channelId)

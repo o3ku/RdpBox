@@ -647,6 +647,8 @@ void QtRdpSessionWidget::updateState(FreeRdpProcess::State state)
             m_overlayText = QString::fromStdWString(rdp::session_view::finishedOverlayText(error));
     }
     if (state == FreeRdpProcess::State::Running) {
+        m_connectSequenceActive = false;
+        m_sequence.noteConnected();
         if (m_process && m_frameGate.active) {
             const auto info = m_process->connectionInfo();
             m_frameGate.remaining =

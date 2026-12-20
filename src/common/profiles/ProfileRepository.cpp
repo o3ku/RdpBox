@@ -57,6 +57,20 @@ std::vector<std::wstring> wideStrings(const std::vector<std::string> &items)
 }
 }
 
+namespace
+{
+// 1..65535 or -1; digits only, no exceptions.
+int parsePort(const std::wstring &text)
+{
+    if (text.empty() || text.size() > 5 || text.find_first_not_of(L"0123456789") != std::wstring::npos)
+        return -1;
+    int port = 0;
+    for (wchar_t c : text)
+        port = port * 10 + (c - L'0');
+    return port >= 1 && port <= 65535 ? port : -1;
+}
+}
+
 ProfileAddress parseProfileAddress(const std::wstring &text)
 {
     ProfileAddress out;
@@ -80,7 +94,10 @@ ProfileAddress parseProfileAddress(const std::wstring &text)
             const std::wstring portText = s.substr(close + 2);
             if (portText.empty() || portText.find_first_not_of(L"0123456789") != std::wstring::npos)
                 return ProfileAddress{};
-            out.port = std::stoi(portText);
+            const int parsed = parsePort(portText);
+            if (parsed < 0)
+                return ProfileAddress{};
+            out.port = parsed;
         }
         return out;
     }
@@ -97,7 +114,10 @@ ProfileAddress parseProfileAddress(const std::wstring &text)
     const std::wstring portText = s.substr(colon + 1);
     if (out.host.empty() || portText.empty() || portText.find_first_not_of(L"0123456789") != std::wstring::npos)
         return ProfileAddress{};
-    out.port = std::stoi(portText);
+    const int parsed = parsePort(portText);
+    if (parsed < 0)
+        return ProfileAddress{};
+    out.port = parsed;
     return out;
 }
 
