@@ -9,10 +9,14 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPointer>
+#include <QApplication>
+#include <QThread>
 #include <QRegularExpression>
 #include <QStringList>
 
 #include <memory>
+#include <thread>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -212,19 +216,33 @@ void QtProfileDialog::runRustDeskTest()
     if (id.empty())
         return;
     m_rustDeskTestButton->setEnabled(false);
-    std::string error;
-    int port = 0;
-    {
-        std::unique_ptr<rdp::RustDeskTunnel> tunnel = rdp::makeRustDeskTunnel();
-        port = tunnel->open(rdp::RustDeskTunnelSpec{ id, m_rustDeskPasswordEdit->text().toStdWString() }, error);
-        tunnel->close();
-    }
-    m_rustDeskTestButton->setEnabled(true);
-    if (port > 0)
-        QMessageBox::information(this, tr("RustDesk Tunnel"), tr("RustDesk tunnel OK (loopback %1).").arg(port));
-    else
-        QMessageBox::warning(this, tr("RustDesk Tunnel"),
-                             tr("RustDesk tunnel failed: %1").arg(QString::fromStdString(error)));
+    m_rustDeskTestButton->setText(tr("Testing..."));
+
+    // The handshake can take up to its 15 s timeout; keep the dialog responsive.
+    const std::wstring password = m_rustDeskPasswordEdit->text().toStdWString();
+    QPointer<QtProfileDialog> self(this);
+    std::thread([self, id, password] {
+        std::string error;
+        int port = 0;
+        {
+            std::unique_ptr<rdp::RustDeskTunnel> tunnel = rdp::makeRustDeskTunnel();
+            port = tunnel->open(rdp::RustDeskTunnelSpec{ id, password }, error);
+            tunnel->close();
+        }
+        const QString text = port > 0
+            ? tr("RustDesk tunnel OK.")
+            : tr("RustDesk tunnel failed: %1").arg(QString::fromStdString(error));
+        QMetaObject::invokeMethod(qApp, [self, text, ok = port > 0] {
+            if (!self)
+                return;
+            self->m_rustDeskTestButton->setEnabled(true);
+            self->m_rustDeskTestButton->setText(tr("Test tunnel"));
+            if (ok)
+                QMessageBox::information(self, tr("RustDesk Tunnel"), text);
+            else
+                QMessageBox::warning(self, tr("RustDesk Tunnel"), text);
+        }, Qt::QueuedConnection);
+    }).detach();
 }
 
 void QtProfileDialog::accept()

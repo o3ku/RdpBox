@@ -7,6 +7,8 @@
 #include "mfcui/CardStatic.h"
 #include "mfcui/FlatButton.h"
 
+constexpr UINT wmRustDeskTestDone = WM_APP + 1;
+
 class ProfileEditDialog : public CDialogEx
 {
     DECLARE_DYNAMIC(ProfileEditDialog)
@@ -28,6 +30,7 @@ protected:
 private:
     afx_msg void OnMoreClicked();
     afx_msg void OnRustDeskTestClicked();
+    afx_msg LRESULT OnRustDeskTestDone(WPARAM ok, LPARAM text);
     void applyMoreExpanded(bool expanded);
     bool readAddressFields(Profile &p, CString &error) const;
 

@@ -7,6 +7,7 @@
 #include <uxtheme.h>
 #include <memory>
 #include <numeric>
+#include <thread>
 #include <vector>
 
 IMPLEMENT_DYNAMIC(ProfileEditDialog, CDialogEx)
@@ -14,6 +15,7 @@ IMPLEMENT_DYNAMIC(ProfileEditDialog, CDialogEx)
 BEGIN_MESSAGE_MAP(ProfileEditDialog, CDialogEx)
     ON_BN_CLICKED(IDC_PROFILE_MORE, OnMoreClicked)
     ON_BN_CLICKED(IDC_PROFILE_RD_TEST, OnRustDeskTestClicked)
+    ON_MESSAGE(wmRustDeskTestDone, OnRustDeskTestDone)
 END_MESSAGE_MAP()
 
 ProfileEditDialog::ProfileEditDialog(CWnd *parent)
@@ -98,30 +100,42 @@ void ProfileEditDialog::applyMoreExpanded(bool expanded)
 void ProfileEditDialog::OnRustDeskTestClicked()
 {
     UpdateData(TRUE);
-    const std::wstring id(m_rdId.Trim());
-    if (id.empty())
+    CString rdId = m_rdId;
+    rdId.Trim();
+    if (rdId.IsEmpty())
         return;
-    
-    if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST))
+    if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST)) {
         test->EnableWindow(FALSE);
-    SetCursor(::LoadCursor(nullptr, IDC_WAIT));
-
-    std::string error;
-    int port = 0;
-    {
-        std::unique_ptr<rdp::RustDeskTunnel> tunnel = rdp::makeRustDeskTunnel();
-        port = tunnel->open(rdp::RustDeskTunnelSpec{ id, std::wstring(m_rdPassword) }, error);
-        tunnel->close();
+        test->SetWindowText(L"Testing...");
     }
-    SetCursor(::LoadCursor(nullptr, IDC_ARROW));
-    if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST))
+
+    // The handshake can take up to its 15 s timeout; keep the dialog responsive.
+    const std::wstring id(rdId), password(m_rdPassword);
+    const HWND dialog = GetSafeHwnd();
+    std::thread([dialog, id, password] {
+        std::string error;
+        int port = 0;
+        {
+            std::unique_ptr<rdp::RustDeskTunnel> tunnel = rdp::makeRustDeskTunnel();
+            port = tunnel->open(rdp::RustDeskTunnelSpec{ id, password }, error);
+            tunnel->close();
+        }
+        const std::wstring text = port > 0
+            ? L"RustDesk tunnel OK."
+            : L"RustDesk tunnel failed: " + std::wstring(error.begin(), error.end());
+        ::PostMessage(dialog, wmRustDeskTestDone, static_cast<WPARAM>(port > 0), reinterpret_cast<LPARAM>(new std::wstring(text)));
+    }).detach();
+}
+
+LRESULT ProfileEditDialog::OnRustDeskTestDone(WPARAM ok, LPARAM text)
+{
+    const std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring *>(text));
+    if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST)) {
         test->EnableWindow(TRUE);
-    CString result;
-    if (port > 0)
-        result.Format(L"RustDesk tunnel OK (loopback %d).", port);
-    else
-        result = L"RustDesk tunnel failed: " + CString(error.c_str());
-    MessageBox(result, L"RustDesk Tunnel", port > 0 ? MB_OK | MB_ICONINFORMATION : MB_OK | MB_ICONWARNING);
+        test->SetWindowText(L"Test tunnel");
+    }
+    MessageBox(message->c_str(), L"RustDesk Tunnel", ok ? MB_OK | MB_ICONINFORMATION : MB_OK | MB_ICONWARNING);
+    return 0;
 }
 
 void ProfileEditDialog::OnOK()
