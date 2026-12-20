@@ -386,6 +386,35 @@ int main()
         std::filesystem::remove(multiPath);
     }
 
+    {
+        // A tunnel-only profile has no host; it must still save, reload and
+        // be findable by its RustDesk id.
+        const std::filesystem::path tunnelPath =
+            std::filesystem::temp_directory_path()
+            / wideFromUtf8("RdpBox-ProfileRepositoryTunnelTests-" + createGuidString() + ".json");
+        std::filesystem::remove(tunnelPath);
+
+        {
+            ProfileRepository repository(tunnelPath.wstring());
+            Profile profile = Profile::create();
+            profile.name = L"tunnel-only";
+            profile.rustdeskId = L"123456789";
+            profile.rustdeskPassword = L"rd-secret";
+            assert(profile.isValid());
+            assert(repository.addProfile(profile));
+        }
+        {
+            ProfileRepository repository(tunnelPath.wstring());
+            const Profile stored = repository.profileByName(L"tunnel-only");
+            assert(stored.isValid());
+            assert(stored.host.empty());
+            assert(stored.rustdeskId == L"123456789");
+            assert(stored.rustdeskPassword == L"rd-secret");
+            assert(repository.search(L"123456789").size() == 1);
+        }
+        std::filesystem::remove(tunnelPath);
+    }
+
     assert(parseProfileAddress(L"10.0.0.8").port == 3389);
     assert(parseProfileAddress(L" pc.example.com:3390 ").port == 3390);
     assert(parseProfileAddress(L"pc.example.com:3390").host == L"pc.example.com");
@@ -398,6 +427,44 @@ int main()
     assert(formatProfileAddress(L"10.0.0.8", 3389) == L"10.0.0.8");
     assert(formatProfileAddress(L"10.0.0.8", 3390) == L"10.0.0.8:3390");
     assert(formatProfileAddress(L"::1", 3389) == L"[::1]");
+
+    // Editable address lines: first line is host:port, the rest are extras.
+    {
+        Profile p = Profile::create();
+        p.name = L"lines";
+        p.host = L"10.0.0.8";
+        p.port = 3390;
+        p.extraAddresses = { L"pc.example.com", L"[::1]:3389" };
+        const std::vector<std::wstring> lines = profileAddressLines(p);
+        assert(lines.size() == 3);
+        assert(lines[0] == L"10.0.0.8:3390");
+        assert(lines[1] == L"pc.example.com");
+        assert(lines[2] == L"[::1]");
+
+        const ProfileAddressListParse parsed =
+            parseProfileAddressLines(L"10.0.0.8:3390\r\n\r\n  pc.example.com \n[::1]\n");
+        assert(parsed.badLine == 0);
+        assert(parsed.addresses.size() == 3);
+        assert(parsed.addresses[0].host == L"10.0.0.8" && parsed.addresses[0].port == 3390);
+        assert(parsed.addresses[2].host == L"::1" && parsed.addresses[2].port == 3389);
+
+        // A malformed line is reported by its 1-based line number, blank
+        // lines included in the count.
+        const ProfileAddressListParse bad =
+            parseProfileAddressLines(L"10.0.0.8\n\nhost:99999\npc.example.com");
+        assert(bad.badLine == 3);
+        assert(bad.badText == L"host:99999");
+        assert(bad.addresses.size() == 1);
+
+        // Empty text parses to no addresses (tunnel-only profile).
+        const ProfileAddressListParse none = parseProfileAddressLines(L"  \r\n\n");
+        assert(none.badLine == 0 && none.addresses.empty());
+        Profile tunnelOnly = Profile::create();
+        tunnelOnly.name = L"tunnel";
+        tunnelOnly.rustdeskId = L"123456789";
+        assert(profileAddressLines(tunnelOnly).empty());
+        assert(tunnelOnly.isValid());
+    }
     std::filesystem::remove(filePath);
     return 0;
 }

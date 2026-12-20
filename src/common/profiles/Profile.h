@@ -18,7 +18,8 @@ struct Profile
     // Tried in order after host:port when that fails; each is "host" or "host:port"
     // (port defaults to 3389, IPv6 in brackets: "[::1]:3389").
     std::vector<std::wstring> extraAddresses;
-    // RustDesk fallback: empty id disables it. Used only after every address failed.
+    // RustDesk fallback: empty id disables it. Used after every address failed,
+    // or as the only candidate when the profile has no address at all.
     std::wstring rustdeskId;
     std::wstring rustdeskPassword;
 
@@ -27,9 +28,11 @@ struct Profile
         return {};
     }
 
+    // A profile needs a name and something to connect to: an address, a
+    // RustDesk id (tunnel-only), or both.
     bool isValid() const
     {
-        return !name.empty() && !host.empty();
+        return !name.empty() && (!host.empty() || !rustdeskId.empty());
     }
 
 };
@@ -48,3 +51,22 @@ std::wstring formatProfileAddress(const std::wstring &host, int port);
 
 // host:port followed by extraAddresses, in connection order.
 std::vector<ProfileAddress> profileAddresses(const Profile &profile);
+
+// The address list as editable lines, one address per line in connection
+// order (the first line is host:port, the rest are extraAddresses). The
+// profile dialogs edit addresses in this form; an empty profile (tunnel-only)
+// yields no lines.
+std::vector<std::wstring> profileAddressLines(const Profile &profile);
+
+struct ProfileAddressListParse
+{
+    std::vector<ProfileAddress> addresses;
+    // 1-based line number of the first malformed line, 0 when every
+    // non-empty line parsed.
+    int badLine = 0;
+    std::wstring badText;
+};
+
+// Parses the editable form back: one address per line, blank lines ignored,
+// surrounding whitespace trimmed. Stops at the first malformed line.
+ProfileAddressListParse parseProfileAddressLines(const std::wstring &text);
