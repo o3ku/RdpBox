@@ -51,9 +51,16 @@ constexpr int kHandshakeTimeoutMs = 15000;
 constexpr std::uint32_t kChannelWindow = 256 * 1024;                     // port_forward_mux.rs CHANNEL_WINDOW
 constexpr std::uint64_t kWindowUpdateThreshold = kChannelWindow / 2;     // UPDATE_THRESHOLD
 
+// UTF-8, so a non-ASCII password hashes as the RustDesk client hashes it
+// (the wide-to-narrow cast below dropped every char above 0xFF).
 std::string narrow(const std::wstring &wide)
 {
-    return std::string(wide.begin(), wide.end());
+    if (wide.empty())
+        return {};
+    const int len = ::WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<std::size_t>(len), '\0');
+    ::WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), len, nullptr, nullptr);
+    return out;
 }
 
 std::wstring widen(const std::string &s)

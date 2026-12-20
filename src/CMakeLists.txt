@@ -330,12 +330,14 @@ if(RDPBOX_BUILD_QT)
             cjson
 
             Bcrypt
+            Ws2_32
             Crypt32
             Imm32
             Ole32
             Shell32
             User32
             Gdi32
+            OpenSSL::Crypto
         )
 
         if(TARGET Qt5::WinMain)
