@@ -3,149 +3,142 @@
 #include "common/rdp/RustDeskTunnel.h"
 #include "common/ui/ProfileEditBehavior.h"
 
+#include <QApplication>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGridLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPointer>
-#include <QApplication>
-#include <QThread>
+#include <QPushButton>
 #include <QRegularExpression>
-#include <QStringList>
+#include <QVBoxLayout>
 
 #include <memory>
 #include <thread>
-#include <QToolButton>
-#include <QVBoxLayout>
 
 namespace
 {
-QLineEdit *makeAddressEdit(QWidget *parent)
+constexpr int kLabelWidth = 88;
+
+QLabel *makeLabel(const QString &text, QWidget *parent, bool top = false)
 {
-    auto *edit = new QLineEdit(parent);
-    edit->setPlaceholderText(QObject::tr("host or host:port"));
-    return edit;
+    auto *label = new QLabel(text, parent);
+    label->setFixedWidth(kLabelWidth);
+    label->setAlignment(Qt::AlignRight | (top ? Qt::AlignTop : Qt::AlignVCenter));
+    if (top)
+        label->setContentsMargins(0, 6, 0, 0);
+    return label;
+}
+
+QFormLayout *makeFormLayout()
+{
+    auto *form = new QFormLayout;
+    form->setContentsMargins(12, 8, 12, 12);
+    form->setHorizontalSpacing(8);
+    form->setVerticalSpacing(8);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    return form;
+}
+
+bool isRustDeskId(const QString &text)
+{
+    static const QRegularExpression pattern(QStringLiteral("^\\d{9}$"));
+    return pattern.match(text.trimmed()).hasMatch();
 }
 }
 
 QtProfileDialog::QtProfileDialog(QWidget *parent)
     : QDialog(parent)
 {
-    setWindowTitle(tr("Connection"));
+    setWindowTitle(tr("Connection Properties"));
     setModal(true);
-    resize(440, 0);
 
     m_nameEdit = new QLineEdit(this);
 
-    // RDP card
-    auto *rdpCard = makeCard(tr("RDP"), this);
-    m_usernameEdit = new QLineEdit(rdpCard);
-    m_passwordEdit = new QLineEdit(rdpCard);
+    auto *rdpGroup = new QGroupBox(tr("RDP"), this);
+    m_usernameEdit = new QLineEdit(rdpGroup);
+    m_passwordEdit = new QLineEdit(rdpGroup);
     m_passwordEdit->setEchoMode(QLineEdit::Password);
-    m_addressEdit = makeAddressEdit(rdpCard);
-    m_moreButton = new QToolButton(rdpCard);
-    m_moreButton->setText(tr("+ More..."));
-    m_moreButton->setAutoRaise(true);
-    m_moreButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    m_moreButton->setCursor(Qt::PointingHandCursor);
-    connect(m_moreButton, &QToolButton::clicked, this, [this] {
-        setMoreVisible(m_extraRows->isHidden());
-    });
+    m_addressesEdit = new QPlainTextEdit(rdpGroup);
+    m_addressesEdit->setPlaceholderText(tr("host or host:port"));
+    m_addressesEdit->setTabChangesFocus(true);
+    m_addressesEdit->setFixedHeight(72);
+    m_addressesEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
-    auto *addressRow = new QHBoxLayout;
-    addressRow->setContentsMargins(0, 0, 0, 0);
-    addressRow->addWidget(m_addressEdit, 1);
-    addressRow->addWidget(m_moreButton);
+    auto *addressesHint = new QLabel(
+        tr("One per line, tried top to bottom. Empty = RustDesk relay only."), rdpGroup);
+    addressesHint->setObjectName(QStringLiteral("mutedLabel"));
+    addressesHint->setWordWrap(true);
 
-    m_moreHint = new QLabel(rdpCard);
-    m_moreHint->setObjectName(QStringLiteral("muted"));
-    m_extraRows = new QWidget(rdpCard);
-    auto *extraLayout = new QVBoxLayout(m_extraRows);
-    extraLayout->setContentsMargins(0, 0, 0, 0);
-    extraLayout->setSpacing(4);
-    for (QLineEdit *&edit : m_extraEdits) {
-        edit = makeAddressEdit(m_extraRows);
-        connect(edit, &QLineEdit::textChanged, this, &QtProfileDialog::updateMoreHint);
-        extraLayout->addWidget(edit);
-    }
+    // A grid, not a form layout: QFormLayout sizes the addresses row from
+    // the plain-text edit's size hint and lets the fixed-height edit overlap
+    // the hint row below it.
+    auto *rdpGrid = new QGridLayout;
+    rdpGrid->setContentsMargins(12, 8, 12, 12);
+    rdpGrid->setHorizontalSpacing(8);
+    rdpGrid->setVerticalSpacing(8);
+    rdpGrid->setColumnStretch(1, 1);
+    rdpGrid->addWidget(makeLabel(tr("Username"), rdpGroup), 0, 0);
+    rdpGrid->addWidget(m_usernameEdit, 0, 1);
+    rdpGrid->addWidget(makeLabel(tr("Password"), rdpGroup), 1, 0);
+    rdpGrid->addWidget(m_passwordEdit, 1, 1);
+    rdpGrid->addWidget(makeLabel(tr("Addresses"), rdpGroup, true), 2, 0);
+    rdpGrid->addWidget(m_addressesEdit, 2, 1);
+    rdpGrid->addWidget(addressesHint, 3, 1);
+    rdpGroup->setLayout(rdpGrid);
 
-    auto *rdpForm = new QFormLayout;
-    rdpForm->setContentsMargins(0, 0, 0, 0);
-    rdpForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    rdpForm->addRow(tr("Username"), m_usernameEdit);
-    rdpForm->addRow(tr("Password"), m_passwordEdit);
-    rdpForm->addRow(tr("Address"), addressRow);
-    auto *rdpCardLayout = new QVBoxLayout(rdpCard);
-    rdpCardLayout->setContentsMargins(14, 18, 14, 14);
-    auto *rdpCaption = new QLabel(tr("RDP"), rdpCard);
-    rdpCaption->setObjectName(QStringLiteral("caption"));
-    rdpCardLayout->addWidget(rdpCaption);
-    rdpCardLayout->addLayout(rdpForm);
-    rdpCardLayout->addWidget(m_moreHint);
-    rdpCardLayout->addWidget(m_extraRows);
-    rdpCardLayout->addWidget(new QLabel(tr("Tried top to bottom; any failure moves on."), rdpCard));
-
-    // RustDesk card
-    auto *rustDeskCard = makeCard(tr("RustDesk"), this);
-    m_rustDeskIdEdit = new QLineEdit(rustDeskCard);
-    m_rustDeskIdEdit->setPlaceholderText(tr("Leave empty to disable"));
-    m_rustDeskPasswordEdit = new QLineEdit(rustDeskCard);
+    auto *rustDeskGroup = new QGroupBox(tr("RustDesk relay fallback (optional)"), this);
+    m_rustDeskIdEdit = new QLineEdit(rustDeskGroup);
+    m_rustDeskIdEdit->setPlaceholderText(tr("123456789"));
+    m_rustDeskPasswordEdit = new QLineEdit(rustDeskGroup);
     m_rustDeskPasswordEdit->setEchoMode(QLineEdit::Password);
-    m_rustDeskTestButton = new QToolButton(rustDeskCard);
-    m_rustDeskTestButton->setText(tr("Test tunnel"));
-    m_rustDeskTestButton->setAutoRaise(true);
-    m_rustDeskTestButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    m_rustDeskTestButton->setCursor(Qt::PointingHandCursor);
-    connect(m_rustDeskTestButton, &QToolButton::clicked, this, &QtProfileDialog::runRustDeskTest);
-    connect(m_rustDeskIdEdit, &QLineEdit::textChanged, this, [this](const QString &text) {
-        m_rustDeskTestButton->setEnabled(!text.trimmed().isEmpty());
-    });
+    m_rustDeskTestButton = new QPushButton(tr("Test tunnel"), rustDeskGroup);
     m_rustDeskTestButton->setEnabled(false);
+    connect(m_rustDeskTestButton, &QPushButton::clicked, this, &QtProfileDialog::runRustDeskTest);
+    connect(m_rustDeskIdEdit, &QLineEdit::textChanged,
+            this, &QtProfileDialog::updateRustDeskTestButton);
 
-    auto *rustDeskForm = new QFormLayout;
-    rustDeskForm->setContentsMargins(0, 0, 0, 0);
-    rustDeskForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    rustDeskForm->addRow(tr("RustDesk ID"), m_rustDeskIdEdit);
-    rustDeskForm->addRow(tr("Password"), m_rustDeskPasswordEdit);
-    auto *rustDeskCardLayout = new QVBoxLayout(rustDeskCard);
-    rustDeskCardLayout->setContentsMargins(14, 18, 14, 14);
-    auto *rustDeskCaption = new QLabel(tr("RUSTDESK"), rustDeskCard);
-    rustDeskCaption->setObjectName(QStringLiteral("caption"));
-    rustDeskCardLayout->addWidget(rustDeskCaption);
-    rustDeskCardLayout->addLayout(rustDeskForm);
-    rustDeskCardLayout->addWidget(m_rustDeskTestButton);
-    auto *rustDeskNote = new QLabel(tr("Optional fallback when every address fails."), rustDeskCard);
-    rustDeskNote->setObjectName(QStringLiteral("muted"));
-    rustDeskCardLayout->addWidget(rustDeskNote);
+    auto *rustDeskNote = new QLabel(tr("Leave ID empty to disable."), rustDeskGroup);
+    rustDeskNote->setObjectName(QStringLiteral("mutedLabel"));
+    auto *testRow = new QHBoxLayout;
+    testRow->setContentsMargins(0, 0, 0, 0);
+    testRow->setSpacing(8);
+    testRow->addWidget(m_rustDeskTestButton);
+    testRow->addWidget(rustDeskNote, 1);
+
+    auto *rustDeskForm = makeFormLayout();
+    rustDeskForm->addRow(makeLabel(tr("ID"), rustDeskGroup), m_rustDeskIdEdit);
+    rustDeskForm->addRow(makeLabel(tr("Password"), rustDeskGroup), m_rustDeskPasswordEdit);
+    rustDeskForm->addRow(makeLabel(QString(), rustDeskGroup), testRow);
+    rustDeskGroup->setLayout(rustDeskForm);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QtProfileDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
+    // The name row carries the group boxes' inner left/right margins so its
+    // input lines up with the inputs inside both groups.
+    auto *nameForm = makeFormLayout();
+    nameForm->setContentsMargins(15, 0, 15, 0);
+    nameForm->addRow(makeLabel(tr("Name"), this), m_nameEdit);
+
     auto *layout = new QVBoxLayout(this);
-    auto *nameForm = new QFormLayout;
-    nameForm->addRow(tr("Name"), m_nameEdit);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(10);
     layout->addLayout(nameForm);
-    layout->addWidget(rdpCard);
-    layout->addWidget(rustDeskCard);
+    layout->addWidget(rdpGroup);
+    layout->addWidget(rustDeskGroup);
     layout->addWidget(buttons);
-
-    setMoreVisible(false);
-}
-
-QFrame *QtProfileDialog::makeCard(const QString &caption, QWidget *parent)
-{
-    auto *card = new QFrame(parent);
-    card->setObjectName(QStringLiteral("card"));
-    card->setStyleSheet(QStringLiteral(
-        "QFrame#card { background:#f5f6f8; border:none; border-radius:8px; }"
-        "QFrame#card QLabel { background:transparent; }"
-        "QLabel#muted { color:#8a8a8a; }"
-        "QLabel#caption { color:#8a8a8a; font-size:11px; font-weight:600; }"));
-    card->setProperty("caption", caption);
-    return card;
+    // The layout's minimum height compresses the fixed-height addresses
+    // edit into the hint row; start at the full size hint instead.
+    const QSize hint = sizeHint();
+    resize(qMax(460, hint.width()), hint.height());
 }
 
 void QtProfileDialog::setProfile(const Profile &profile)
@@ -154,37 +147,27 @@ void QtProfileDialog::setProfile(const Profile &profile)
     m_nameEdit->setText(QString::fromStdWString(profile.name));
     m_usernameEdit->setText(QString::fromStdWString(profile.username));
     m_passwordEdit->setText(QString::fromStdWString(profile.password));
-    m_addressEdit->setText(QString::fromStdWString(formatProfileAddress(profile.host, profile.port)));
-    for (int i = 0; i < 2; ++i)
-        m_extraEdits[i]->setText(i < static_cast<int>(profile.extraAddresses.size())
-                                     ? QString::fromStdWString(profile.extraAddresses[static_cast<std::size_t>(i)])
-                                     : QString());
+
+    QStringList addresses;
+    for (const std::wstring &line : profileAddressLines(profile))
+        addresses << QString::fromStdWString(line);
+    m_addressesEdit->setPlainText(addresses.join(QLatin1Char('\n')));
+
     m_rustDeskIdEdit->setText(QString::fromStdWString(profile.rustdeskId));
     m_rustDeskPasswordEdit->setText(QString::fromStdWString(profile.rustdeskPassword));
-    setMoreVisible(!profile.extraAddresses.empty());
+    updateRustDeskTestButton();
 }
 
 Profile QtProfileDialog::profile() const
 {
+    return profileFrom(
+        parseProfileAddressLines(m_addressesEdit->toPlainText().toStdWString()));
+}
+
+Profile QtProfileDialog::profileFrom(const ProfileAddressListParse &parsed) const
+{
     Profile profile = m_profile;
     profile.name = m_nameEdit->text().trimmed().toStdWString();
-    const ProfileAddress first = parseProfileAddress(m_addressEdit->text().trimmed().toStdWString());
-    profile.host = first.host;
-    profile.port = first.port;
-    // The dialog has room for two extras; a profile that carries more keeps
-    // the rest, since those are not shown and so not edited here.
-    std::vector<std::wstring> extras(m_profile.extraAddresses.begin() + std::min<std::size_t>(2, m_profile.extraAddresses.size()),
-                                     m_profile.extraAddresses.end());
-    profile.extraAddresses.clear();
-    for (const QLineEdit *edit : m_extraEdits) {
-        const QString text = edit->text().trimmed();
-        if (text.isEmpty())
-            continue;
-        const ProfileAddress parsed = parseProfileAddress(text.toStdWString());
-        if (!parsed.host.empty())
-            profile.extraAddresses.push_back(formatProfileAddress(parsed.host, parsed.port));
-    }
-    profile.extraAddresses.insert(profile.extraAddresses.end(), extras.begin(), extras.end());
     profile.username = m_usernameEdit->text().trimmed().toStdWString();
     profile.password = m_passwordEdit->text().toStdWString();
     // Domain is not edited; whatever the profile had stays in force.
@@ -192,33 +175,32 @@ Profile QtProfileDialog::profile() const
     profile.ignoreCertificate = true;  // no longer a UI option: always on
     profile.rustdeskId = m_rustDeskIdEdit->text().trimmed().toStdWString();
     profile.rustdeskPassword = m_rustDeskPasswordEdit->text().toStdWString();
+
+    if (parsed.addresses.empty()) {
+        profile.host.clear();
+        profile.port = 3389;
+        profile.extraAddresses.clear();
+    } else {
+        profile.host = parsed.addresses.front().host;
+        profile.port = parsed.addresses.front().port;
+        profile.extraAddresses.clear();
+        for (std::size_t i = 1; i < parsed.addresses.size(); ++i) {
+            profile.extraAddresses.push_back(
+                formatProfileAddress(parsed.addresses[i].host, parsed.addresses[i].port));
+        }
+    }
     return profile;
 }
 
-void QtProfileDialog::setMoreVisible(bool visible)
+void QtProfileDialog::updateRustDeskTestButton()
 {
-    m_extraRows->setVisible(visible);
-    m_moreButton->setText(visible ? tr("- Less...") : tr("+ More..."));
-    updateMoreHint();
-}
-
-void QtProfileDialog::updateMoreHint()
-{
-    QStringList extras;
-    for (const QLineEdit *edit : m_extraEdits) {
-        const QString text = edit->text().trimmed();
-        if (!text.isEmpty())
-            extras << text;
-    }
-    const bool show = m_extraRows->isHidden() && !extras.isEmpty();
-    m_moreHint->setText(tr("Also tries: %1").arg(extras.join(QStringLiteral(", "))));
-    m_moreHint->setVisible(show);
+    m_rustDeskTestButton->setEnabled(isRustDeskId(m_rustDeskIdEdit->text()));
 }
 
 void QtProfileDialog::runRustDeskTest()
 {
     const std::wstring id = m_rustDeskIdEdit->text().trimmed().toStdWString();
-    if (id.empty())
+    if (!isRustDeskId(QString::fromStdWString(id)))
         return;
     m_rustDeskTestButton->setEnabled(false);
     m_rustDeskTestButton->setText(tr("Testing..."));
@@ -240,8 +222,8 @@ void QtProfileDialog::runRustDeskTest()
         QMetaObject::invokeMethod(qApp, [self, text, ok = port > 0] {
             if (!self)
                 return;
-            self->m_rustDeskTestButton->setEnabled(true);
             self->m_rustDeskTestButton->setText(tr("Test tunnel"));
+            self->updateRustDeskTestButton();
             if (ok)
                 QMessageBox::information(self, tr("RustDesk Tunnel"), text);
             else
@@ -252,12 +234,29 @@ void QtProfileDialog::runRustDeskTest()
 
 void QtProfileDialog::accept()
 {
-    const Profile candidate = profile();
+    const ProfileAddressListParse parsed =
+        parseProfileAddressLines(m_addressesEdit->toPlainText().toStdWString());
+
+    // A malformed line leaves the address list empty, so report the line
+    // itself before the "nothing to connect to" check below.
+    if (parsed.badLine != 0) {
+        QMessageBox::warning(
+            this, tr("Invalid Address"),
+            tr("Line %1: \"%2\" is not a valid address. Use host or host:port.")
+                .arg(parsed.badLine)
+                .arg(QString::fromStdWString(parsed.badText)));
+        return;
+    }
+
+    const Profile candidate = profileFrom(parsed);
     const ProfileEditValidationResult validation =
-        validateProfileEditFields(candidate.name, m_addressEdit->text().trimmed().toStdWString());
+        validateProfileEditFields(candidate.name, !candidate.host.empty(), candidate.rustdeskId);
 
     if (validation == ProfileEditValidationResult::MissingRequiredField) {
-        QMessageBox::warning(this, tr("Connection"), tr("Name and address are required."));
+        QMessageBox::warning(this, tr("Connection Properties"),
+                             candidate.name.empty()
+                                 ? tr("Name is required.")
+                                 : tr("Enter at least one address or a RustDesk ID."));
         return;
     }
 
@@ -269,24 +268,8 @@ void QtProfileDialog::accept()
         return;
     }
 
-    if (candidate.host.empty()) {
-        QMessageBox::warning(this, tr("Invalid Address"),
-                             tr("\"%1\" is not a valid address. Use host or host:port.")
-                                 .arg(m_addressEdit->text().trimmed()));
-        return;
-    }
-
-    for (const QLineEdit *edit : m_extraEdits) {
-        const QString text = edit->text().trimmed();
-        if (!text.isEmpty() && parseProfileAddress(text.toStdWString()).host.empty()) {
-            QMessageBox::warning(this, tr("Invalid Address"),
-                                 tr("\"%1\" is not a valid address. Use host or host:port.").arg(text));
-            return;
-        }
-    }
-
     if (!candidate.rustdeskId.empty()
-        && !QString::fromStdWString(candidate.rustdeskId).trimmed().contains(QRegularExpression(QStringLiteral("^\\d{9}$")))) {
+        && !isRustDeskId(QString::fromStdWString(candidate.rustdeskId))) {
         QMessageBox::warning(this, tr("Invalid RustDesk ID"), tr("RustDesk ID must be 9 digits."));
         return;
     }

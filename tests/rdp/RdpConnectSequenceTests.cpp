@@ -107,5 +107,21 @@ int main()
     invalid.reset(Profile::create());
     assert(invalid.empty() && invalid.exhausted() && invalid.current() == nullptr);
     assert(!invalid.noteFailure("a"));
+
+    // Tunnel-only profile: no address, just a RustDesk id. The tunnel is the
+    // one candidate.
+    Profile tunnelOnly = Profile::create();
+    tunnelOnly.name = L"tunnel";
+    tunnelOnly.rustdeskId = L"123456789";
+    assert(tunnelOnly.isValid());
+    ConnectSequence tunnel;
+    tunnel.reset(tunnelOnly);
+    assert(!tunnel.empty() && !tunnel.exhausted());
+    assert(tunnel.currentIsTunnel());
+    assert(tunnel.current()->label == L"RustDesk 123456789");
+    tunnel.markConnecting();
+    assert(tunnel.overlayText().find(L"opening tunnel") != std::wstring::npos);
+    assert(!tunnel.noteFailure("relay refused"));
+    assert(tunnel.exhausted());
     return 0;
 }

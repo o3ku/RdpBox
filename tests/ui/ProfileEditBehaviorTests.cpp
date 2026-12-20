@@ -4,14 +4,18 @@
 
 int main()
 {
-    assert(validateProfileEditFields(L"name", L"host") == ProfileEditValidationResult::Valid);
-    assert(validateProfileEditFields(L"", L"host")
+    assert(validateProfileEditFields(L"name", true, L"") == ProfileEditValidationResult::Valid);
+    // Tunnel-only: no address, but a RustDesk id.
+    assert(validateProfileEditFields(L"name", false, L"123456789")
+           == ProfileEditValidationResult::Valid);
+    assert(validateProfileEditFields(L"", true, L"")
            == ProfileEditValidationResult::MissingRequiredField);
-    assert(validateProfileEditFields(L"name", L"")
+    // Nothing to connect to.
+    assert(validateProfileEditFields(L"name", false, L"")
            == ProfileEditValidationResult::MissingRequiredField);
-    assert(validateProfileEditFields(L"bad,name", L"host")
+    assert(validateProfileEditFields(L"bad,name", true, L"")
            == ProfileEditValidationResult::InvalidNameCharacter);
-    assert(validateProfileEditFields(L"bad\"name", L"host")
+    assert(validateProfileEditFields(L"bad\"name", false, L"123456789")
            == ProfileEditValidationResult::InvalidNameCharacter);
 
     assert(normalizedProfilePort(1) == 1);

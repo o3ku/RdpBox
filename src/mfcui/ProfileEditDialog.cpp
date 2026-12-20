@@ -6,14 +6,23 @@
 
 #include <uxtheme.h>
 #include <memory>
-#include <numeric>
 #include <thread>
 #include <vector>
+
+namespace
+{
+bool isRustDeskId(const CString &text)
+{
+    CString trimmed = text;
+    trimmed.Trim();
+    return trimmed.GetLength() == 9 && trimmed.SpanIncluding(L"0123456789") == 9;
+}
+}
 
 IMPLEMENT_DYNAMIC(ProfileEditDialog, CDialogEx)
 
 BEGIN_MESSAGE_MAP(ProfileEditDialog, CDialogEx)
-    ON_BN_CLICKED(IDC_PROFILE_MORE, OnMoreClicked)
+    ON_EN_CHANGE(IDC_PROFILE_RD_ID, OnRustDeskIdChanged)
     ON_BN_CLICKED(IDC_PROFILE_RD_TEST, OnRustDeskTestClicked)
     ON_MESSAGE(wmRustDeskTestDone, OnRustDeskTestDone)
 END_MESSAGE_MAP()
@@ -29,17 +38,13 @@ void ProfileEditDialog::DoDataExchange(CDataExchange *dx)
 {
     CDialogEx::DoDataExchange(dx);
     DDX_Text(dx, IDC_PROFILE_NAME, m_name);
-    DDX_Text(dx, IDC_PROFILE_HOST, m_address);
-    DDX_Text(dx, IDC_PROFILE_EXTRA1, m_extra1);
-    DDX_Text(dx, IDC_PROFILE_EXTRA2, m_extra2);
+    DDX_Text(dx, IDC_PROFILE_ADDRESSES, m_addresses);
     DDX_Text(dx, IDC_PROFILE_USERNAME, m_username);
     DDX_Text(dx, IDC_PROFILE_PASSWORD, m_password);
     DDX_Text(dx, IDC_PROFILE_RD_ID, m_rdId);
     DDX_Text(dx, IDC_PROFILE_RD_PASSWORD, m_rdPassword);
     DDX_Control(dx, IDOK, m_btnOK);
     DDX_Control(dx, IDCANCEL, m_btnCancel);
-    DDX_Control(dx, IDC_CARD_RDP, m_cardRdp);
-    DDX_Control(dx, IDC_CARD_RUSTDESK, m_cardRustDesk);
 }
 
 BOOL ProfileEditDialog::OnInitDialog()
@@ -52,49 +57,26 @@ BOOL ProfileEditDialog::OnInitDialog()
     if (m_btnCancel.GetSafeHwnd())
         m_btnCancel.ModifyStyle(BS_DEFPUSHBUTTON, BS_OWNERDRAW);
     m_btnOK.setDefault(true);
-
-    m_cardRdp.setCaption(L"RDP");
-    m_cardRustDesk.setCaption(L"RustDesk");
-    // Extra addresses are shown only once the user asked for them, or when
-    // the profile already has some.
-    applyMoreExpanded(m_moreExpanded);
+    SendDlgItemMessage(IDC_PROFILE_ADDRESSES, EM_SETCUEBANNER, FALSE,
+                       reinterpret_cast<LPARAM>(L"host or host:port"));
+    SendDlgItemMessage(IDC_PROFILE_RD_ID, EM_SETCUEBANNER, FALSE,
+                       reinterpret_cast<LPARAM>(L"123456789"));
+    updateRustDeskTestButton();
     return TRUE;
 }
 
-void ProfileEditDialog::OnMoreClicked()
+void ProfileEditDialog::OnRustDeskIdChanged()
 {
-    UpdateData(TRUE);
-    // Collapse keeps whatever was typed: the hint below the address line
-    // keeps the extra addresses visible so nothing is silently dropped.
-    applyMoreExpanded(!m_moreExpanded);
+    CString rdId;
+    GetDlgItemText(IDC_PROFILE_RD_ID, rdId);
+    m_rdId = rdId;
+    updateRustDeskTestButton();
 }
 
-void ProfileEditDialog::applyMoreExpanded(bool expanded)
+void ProfileEditDialog::updateRustDeskTestButton()
 {
-    m_moreExpanded = expanded;
-    for (int id : { IDC_PROFILE_EXTRA1, IDC_PROFILE_EXTRA2 }) {
-        if (CWnd *edit = GetDlgItem(id))
-            edit->ShowWindow(expanded ? SW_SHOW : SW_HIDE);
-    }
-
-    // Collapsed: the hint under the address line lists what else will be
-    // tried, so nothing typed earlier is silently out of sight.
-    std::wstring joined;
-    for (const CString *value : { &m_extra1, &m_extra2 }) {
-        CString trimmed = *value;
-        trimmed.Trim();
-        if (trimmed.IsEmpty())
-            continue;
-        if (!joined.empty())
-            joined += L", ";
-        joined += static_cast<LPCWSTR>(trimmed);
-    }
-    if (CWnd *hint = GetDlgItem(IDC_PROFILE_EXTRA_HINT)) {
-        hint->SetWindowText((L"Also tries: " + joined).c_str());
-        hint->ShowWindow(!expanded && !joined.empty() ? SW_SHOW : SW_HIDE);
-    }
-    if (CWnd *more = GetDlgItem(IDC_PROFILE_MORE))
-        more->SetWindowText(expanded ? L"- Less..." : L"+ More...");
+    if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST))
+        test->EnableWindow(isRustDeskId(m_rdId));
 }
 
 void ProfileEditDialog::OnRustDeskTestClicked()
@@ -102,7 +84,7 @@ void ProfileEditDialog::OnRustDeskTestClicked()
     UpdateData(TRUE);
     CString rdId = m_rdId;
     rdId.Trim();
-    if (rdId.IsEmpty())
+    if (!isRustDeskId(rdId))
         return;
     if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST)) {
         test->EnableWindow(FALSE);
@@ -130,10 +112,9 @@ void ProfileEditDialog::OnRustDeskTestClicked()
 LRESULT ProfileEditDialog::OnRustDeskTestDone(WPARAM ok, LPARAM text)
 {
     const std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring *>(text));
-    if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST)) {
-        test->EnableWindow(TRUE);
+    if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST))
         test->SetWindowText(L"Test tunnel");
-    }
+    updateRustDeskTestButton();
     MessageBox(message->c_str(), L"RustDesk Tunnel", ok ? MB_OK | MB_ICONINFORMATION : MB_OK | MB_ICONWARNING);
     return 0;
 }
@@ -141,11 +122,29 @@ LRESULT ProfileEditDialog::OnRustDeskTestDone(WPARAM ok, LPARAM text)
 void ProfileEditDialog::OnOK()
 {
     UpdateData(TRUE);
-    const ProfileEditValidationResult validation =
-        validateProfileEditFields(static_cast<LPCWSTR>(m_name),
-                                  static_cast<LPCWSTR>(m_address));
-    if (validation == ProfileEditValidationResult::MissingRequiredField)
+
+    Profile candidate;
+    CString addressError;
+    const bool addressesValid = readFields(candidate, addressError);
+
+    // A malformed line leaves the address list empty, so report the line
+    // itself before the "nothing to connect to" check below.
+    if (!addressesValid) {
+        MessageBox(addressError, L"Invalid Address", MB_OK | MB_ICONWARNING);
         return;
+    }
+
+    const ProfileEditValidationResult validation =
+        validateProfileEditFields(candidate.name, !candidate.host.empty(), candidate.rustdeskId);
+
+    if (validation == ProfileEditValidationResult::MissingRequiredField) {
+        MessageBox(candidate.name.empty()
+                       ? L"Name is required."
+                       : L"Enter at least one address or a RustDesk ID.",
+                   L"Connection Properties",
+                   MB_OK | MB_ICONWARNING);
+        return;
+    }
 
     if (validation == ProfileEditValidationResult::InvalidNameCharacter) {
         MessageBox(L"Connection name cannot contain ',' or '\"'.",
@@ -154,62 +153,59 @@ void ProfileEditDialog::OnOK()
         return;
     }
 
-    CString error;
-    if (!readAddressFields(m_profile, error)) {
-        MessageBox(error, L"Invalid Address", MB_OK | MB_ICONWARNING);
-        return;
-    }
-
-    CString rdId = m_rdId;
-    rdId.Trim();
-    if (!rdId.IsEmpty() && (rdId.GetLength() != 9 || rdId.SpanIncluding(L"0123456789") != 9)) {
+    if (!candidate.rustdeskId.empty() && !isRustDeskId(candidate.rustdeskId.c_str())) {
         MessageBox(L"RustDesk ID must be 9 digits.", L"Invalid RustDesk ID", MB_OK | MB_ICONWARNING);
         return;
     }
 
+    m_profile = candidate;
     CDialogEx::OnOK();
 }
 
-bool ProfileEditDialog::readAddressFields(Profile &p, CString &error) const
+bool ProfileEditDialog::readFields(Profile &profile, CString &error) const
 {
-    p.name = static_cast<LPCWSTR>(m_name);
+    profile = m_profile;
+
+    CString name = m_name;
+    name.Trim();
+    profile.name = static_cast<LPCWSTR>(name);
+
+    CString username = m_username;
+    username.Trim();
+    profile.username = static_cast<LPCWSTR>(username);
+    profile.password = static_cast<LPCWSTR>(m_password);
+    profile.clipboardEnabled = true;   // no longer a UI option: always on
+    profile.ignoreCertificate = true;  // no longer a UI option: always on
+
     CString rdId = m_rdId;
     rdId.Trim();
-    p.username = static_cast<LPCWSTR>(m_username);
-    p.password = static_cast<LPCWSTR>(m_password);
-    p.clipboardEnabled = true;   // no longer a UI option: always on
-    p.ignoreCertificate = true;  // no longer a UI option: always on
-    p.rustdeskId = static_cast<LPCWSTR>(rdId);
-    p.rustdeskPassword = static_cast<LPCWSTR>(m_rdPassword);
+    profile.rustdeskId = static_cast<LPCWSTR>(rdId);
+    profile.rustdeskPassword = static_cast<LPCWSTR>(m_rdPassword);
     // Domain is not edited here; whatever the profile had stays in force (a
     // DOMAIN\\user username takes precedence inside FreeRDP).
 
-    const ProfileAddress first = parseProfileAddress(static_cast<LPCWSTR>(m_address));
-    if (first.host.empty()) {
-        error.Format(L"\"%s\" is not a valid address. Use host or host:port.", static_cast<LPCWSTR>(m_address));
+    const ProfileAddressListParse parsed =
+        parseProfileAddressLines(static_cast<LPCWSTR>(m_addresses));
+    if (parsed.addresses.empty()) {
+        profile.host.clear();
+        profile.port = 3389;
+        profile.extraAddresses.clear();
+    } else {
+        profile.host = parsed.addresses.front().host;
+        profile.port = parsed.addresses.front().port;
+        profile.extraAddresses.clear();
+        for (std::size_t i = 1; i < parsed.addresses.size(); ++i) {
+            profile.extraAddresses.push_back(
+                formatProfileAddress(parsed.addresses[i].host, parsed.addresses[i].port));
+        }
+    }
+
+    if (parsed.badLine != 0) {
+        error.Format(L"Line %d: \"%s\" is not a valid address. Use host or host:port.",
+                     parsed.badLine,
+                     parsed.badText.c_str());
         return false;
     }
-    p.host = first.host;
-    p.port = first.port;
-    // The dialog has room for two extras; a profile that carries more keeps
-    // the rest, since those are not shown and so not edited here.
-    std::vector<std::wstring> extras(m_profile.extraAddresses.begin() + std::min<std::size_t>(2, m_profile.extraAddresses.size()),
-                                     m_profile.extraAddresses.end());
-    std::vector<std::wstring> shown;
-    for (const CString *v : { &m_extra1, &m_extra2 }) {
-        CString s = *v;
-        s.Trim();
-        if (s.IsEmpty())
-            continue;
-        const ProfileAddress parsed = parseProfileAddress(static_cast<LPCWSTR>(s));
-        if (parsed.host.empty()) {
-            error.Format(L"\"%s\" is not a valid address. Use host or host:port.", static_cast<LPCWSTR>(s));
-            return false;
-        }
-        shown.push_back(formatProfileAddress(parsed.host, parsed.port));
-    }
-    shown.insert(shown.end(), extras.begin(), extras.end());
-    p.extraAddresses = std::move(shown);
     return true;
 }
 
@@ -217,21 +213,22 @@ void ProfileEditDialog::setProfile(const Profile &profile)
 {
     m_profile = profile;
     m_name = profile.name.c_str();
-    m_address = formatProfileAddress(profile.host, profile.port).c_str();
-    m_extra1 = profile.extraAddresses.size() > 0 ? profile.extraAddresses[0].c_str() : L"";
-    m_extra2 = profile.extraAddresses.size() > 1 ? profile.extraAddresses[1].c_str() : L"";
+
+    CString addresses;
+    for (const std::wstring &line : profileAddressLines(profile)) {
+        if (!addresses.IsEmpty())
+            addresses += L"\r\n";
+        addresses += line.c_str();
+    }
+    m_addresses = addresses;
+
     m_username = profile.username.c_str();
     m_password = profile.password.c_str();
     m_rdId = profile.rustdeskId.c_str();
     m_rdPassword = profile.rustdeskPassword.c_str();
-    m_moreExpanded = !profile.extraAddresses.empty();
 }
 
 Profile ProfileEditDialog::profile() const
 {
-    Profile p = m_profile;
-    CString error;
-    readAddressFields(p, error);
-    p.fullScreenOnConnect = m_profile.fullScreenOnConnect;
-    return p;
+    return m_profile;
 }

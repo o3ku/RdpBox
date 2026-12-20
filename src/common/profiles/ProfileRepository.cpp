@@ -144,6 +144,51 @@ std::vector<ProfileAddress> profileAddresses(const Profile &profile)
     return out;
 }
 
+std::vector<std::wstring> profileAddressLines(const Profile &profile)
+{
+    std::vector<std::wstring> lines;
+    lines.reserve(1 + profile.extraAddresses.size());
+    if (!profile.host.empty())
+        lines.push_back(formatProfileAddress(profile.host, profile.port));
+    for (const std::wstring &extra : profile.extraAddresses) {
+        const ProfileAddress parsed = parseProfileAddress(extra);
+        if (!parsed.host.empty())
+            lines.push_back(formatProfileAddress(parsed.host, parsed.port));
+    }
+    return lines;
+}
+
+ProfileAddressListParse parseProfileAddressLines(const std::wstring &text)
+{
+    ProfileAddressListParse result;
+    int lineNumber = 0;
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        const std::size_t newline = text.find(L'\n', start);
+        const std::size_t end = newline == std::wstring::npos ? text.size() : newline;
+        ++lineNumber;
+
+        std::wstring line = text.substr(start, end - start);
+        const std::size_t first = line.find_first_not_of(L" \t\r");
+        if (first != std::wstring::npos) {
+            const std::size_t last = line.find_last_not_of(L" \t\r");
+            line = line.substr(first, last - first + 1);
+            const ProfileAddress parsed = parseProfileAddress(line);
+            if (parsed.host.empty()) {
+                result.badLine = lineNumber;
+                result.badText = line;
+                return result;
+            }
+            result.addresses.push_back(parsed);
+        }
+
+        if (newline == std::wstring::npos)
+            break;
+        start = newline + 1;
+    }
+    return result;
+}
+
 void to_json(nlohmann::json &j, const Profile &p)
 {
     j = nlohmann::json{
@@ -466,7 +511,8 @@ std::vector<Profile> ProfileRepository::search(const std::wstring &query) const
     std::vector<Profile> result;
     for (const Profile &profile : m_profiles) {
         if (containsInsensitive(profile.name, query)
-            || containsInsensitive(profile.host, query)) {
+            || containsInsensitive(profile.host, query)
+            || containsInsensitive(profile.rustdeskId, query)) {
             result.push_back(profile);
         }
     }
@@ -497,9 +543,11 @@ void ProfileRepository::load()
             profile.name = !legacyId.empty()
                 ? legacyId
                 : trimWhitespace(profile.host);
+            if (profile.name.empty() && !profile.rustdeskId.empty())
+                profile.name = L"RustDesk " + profile.rustdeskId;
         }
 
-        if (profile.host.empty())
+        if (!profile.isValid())
             continue;
 
         profile.name = uniqueProfileName(profile.name, m_profiles);

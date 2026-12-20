@@ -39,7 +39,9 @@ void ConnectSequence::reset(const Profile &profile)
         candidate.port = address.port;
         m_entries.push_back({ std::move(candidate), CandidateOutcome::Pending, {} });
     }
-    if (!profile.rustdeskId.empty() && !m_entries.empty()) {
+    // The tunnel is the last candidate, or the only one for a profile with
+    // no address at all (reachable only through the RustDesk relay).
+    if (!profile.rustdeskId.empty()) {
         ConnectCandidate candidate;
         candidate.label = L"RustDesk " + profile.rustdeskId;
         candidate.tunnel = true;
