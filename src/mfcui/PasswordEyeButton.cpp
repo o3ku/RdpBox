@@ -34,16 +34,23 @@ void PasswordEyeButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
     const bool focused = (drawItem->itemState & ODS_FOCUS) != 0;
     const bool disabled = (drawItem->itemState & ODS_DISABLED) != 0;
 
-    const COLORREF background = pressed ? Win10Theme::kAccentPressed
-        : m_hover ? Win10Theme::kAccentLight
-                  : Win10Theme::kSurface;
-    dc.FillSolidRect(rect, background);
-    CBrush borderBrush(Win10Theme::kBorder);
-    dc.FrameRect(rect, &borderBrush);
+    // Borderless icon button: erase with the dialog background (the brush
+    // the parent would paint behind a button) and draw only the eye.
+    // Hover/pressed feedback is the icon colour, not a filled box.
+    HBRUSH backgroundBrush = nullptr;
+    if (CWnd *parent = GetParent()) {
+        backgroundBrush = reinterpret_cast<HBRUSH>(
+            parent->SendMessage(WM_CTLCOLORBTN, reinterpret_cast<WPARAM>(dc.GetSafeHdc()),
+                                reinterpret_cast<LPARAM>(GetSafeHwnd())));
+    }
+    if (backgroundBrush)
+        dc.FillRect(rect, CBrush::FromHandle(backgroundBrush));
+    else
+        dc.FillSolidRect(rect, ::GetSysColor(COLOR_BTNFACE));
 
     const COLORREF ink = disabled ? Win10Theme::kTextDisabled
-        : m_visible ? Win10Theme::kAccent
-                    : Win10Theme::kTextSubtle;
+        : pressed || m_hover || m_visible ? Win10Theme::kAccent
+                                          : Win10Theme::kTextSubtle;
     CPen pen(PS_SOLID, 1, ink);
     CBrush irisBrush(ink);
     HGDIOBJ oldPen = dc.SelectObject(pen);
@@ -66,8 +73,9 @@ void PasswordEyeButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
     dc.SelectObject(oldPen);
 
     if (focused && !disabled) {
-        CRect focusRect(rect);
-        focusRect.DeflateRect(2, 2);
+        // Keyboard focus indicator hugs the icon, not the whole control.
+        const CRect focusRect(center.x - halfWidth - 2, center.y - halfHeight - 3,
+                              center.x + halfWidth + 3, center.y + halfHeight + 4);
         dc.DrawFocusRect(focusRect);
     }
     dc.Detach();
