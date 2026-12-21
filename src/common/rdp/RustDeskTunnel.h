@@ -17,8 +17,9 @@ struct RustDeskTunnelSpec
     std::wstring id;
     std::wstring password;
     std::wstring token;     // RustDesk account token; read from the local RustDesk config when empty
-    // Test hooks, empty in production: the public server and its key are used.
-    std::wstring rendezvous;   // hbbs as host:port
+    // Explicit server override (tests). Empty in production: the local
+    // RustDesk client's configured server is used, else the public server.
+    std::wstring rendezvous;   // hbbs as host or host:port
     std::wstring serverKey;    // hbbs public key, base64
 };
 

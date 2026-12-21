@@ -158,6 +158,12 @@ target_include_directories(RustDeskCryptoTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(RustDeskCryptoTests PRIVATE OpenSSL::Crypto)
 add_test(NAME RustDeskCryptoTests COMMAND RustDeskCryptoTests)
 
+add_executable(RustDeskLocalConfigTests
+    rdp/RustDeskLocalConfigTests.cpp
+)
+target_include_directories(RustDeskLocalConfigTests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME RustDeskLocalConfigTests COMMAND RustDeskLocalConfigTests)
+
 add_executable(RustDeskTunnelTests
     rdp/RustDeskTunnelTests.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RustDeskTunnel.cpp

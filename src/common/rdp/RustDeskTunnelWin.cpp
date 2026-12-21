@@ -2,6 +2,7 @@
 
 #include "common/profiles/Profile.h"
 #include "common/rdp/RustDeskCrypto.h"
+#include "common/rdp/RustDeskLocalConfig.h"
 #include "common/rdp/RustDeskProto.h"
 
 #include <winsock2.h>
@@ -352,6 +353,38 @@ std::string readLocalAccessToken()
 }
 
 
+// Server settings from the local RustDesk client's RustDesk2.toml, so a
+// machine already configured for a self-hosted server tunnels through that
+// server (and its key) instead of the public one. Missing file or options
+// yield empty fields: public-server defaults.
+RustDeskLocalConfig readLocalRustDeskConfig()
+{
+    wchar_t appdata[MAX_PATH] = {};
+    if (::GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH) == 0)
+        return {};
+    const std::wstring path = std::wstring(appdata) + L"\\RustDesk\\config\\RustDesk2.toml";
+    std::ifstream in(path.c_str());
+    if (!in)
+        return {};
+    const std::string text((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+    return parseRustDeskLocalConfig(text);
+}
+
+// Splits "host" / "host:port"; a missing or malformed port keeps the default.
+void splitHostPort(const std::string &text, std::string &host, int &port)
+{
+    const std::size_t colon = text.rfind(':');
+    if (colon == std::string::npos || colon == 0) {
+        host = text;
+        return;
+    }
+    const int parsed = std::atoi(text.c_str() + colon + 1);
+    host = text.substr(0, colon);
+    if (parsed >= 1 && parsed <= 65535)
+        port = parsed;
+}
+
 class RelayTunnel final : public RustDeskTunnel
 {
 public:
@@ -370,7 +403,15 @@ public:
             errorText = "RustDesk ID is empty or contains spaces";
             return 0;
         }
-        const std::string serverKeyB64 = spec.serverKey.empty() ? kPublicServerKey : narrow(spec.serverKey);
+        // Explicit spec fields (tests) win; production reads the local
+        // RustDesk client's server configuration, public server otherwise.
+        const RustDeskLocalConfig localConfig =
+            spec.rendezvous.empty() && spec.serverKey.empty() ? readLocalRustDeskConfig()
+                                                              : RustDeskLocalConfig{};
+        const bool customServer = !spec.rendezvous.empty() || !localConfig.rendezvousServer.empty();
+        const std::string serverKeyB64 = !spec.serverKey.empty() ? narrow(spec.serverKey)
+            : !localConfig.key.empty()                           ? localConfig.key
+                                                                 : kPublicServerKey;
         const std::string serverKeyRaw = base64Decode(serverKeyB64);
         crypto::Key32 serverPk{};
         if (serverKeyRaw.size() != 32) {
@@ -383,16 +424,10 @@ public:
         std::string error;
         std::string hbbsHost = kPublicRendezvous;
         int hbbsPort = kRendezvousPort;
-        if (!spec.rendezvous.empty()) {
-            const std::string r = narrow(spec.rendezvous);
-            const std::size_t colon = r.rfind(':');
-            if (colon == std::string::npos) {
-                errorText = "RustDesk rendezvous must be host:port";
-                return 0;
-            }
-            hbbsHost = r.substr(0, colon);
-            hbbsPort = std::atoi(r.c_str() + colon + 1);
-        }
+        if (!spec.rendezvous.empty())
+            splitHostPort(narrow(spec.rendezvous), hbbsHost, hbbsPort);
+        else if (!localConfig.rendezvousServer.empty())
+            splitHostPort(localConfig.rendezvousServer, hbbsHost, hbbsPort);
         SOCKET hbbs = dialTcp(hbbsHost, hbbsPort, kHandshakeTimeoutMs, error);
         if (hbbs == INVALID_SOCKET) {
             errorText = "RustDesk server unreachable: " + error;
@@ -450,7 +485,7 @@ public:
         std::string token = narrow(spec.token);
         if (token.empty())
             token = readLocalAccessToken();
-        if (token.empty()) {
+        if (token.empty() && !customServer) {
             errorText = "RustDesk login required: sign in to the RustDesk client once on this machine";
             return 0;
         }
@@ -528,18 +563,13 @@ public:
         std::copy(idPk0->pk.begin(), idPk0->pk.end(), peerSignPk.begin());
 
         // ---- hbbr: claim the relay session ----
-        std::string relayHost = kPublicRendezvous;
+        std::string relayHost = hbbsHost;
         int relayPort = kRelayPort;
+        if (!localConfig.relayServer.empty())
+            splitHostPort(localConfig.relayServer, relayHost, relayPort);
         if (!relay.relayServer.empty()) {
-            const std::size_t colon = relay.relayServer.rfind(':');
-            if (colon != std::string::npos) {
-                relayHost = relay.relayServer.substr(0, colon);
-                relayPort = std::atoi(relay.relayServer.c_str() + colon + 1);
-                if (relayPort < 1 || relayPort > 65535)
-                    relayPort = kRelayPort;   // malformed server field: fall back to the standard port
-            } else {
-                relayHost = relay.relayServer;
-            }
+            relayPort = kRelayPort;
+            splitHostPort(relay.relayServer, relayHost, relayPort);
         }
         SOCKET hbbr = dialTcp(relayHost, relayPort, kHandshakeTimeoutMs, error);
         if (hbbr == INVALID_SOCKET) {
