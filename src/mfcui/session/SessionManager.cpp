@@ -115,6 +115,39 @@ void SessionManager::reconnectSession(const std::string &sessionId)
     m_sessions[static_cast<size_t>(index)].view->reconnect();
 }
 
+std::wstring SessionManager::profileNameByTabIndex(int index) const
+{
+    if (index < 0 || index >= static_cast<int>(m_sessions.size()))
+        return {};
+    return m_sessions[static_cast<size_t>(index)].profileName;
+}
+
+void SessionManager::updateSessionProfile(const std::string &sessionId,
+                                          const Profile &profile)
+{
+    const int index = indexOfSession(sessionId);
+    if (index < 0)
+        return;
+
+    Session &session = m_sessions[static_cast<size_t>(index)];
+    session.profileName = profile.name;
+    if (session.view)
+        session.view->setProfile(profile);
+    if (m_tabs)
+        m_tabs->setTabTitle(index, profile.name.empty() ? L"(unnamed)" : profile.name);
+}
+
+void SessionManager::updateSessionProfileByName(const std::wstring &oldName,
+                                                const Profile &profile)
+{
+    for (const Session &session : m_sessions) {
+        if (session.profileName == oldName) {
+            updateSessionProfile(session.id, profile);
+            return;
+        }
+    }
+}
+
 void SessionManager::closeAllSessions()
 {
     for (auto &session : m_sessions) {

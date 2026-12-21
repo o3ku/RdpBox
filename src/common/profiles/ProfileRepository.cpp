@@ -510,9 +510,16 @@ std::vector<Profile> ProfileRepository::search(const std::wstring &query) const
 
     std::vector<Profile> result;
     for (const Profile &profile : m_profiles) {
-        if (containsInsensitive(profile.name, query)
+        bool matches = containsInsensitive(profile.name, query)
             || containsInsensitive(profile.host, query)
-            || containsInsensitive(profile.rustdeskId, query)) {
+            || containsInsensitive(profile.username, query)
+            || containsInsensitive(profile.rustdeskId, query);
+        for (const std::wstring &extra : profile.extraAddresses) {
+            if (matches)
+                break;
+            matches = containsInsensitive(extra, query);
+        }
+        if (matches) {
             result.push_back(profile);
         }
     }

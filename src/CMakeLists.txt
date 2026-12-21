@@ -255,6 +255,8 @@ set(RDPBOX_SOURCES
     mfcui/MainWindowLayoutBehavior.cpp
     mfcui/FlatButton.h
     mfcui/FlatButton.cpp
+    mfcui/PasswordEyeButton.h
+    mfcui/PasswordEyeButton.cpp
     mfcui/SessionHostWnd.h
     mfcui/SessionHostWnd.cpp
     mfcui/ParentResizeForwarder.h

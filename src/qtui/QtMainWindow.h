@@ -61,6 +61,9 @@ private:
     int nativeHitTestForPoint(const QPoint &windowPoint) const;
     void addProfile(bool connectAfterAdd = false);
     void editSelectedProfile();
+    void editProfileByName(const std::wstring &currentName);
+    void duplicateProfileByName(const std::wstring &currentName);
+    std::vector<std::wstring> existingProfileNames() const;
     void duplicateSelectedProfile();
     void deleteSelectedProfile();
     bool moveSelectedProfileBy(int delta);

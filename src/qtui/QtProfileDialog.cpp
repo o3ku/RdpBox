@@ -3,6 +3,7 @@
 #include "common/rdp/RustDeskTunnel.h"
 #include "common/ui/ProfileEditBehavior.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -12,6 +13,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -46,6 +49,38 @@ QFormLayout *makeFormLayout()
     return form;
 }
 
+// No eye asset ships with the app; paint one. The slash marks the visible
+// state (click to hide again).
+QIcon eyeIcon(bool visible)
+{
+    QPixmap pixmap(36, 36);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    QPen pen(QColor(128, 128, 128), 3);
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+    painter.drawEllipse(QRectF(3, 10, 30, 16));
+    painter.setBrush(QColor(128, 128, 128));
+    painter.drawEllipse(QRectF(14, 14, 8, 8));
+    if (visible)
+        painter.drawLine(QPointF(6, 30), QPointF(30, 6));
+    return QIcon(pixmap);
+}
+
+void addPasswordEye(QLineEdit *edit)
+{
+    QAction *eye = edit->addAction(eyeIcon(false), QLineEdit::TrailingPosition);
+    eye->setCheckable(true);
+    eye->setToolTip(QObject::tr("Show password"));
+    QObject::connect(eye, &QAction::toggled, edit, [edit, eye](bool visible) {
+        edit->setEchoMode(visible ? QLineEdit::Normal : QLineEdit::Password);
+        eye->setIcon(eyeIcon(visible));
+        eye->setToolTip(visible ? QObject::tr("Hide password")
+                                : QObject::tr("Show password"));
+    });
+}
+
 bool isRustDeskId(const QString &text)
 {
     static const QRegularExpression pattern(QStringLiteral("^\\d{9}$"));
@@ -65,6 +100,7 @@ QtProfileDialog::QtProfileDialog(QWidget *parent)
     m_usernameEdit = new QLineEdit(rdpGroup);
     m_passwordEdit = new QLineEdit(rdpGroup);
     m_passwordEdit->setEchoMode(QLineEdit::Password);
+    addPasswordEye(m_passwordEdit);
     m_addressesEdit = new QPlainTextEdit(rdpGroup);
     m_addressesEdit->setPlaceholderText(tr("host or host:port"));
     m_addressesEdit->setTabChangesFocus(true);
@@ -98,6 +134,7 @@ QtProfileDialog::QtProfileDialog(QWidget *parent)
     m_rustDeskIdEdit->setPlaceholderText(tr("123456789"));
     m_rustDeskPasswordEdit = new QLineEdit(rustDeskGroup);
     m_rustDeskPasswordEdit->setEchoMode(QLineEdit::Password);
+    addPasswordEye(m_rustDeskPasswordEdit);
     m_rustDeskTestButton = new QPushButton(tr("Test tunnel"), rustDeskGroup);
     m_rustDeskTestButton->setEnabled(false);
     connect(m_rustDeskTestButton, &QPushButton::clicked, this, &QtProfileDialog::runRustDeskTest);
@@ -139,6 +176,11 @@ QtProfileDialog::QtProfileDialog(QWidget *parent)
     // edit into the hint row; start at the full size hint instead.
     const QSize hint = sizeHint();
     resize(qMax(460, hint.width()), hint.height());
+}
+
+void QtProfileDialog::setExistingNames(std::vector<std::wstring> names)
+{
+    m_existingNames = std::move(names);
 }
 
 void QtProfileDialog::setProfile(const Profile &profile)
@@ -249,8 +291,9 @@ void QtProfileDialog::accept()
     }
 
     const Profile candidate = profileFrom(parsed);
-    const ProfileEditValidationResult validation =
-        validateProfileEditFields(candidate.name, !candidate.host.empty(), candidate.rustdeskId);
+    const ProfileEditValidationResult validation = validateProfileEditFields(
+        candidate.name, !candidate.host.empty(), candidate.rustdeskId,
+        m_existingNames, m_profile.name);
 
     if (validation == ProfileEditValidationResult::MissingRequiredField) {
         QMessageBox::warning(this, tr("Connection Properties"),
@@ -265,6 +308,17 @@ void QtProfileDialog::accept()
             this,
             tr("Invalid Connection Name"),
             tr("Connection name cannot contain ',' or '\"'."));
+        return;
+    }
+
+    if (validation == ProfileEditValidationResult::DuplicateName) {
+        QMessageBox::warning(
+            this,
+            tr("Duplicate Connection Name"),
+            tr("A connection named \"%1\" already exists.")
+                .arg(QString::fromStdWString(candidate.name)));
+        m_nameEdit->setFocus();
+        m_nameEdit->selectAll();
         return;
     }
 

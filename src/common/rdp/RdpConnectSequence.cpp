@@ -142,7 +142,7 @@ std::wstring ConnectSequence::overlayText() const
             out += L"\r\n";
     }
     if (exhausted() && !m_entries.empty())
-        out += L"\r\n\r\nClick anywhere to reconnect";
+        out += L"\r\n\r\nClick anywhere to reconnect\r\nRight-click the tab to edit the connection";
     return out;
 }
 }

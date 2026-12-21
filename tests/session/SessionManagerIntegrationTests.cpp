@@ -57,6 +57,11 @@ public:
         ++m_state->connectCount;
     }
 
+    void setProfile(const Profile &profile) override
+    {
+        m_state->connectedProfile = profile;
+    }
+
     void reconnect() override
     {
         ++m_state->reconnectCount;
@@ -167,6 +172,12 @@ public:
         return static_cast<int>(titles.size()) - 1;
     }
 
+    void setTabTitle(int index, const std::wstring &title) override
+    {
+        if (index >= 0 && index < static_cast<int>(titles.size()))
+            titles[static_cast<size_t>(index)] = title;
+    }
+
     void removeTab(int index) override
     {
         removedIndexes.push_back(index);
@@ -253,6 +264,30 @@ int main()
         assert(factory.views[0]->visible);
         assert(factory.views[0]->handleBecameVisibleCount == 1);
         assert(factory.views[0]->focusCount == 1);
+    }
+
+    {
+        // Editing a profile hands the session the new snapshot and title,
+        // including across a rename matched by the old name.
+        FakeTabs tabs;
+        FakeHost host;
+        FakeViewFactory factory;
+        SessionManager manager(&tabs, &host, &factory);
+
+        const std::string id = manager.openSession(profile(L"alpha"));
+        assert(manager.profileNameByTabIndex(0) == L"alpha");
+        assert(manager.profileNameByTabIndex(1).empty());
+
+        Profile edited = profile(L"alpha2");
+        edited.password = L"new-secret";
+        manager.updateSessionProfileByName(L"alpha", edited);
+        assert(manager.profileNameByTabIndex(0) == L"alpha2");
+        assert(tabs.titles[0] == L"alpha2");
+        assert(factory.views[0]->connectedProfile.password == L"new-secret");
+        assert(factory.views[0]->reconnectCount == 0);
+
+        manager.updateSessionProfile(id, profile(L"alpha3"));
+        assert(tabs.titles[0] == L"alpha3");
     }
 
     {

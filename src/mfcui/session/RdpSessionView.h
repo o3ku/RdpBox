@@ -44,6 +44,7 @@ public:
     bool create(CWnd *parent, const CRect &rect);
     void connectToHost(const Profile &profile);
     void reconnect();
+    void setProfile(const Profile &profile) { m_profile = profile; }
     void setReconnectRequestedCallback(std::function<void()> callback);
     void setConnectedCallback(std::function<void()> callback);
 
