@@ -2345,7 +2345,8 @@ void QtMainWindow::selectProfileByName(const std::wstring &profileName)
         if (!item)
             continue;
 
-        if (QString::compare(item->data(Qt::UserRole).toString(), name, Qt::CaseInsensitive) == 0) {
+        if (profileNamesEqual(item->data(Qt::UserRole).toString().toStdWString(),
+                              name.toStdWString())) {
             m_profileList->clearSelection();
             m_profileList->setCurrentRow(row);
             m_profileList->scrollToItem(item);
@@ -2472,7 +2473,8 @@ int QtMainWindow::sessionTabIndexForProfileName(const std::wstring &profileName)
         return -1;
 
     for (int index = 0; index < m_tabBar->count(); ++index) {
-        if (QString::compare(m_tabBar->tabData(index).toString(), name, Qt::CaseInsensitive) == 0)
+        if (profileNamesEqual(m_tabBar->tabData(index).toString().toStdWString(),
+                              name.toStdWString()))
             return index;
     }
     return -1;

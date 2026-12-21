@@ -232,13 +232,13 @@ void QtRdpSessionWidget::connectToCandidate()
     m_overlayText = QString::fromStdWString(m_sequence.overlayText());
     m_process->start(candidate->host,
                      candidate->port,
-                     m_profile.username,
-                     m_profile.password,
-                     m_profile.domain,
+                     m_sequence.settings().username,
+                     m_sequence.settings().password,
+                     m_sequence.settings().domain,
                      size.width,
                      size.height,
-                     m_profile.clipboardEnabled,
-                     m_profile.ignoreCertificate);
+                     m_sequence.settings().clipboardEnabled,
+                     m_sequence.settings().ignoreCertificate);
 }
 
 void QtRdpSessionWidget::beginTunnelCandidate()
@@ -247,7 +247,7 @@ void QtRdpSessionWidget::beginTunnelCandidate()
     attempt->tunnel = rdp::makeRustDeskTunnel();
     attempt->process = m_process.get();
     m_tunnelAttempt = attempt;
-    const rdp::RustDeskTunnelSpec spec{ m_profile.rustdeskId, m_profile.rustdeskPassword };
+    const rdp::RustDeskTunnelSpec spec{ m_sequence.settings().rustdeskId, m_sequence.settings().rustdeskPassword };
     QPointer<QtRdpSessionWidget> self(this);
     std::thread([self, attempt, spec] {
         attempt->port = attempt->tunnel->open(spec, attempt->error);

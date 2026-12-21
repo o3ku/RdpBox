@@ -150,7 +150,15 @@ std::wstring duplicateProfileName(const std::wstring &profileName,
     }
 
     std::wstring candidate = base + std::to_wstring(number);
-    while (std::find(existingNames.begin(), existingNames.end(), candidate) != existingNames.end())
+    // Name uniqueness is case-insensitive, so the candidate check must be
+    // too: with ALPHA1 taken, duplicating alpha must skip to alpha2.
+    const auto taken = [&existingNames](const std::wstring &name) {
+        return std::any_of(existingNames.begin(), existingNames.end(),
+                           [&name](const std::wstring &existing) {
+                               return profileNamesEqual(existing, name);
+                           });
+    };
+    while (taken(candidate))
         candidate = base + std::to_wstring(++number);
     return candidate;
 }

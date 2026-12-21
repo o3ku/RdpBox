@@ -280,7 +280,8 @@ int main()
 
         Profile edited = profile(L"alpha2");
         edited.password = L"new-secret";
-        manager.updateSessionProfileByName(L"alpha", edited);
+        assert(manager.updateSessionProfileByName(L"alpha", edited) == id);
+        assert(manager.updateSessionProfileByName(L"missing", edited).empty());
         assert(manager.profileNameByTabIndex(0) == L"alpha2");
         assert(tabs.titles[0] == L"alpha2");
         assert(factory.views[0]->connectedProfile.password == L"new-secret");

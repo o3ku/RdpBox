@@ -387,9 +387,17 @@ void MainWindow::openConnectionDialog()
                                 },
                                 this);
     dialog.setProfileEditedCallback(
-        [this](const std::wstring &oldName, const Profile &profile) {
-            if (m_sessionManager)
-                m_sessionManager->updateSessionProfileByName(oldName, profile);
+        [this](const Profile &before, const Profile &profile) {
+            if (!m_sessionManager)
+                return;
+            const std::string sessionId =
+                m_sessionManager->updateSessionProfileByName(before.name, profile);
+            if (!sessionId.empty() && profileConnectionFieldsChanged(before, profile)) {
+                if (MessageBox(L"Connection settings changed. Reconnect now to apply them?",
+                               L"Connection", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+                    m_sessionManager->reconnectSession(sessionId);
+                }
+            }
         });
     if (dialog.DoModal() != IDOK)
         return;

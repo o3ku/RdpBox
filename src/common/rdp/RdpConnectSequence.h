@@ -27,12 +27,28 @@ enum class CandidateOutcome
     Connected,
 };
 
+// The credentials and options one attempt runs with, snapshotted at reset().
+// Editing the profile mid-attempt must not leak new credentials into the
+// remaining candidates of the old address list.
+struct ConnectAttemptSettings
+{
+    std::wstring username;
+    std::wstring password;
+    std::wstring domain;
+    bool clipboardEnabled = true;
+    bool ignoreCertificate = true;
+    std::wstring rustdeskId;
+    std::wstring rustdeskPassword;
+};
+
 class ConnectSequence
 {
 public:
     // Builds the candidate list from the profile; a profile without a valid
     // first address yields an empty sequence.
     void reset(const Profile &profile);
+
+    const ConnectAttemptSettings &settings() const;
 
     bool empty() const;
     bool exhausted() const;
@@ -65,6 +81,7 @@ private:
         std::string error;
     };
 
+    ConnectAttemptSettings m_settings;
     std::vector<Entry> m_entries;
     std::size_t m_index = 0;
     int m_tunnelPort = 0;

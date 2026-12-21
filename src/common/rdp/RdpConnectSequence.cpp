@@ -31,6 +31,9 @@ void ConnectSequence::reset(const Profile &profile)
     m_entries.clear();
     m_index = 0;
     m_tunnelPort = 0;
+    m_settings = { profile.username, profile.password, profile.domain,
+                   profile.clipboardEnabled, profile.ignoreCertificate,
+                   profile.rustdeskId, profile.rustdeskPassword };
 
     for (const ProfileAddress &address : profileAddresses(profile)) {
         ConnectCandidate candidate;
@@ -47,6 +50,11 @@ void ConnectSequence::reset(const Profile &profile)
         candidate.tunnel = true;
         m_entries.push_back({ std::move(candidate), CandidateOutcome::Pending, {} });
     }
+}
+
+const ConnectAttemptSettings &ConnectSequence::settings() const
+{
+    return m_settings;
 }
 
 bool ConnectSequence::empty() const

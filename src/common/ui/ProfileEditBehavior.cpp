@@ -22,20 +22,6 @@ int normalizedProfilePort(int port)
     return port;
 }
 
-namespace
-{
-bool equalsInsensitive(const std::wstring &left, const std::wstring &right)
-{
-    if (left.size() != right.size())
-        return false;
-    for (std::size_t i = 0; i < left.size(); ++i) {
-        if (std::towlower(left[i]) != std::towlower(right[i]))
-            return false;
-    }
-    return true;
-}
-}
-
 ProfileEditValidationResult validateProfileEditFields(const std::wstring &name,
                                                       bool hasAddress,
                                                       const std::wstring &rustdeskId,
@@ -48,7 +34,7 @@ ProfileEditValidationResult validateProfileEditFields(const std::wstring &name,
         return base;
 
     for (const std::wstring &existing : existingNames) {
-        if (equalsInsensitive(existing, name) && !equalsInsensitive(existing, originalName))
+        if (profileNamesEqual(existing, name) && !profileNamesEqual(existing, originalName))
             return ProfileEditValidationResult::DuplicateName;
     }
     return ProfileEditValidationResult::Valid;

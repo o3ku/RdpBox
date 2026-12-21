@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cwctype>
 #include <string>
 #include <vector>
 struct Profile
@@ -36,6 +37,21 @@ struct Profile
     }
 
 };
+
+// Profile-name identity: case-insensitive with C-locale towlower folding,
+// the same rule the repository uses for uniqueness. Every lookup by name
+// must use this, not a framework's Unicode folding, or names the repository
+// allows to coexist (e.g. \u00c4 vs \u00e4) would match each other.
+inline bool profileNamesEqual(const std::wstring &left, const std::wstring &right)
+{
+    if (left.size() != right.size())
+        return false;
+    for (std::size_t i = 0; i < left.size(); ++i) {
+        if (std::towlower(left[i]) != std::towlower(right[i]))
+            return false;
+    }
+    return true;
+}
 
 struct ProfileAddress
 {

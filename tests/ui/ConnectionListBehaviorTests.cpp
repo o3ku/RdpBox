@@ -129,6 +129,8 @@ int main()
         assert(duplicateProfileName(L"alpha", {L"alpha1", L"alpha2"}) == L"alpha3");
         assert(duplicateProfileName(L"alpha1", {L"alpha2"}) == L"alpha3");
         assert(duplicateProfileName(L"dev7", {L"dev8"}) == L"dev9");
+        // Uniqueness is case-insensitive: ALPHA1 taken means alpha -> alpha2.
+        assert(duplicateProfileName(L"alpha", {L"ALPHA1"}) == L"alpha2");
     }
 
     {

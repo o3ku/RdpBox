@@ -329,18 +329,6 @@ bool containsInsensitive(const std::wstring &haystack, const std::wstring &needl
     return false;
 }
 
-bool equalsInsensitive(const std::wstring &left, const std::wstring &right)
-{
-    if (left.size() != right.size())
-        return false;
-
-    for (size_t i = 0; i < left.size(); ++i) {
-        if (std::towlower(left[i]) != std::towlower(right[i]))
-            return false;
-    }
-    return true;
-}
-
 std::wstring trimWhitespace(std::wstring value)
 {
     const auto first = std::find_if_not(value.begin(), value.end(), [](wchar_t ch) {
@@ -364,7 +352,7 @@ std::wstring uniqueProfileName(const std::wstring &preferredName, const std::vec
 
     auto nameExists = [&](const std::wstring &candidate) {
         return std::any_of(profiles.begin(), profiles.end(), [&](const Profile &profile) {
-            return equalsInsensitive(profile.name, candidate);
+            return profileNamesEqual(profile.name, candidate);
         });
     };
 
@@ -431,7 +419,7 @@ const std::vector<Profile> &ProfileRepository::profiles() const
 Profile ProfileRepository::profileByName(const std::wstring &name) const
 {
     const auto it = std::find_if(m_profiles.begin(), m_profiles.end(),
-        [&](const Profile &profile) { return equalsInsensitive(profile.name, name); });
+        [&](const Profile &profile) { return profileNamesEqual(profile.name, name); });
     return (it != m_profiles.end()) ? *it : Profile{};
 }
 
@@ -456,7 +444,7 @@ bool ProfileRepository::updateProfile(const std::wstring &currentName, const Pro
         return false;
 
     for (auto &item : m_profiles) {
-        if (equalsInsensitive(item.name, trimmedCurrentName)) {
+        if (profileNamesEqual(item.name, trimmedCurrentName)) {
             item = updated;
             save();
             return true;
@@ -469,7 +457,7 @@ bool ProfileRepository::removeProfile(const std::wstring &name)
 {
     const auto before = m_profiles.size();
     m_profiles.erase(std::remove_if(m_profiles.begin(), m_profiles.end(),
-        [&](const Profile &profile) { return equalsInsensitive(profile.name, name); }), m_profiles.end());
+        [&](const Profile &profile) { return profileNamesEqual(profile.name, name); }), m_profiles.end());
     if (m_profiles.size() == before)
         return false;
     save();
@@ -479,7 +467,7 @@ bool ProfileRepository::removeProfile(const std::wstring &name)
 bool ProfileRepository::moveProfile(const std::wstring &name, std::size_t targetIndex)
 {
     const auto it = std::find_if(m_profiles.begin(), m_profiles.end(), [&](const Profile &profile) {
-        return equalsInsensitive(profile.name, name);
+        return profileNamesEqual(profile.name, name);
     });
     if (it == m_profiles.end())
         return false;
@@ -634,8 +622,8 @@ void ProfileRepository::saveWindowState(const WindowState &state) const
 bool ProfileRepository::containsName(const std::wstring &name, const std::wstring *excludedName) const
 {
     return std::any_of(m_profiles.begin(), m_profiles.end(), [&](const Profile &profile) {
-        if (excludedName && equalsInsensitive(profile.name, *excludedName))
+        if (excludedName && profileNamesEqual(profile.name, *excludedName))
             return false;
-        return equalsInsensitive(profile.name, name);
+        return profileNamesEqual(profile.name, name);
     });
 }

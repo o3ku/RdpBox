@@ -24,7 +24,7 @@ public:
     // Fired after an edit saves, so an open session can take the new
     // snapshot (and follow a rename).
     using ProfileEditedCallback =
-        std::function<void(const std::wstring &oldName, const Profile &profile)>;
+        std::function<void(const Profile &before, const Profile &profile)>;
 
     ConnectionListDialog(ProfileRepository *repo,
                          const SessionStatesProvider &statesProvider,

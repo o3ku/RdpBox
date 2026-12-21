@@ -137,15 +137,16 @@ void SessionManager::updateSessionProfile(const std::string &sessionId,
         m_tabs->setTabTitle(index, profile.name.empty() ? L"(unnamed)" : profile.name);
 }
 
-void SessionManager::updateSessionProfileByName(const std::wstring &oldName,
-                                                const Profile &profile)
+std::string SessionManager::updateSessionProfileByName(const std::wstring &oldName,
+                                                       const Profile &profile)
 {
     for (const Session &session : m_sessions) {
         if (session.profileName == oldName) {
             updateSessionProfile(session.id, profile);
-            return;
+            return session.id;
         }
     }
+    return {};
 }
 
 void SessionManager::closeAllSessions()

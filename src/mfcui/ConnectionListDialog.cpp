@@ -295,7 +295,7 @@ void ConnectionListDialog::OnEditClicked()
             return;
         }
         if (m_profileEdited)
-            m_profileEdited(cur.name, dialog.profile());
+            m_profileEdited(cur, dialog.profile());
         refreshList(m_repo->search(m_searchText.GetString()));
         selectProfilesByName({dialog.profile().name});
     }
