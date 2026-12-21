@@ -822,6 +822,8 @@ add_executable(ProfileEditBehaviorTests
     ui/ProfileEditBehaviorTests.cpp
     ${CMAKE_SOURCE_DIR}/src/common/ui/ProfileEditBehavior.cpp
 )
+# profileCopyText uses profileAddressLines from ProfileRepository.cpp.
+target_link_libraries(ProfileEditBehaviorTests PRIVATE rdpbox_test_support)
 
 target_include_directories(ProfileEditBehaviorTests PRIVATE
     ${CMAKE_SOURCE_DIR}/src
