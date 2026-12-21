@@ -1,5 +1,6 @@
 #include "RustDeskTunnel.h"
 
+#include "common/profiles/Profile.h"
 #include "common/rdp/RustDeskCrypto.h"
 #include "common/rdp/RustDeskProto.h"
 
@@ -363,9 +364,10 @@ public:
         m_cancelled = std::make_shared<std::atomic<bool>>(false);
         const std::string id = narrow(spec.id);
 
-        // RustDesk ids are 9 digits; anything else is refused before touching the network.
-        if (id.size() != 9 || id.find_first_not_of("0123456789") != std::string::npos) {
-            errorText = "RustDesk ID must be 9 digits";
+        // Refuse a malformed ID before touching the network. Shorter or
+        // custom IDs from self-hosted servers are fine (isValidRustDeskId).
+        if (!isValidRustDeskId(spec.id)) {
+            errorText = "RustDesk ID is empty or contains spaces";
             return 0;
         }
         const std::string serverKeyB64 = spec.serverKey.empty() ? kPublicServerKey : narrow(spec.serverKey);
