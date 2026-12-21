@@ -78,7 +78,8 @@ int main()
     assert(failing.current() == nullptr);
     text = failing.overlayText();
     assert(text.find(L"\x2715  10.0.0.8:3390  x y") != std::wstring::npos);
-    assert(text.size() >= 2 && text.substr(text.size() - 2) == L"ct");
+    assert(text.find(L"Click anywhere to reconnect") != std::wstring::npos);
+    assert(text.find(L"Right-click the tab to edit the connection") != std::wstring::npos);
 
 
     // A refused logon ends the sequence: the same credentials go to every
