@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cwctype>
 #include <string>
 #include <vector>
@@ -51,6 +52,23 @@ inline bool profileNamesEqual(const std::wstring &left, const std::wstring &righ
             return false;
     }
     return true;
+}
+
+// A RustDesk ID is whatever the relay knows the peer by: 9-10 digits on the
+// public server, but self-hosted servers use shorter or custom alphanumeric
+// IDs, so accept any non-empty ID without spaces. The dialogs and the
+// tunnel itself must agree on this, or Test tunnel enables for an ID the
+// tunnel then refuses.
+inline bool isValidRustDeskId(const std::wstring &text)
+{
+    const auto notSpace = [](wchar_t c) { return std::iswspace(c) == 0; };
+    const auto first = std::find_if(text.begin(), text.end(), notSpace);
+    const auto last = std::find_if(text.rbegin(), text.rend(), notSpace).base();
+    if (first >= last)
+        return false;
+    return std::all_of(first, last, [](wchar_t c) {
+        return std::iswalnum(c) != 0 || c == L'-' || c == L'_';
+    });
 }
 
 struct ProfileAddress

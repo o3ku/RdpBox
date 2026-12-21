@@ -66,15 +66,3 @@ std::wstring profileCopyText(const Profile &profile)
         text = profile.rustdeskId;
     return text;
 }
-
-bool isValidRustDeskId(const std::wstring &text)
-{
-    const auto notSpace = [](wchar_t c) { return std::iswspace(c) == 0; };
-    const auto first = std::find_if(text.begin(), text.end(), notSpace);
-    const auto last = std::find_if(text.rbegin(), text.rend(), notSpace).base();
-    if (first >= last)
-        return false;
-    return std::all_of(first, last, [](wchar_t c) {
-        return std::iswalnum(c) != 0 || c == L'-' || c == L'_';
-    });
-}
