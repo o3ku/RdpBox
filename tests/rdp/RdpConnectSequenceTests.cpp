@@ -17,8 +17,20 @@ int main()
     profile.extraAddresses = { L"pc.example.com", L"192.168.1.20" };
     profile.rustdeskId = L"123456789";
 
+    profile.username = L"alice";
+    profile.password = L"secret";
+    profile.rustdeskPassword = L"tunnel-secret";
+
     ConnectSequence seq;
     seq.reset(profile);
+    // The attempt runs on the settings snapshotted at reset: editing the
+    // profile afterwards must not leak new credentials into this attempt.
+    profile.username = L"bob";
+    profile.password = L"changed";
+    assert(seq.settings().username == L"alice");
+    assert(seq.settings().password == L"secret");
+    assert(seq.settings().rustdeskId == L"123456789");
+    assert(seq.settings().rustdeskPassword == L"tunnel-secret");
     assert(!seq.empty() && !seq.exhausted());
     assert(seq.current()->label == L"10.0.0.8:3390");
     assert(seq.current()->host == L"10.0.0.8" && seq.current()->port == 3390);
@@ -78,7 +90,8 @@ int main()
     assert(failing.current() == nullptr);
     text = failing.overlayText();
     assert(text.find(L"\x2715  10.0.0.8:3390  x y") != std::wstring::npos);
-    assert(text.size() >= 2 && text.substr(text.size() - 2) == L"ct");
+    assert(text.find(L"Click anywhere to reconnect") != std::wstring::npos);
+    assert(text.find(L"Right-click the tab to edit the connection") != std::wstring::npos);
 
 
     // A refused logon ends the sequence: the same credentials go to every

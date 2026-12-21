@@ -382,6 +382,8 @@ int main()
             }();
             assert(repository.updateProfile(L"multi", edited)); // a changed address list is a real edit
             assert(repository.profileByName(L"multi").extraAddresses.size() == 4);
+            // Search also matches the username and the fallback addresses.
+            assert(repository.search(L"10.10.10.10").size() == 1);
         }
         std::filesystem::remove(multiPath);
     }

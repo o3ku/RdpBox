@@ -33,6 +33,26 @@ int main()
         assert(state.reconnectEnabled);
         assert(state.closeEnabled);
         assert(state.fullScreenText == L"Full Screen");
+        assert(state.editEnabled);
+        assert(state.duplicateEnabled);
+        assert(state.copyAddressEnabled);
+        assert(state.copyAddressText == L"Copy Address");
+    }
+
+    {
+        // Profile deleted while the tab stayed open: Edit/Duplicate/Copy
+        // disable, Reconnect/Close keep working on the session snapshot.
+        const auto state = ui::tabContextMenuState(0, 0, true, false, false);
+        assert(!state.editEnabled);
+        assert(!state.duplicateEnabled);
+        assert(!state.copyAddressEnabled);
+        assert(state.reconnectEnabled);
+        assert(state.closeEnabled);
+    }
+
+    {
+        const auto state = ui::tabContextMenuState(0, 0, true, false, true, true);
+        assert(state.copyAddressText == L"Copy RustDesk ID");
     }
 
     {
@@ -52,6 +72,12 @@ int main()
 
     assert(ui::tabContextCommandForMenuId(ID_TAB_FULLSCREEN, true)
            == TabContextCommand::ToggleFullScreen);
+    assert(ui::tabContextCommandForMenuId(ID_TAB_EDIT, true)
+           == TabContextCommand::Edit);
+    assert(ui::tabContextCommandForMenuId(ID_TAB_DUPLICATE, true)
+           == TabContextCommand::Duplicate);
+    assert(ui::tabContextCommandForMenuId(ID_TAB_COPY_ADDRESS, true)
+           == TabContextCommand::CopyAddress);
     assert(ui::tabContextCommandForMenuId(ID_TAB_RECONNECT, true)
            == TabContextCommand::Reconnect);
     assert(ui::tabContextCommandForMenuId(ID_TAB_CLOSE, true)

@@ -23,6 +23,12 @@ public:
         return m_tabBar ? m_tabBar->insertTab(title) : -1;
     }
 
+    void setTabTitle(int index, const std::wstring &title) override
+    {
+        if (m_tabBar)
+            m_tabBar->setTabTitle(index, title);
+    }
+
     void removeTab(int index) override
     {
         if (m_tabBar)
@@ -96,6 +102,12 @@ public:
     {
         if (m_view)
             m_view->connectToHost(profile);
+    }
+
+    void setProfile(const Profile &profile) override
+    {
+        if (m_view)
+            m_view->setProfile(profile);
     }
 
     void reconnect() override

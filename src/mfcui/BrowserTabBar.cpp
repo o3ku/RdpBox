@@ -186,6 +186,15 @@ void BrowserTabBar::setTabStatus(int index, TabStatusInfo status)
     invalidateTab(index);
 }
 
+void BrowserTabBar::setTabTitle(int index, const std::wstring &title)
+{
+    if (index < 0 || index >= static_cast<int>(m_tabs.size()))
+        return;
+    m_tabs[index].title = title;
+    recomputeLayout();
+    Invalidate(FALSE);
+}
+
 BOOL BrowserTabBar::PreTranslateMessage(MSG *msg)
 {
     if (m_tooltip.GetSafeHwnd())

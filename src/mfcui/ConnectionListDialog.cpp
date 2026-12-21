@@ -245,9 +245,25 @@ void ConnectionListDialog::OnItemRightClicked(NMHDR *notify, LRESULT *result)
     }
 }
 
+std::vector<std::wstring> ConnectionListDialog::existingNames() const
+{
+    std::vector<std::wstring> names;
+    if (m_repo) {
+        for (const Profile &profile : m_repo->profiles())
+            names.push_back(profile.name);
+    }
+    return names;
+}
+
+void ConnectionListDialog::setProfileEditedCallback(ProfileEditedCallback callback)
+{
+    m_profileEdited = std::move(callback);
+}
+
 void ConnectionListDialog::OnNewClicked()
 {
     ProfileEditDialog dialog(this);
+    dialog.setExistingNames(existingNames());
     if (dialog.DoModal() != IDOK)
         return;
 
@@ -269,6 +285,7 @@ void ConnectionListDialog::OnEditClicked()
 
     ProfileEditDialog dialog(this);
     dialog.setProfile(cur);
+    dialog.setExistingNames(existingNames());
     if (dialog.DoModal() != IDOK)
         return;
 
@@ -277,6 +294,8 @@ void ConnectionListDialog::OnEditClicked()
             showNameConflictMessage(dialog.profile().name.c_str());
             return;
         }
+        if (m_profileEdited)
+            m_profileEdited(cur, dialog.profile());
         refreshList(m_repo->search(m_searchText.GetString()));
         selectProfilesByName({dialog.profile().name});
     }

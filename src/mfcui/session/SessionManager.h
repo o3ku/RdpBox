@@ -41,6 +41,12 @@ public:
     bool moveSession(int fromIndex, int toIndex);
 
     std::string sessionIdByTabIndex(int index) const;
+    std::wstring profileNameByTabIndex(int index) const;
+    // Hands an edited profile to the open session (snapshot + tab title),
+    // matched by session id or by the name it was opened with.
+    void updateSessionProfile(const std::string &sessionId, const Profile &profile);
+    // Returns the updated session's id, or empty when no session has oldName.
+    std::string updateSessionProfileByName(const std::wstring &oldName, const Profile &profile);
     bool hasOpenSessions() const;
 
     FreeRdpProcess::ConnectionInfo connectionInfoForTab(int index) const;

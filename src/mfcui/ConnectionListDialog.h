@@ -21,6 +21,10 @@ class ConnectionListDialog : public CDialogEx
 
 public:
     using SessionStatesProvider = std::function<std::vector<ConnectionSessionState>()>;
+    // Fired after an edit saves, so an open session can take the new
+    // snapshot (and follow a rename).
+    using ProfileEditedCallback =
+        std::function<void(const Profile &before, const Profile &profile)>;
 
     ConnectionListDialog(ProfileRepository *repo,
                          const SessionStatesProvider &statesProvider,
@@ -28,6 +32,7 @@ public:
     virtual ~ConnectionListDialog();
 
     std::vector<std::wstring> selectedProfileNames() const;
+    void setProfileEditedCallback(ProfileEditedCallback callback);
     BOOL PreTranslateMessage(MSG *msg) override;
 
 protected:
@@ -56,6 +61,7 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
+    std::vector<std::wstring> existingNames() const;
     void refreshList(const std::vector<Profile> &profiles);
     void updateButtonStates();
     Profile currentProfile() const;
@@ -78,6 +84,7 @@ private:
 
     ProfileRepository *m_repo = nullptr;
     SessionStatesProvider m_statesProvider;
+    ProfileEditedCallback m_profileEdited;
     std::vector<ConnectionSessionState> m_sessionStates;
     std::vector<std::wstring> m_connectedProfileNames;   // derived: connected subset
     std::vector<Profile> m_currentProfiles;

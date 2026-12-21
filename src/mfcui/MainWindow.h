@@ -95,6 +95,9 @@ private:
     void saveWindowState() const;
     bool restoreWindowState();
     void openConnectionsByName(const std::vector<std::wstring> &connectionNames);
+    std::vector<std::wstring> existingProfileNames() const;
+    void editProfileForSession(const std::string &sessionId);
+    void duplicateProfileByName(const std::wstring &name);
     bool shouldShowUpdateButton() const;
     CRect updateButtonRect() const;
     void invalidateUpdateButton();

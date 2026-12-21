@@ -39,6 +39,10 @@ public:
     // Steps to the next candidate after a failure, or ends the sequence.
     void onCandidateFailed();
     void reconnect();
+    // Replaces the profile snapshot a reconnect will use, without touching
+    // the live session (Edit from the tab menu / connection list).
+    void setProfile(Profile profile) { m_profile = std::move(profile); }
+    const Profile &profile() const { return m_profile; }
     void handleHostResume(bool autoReconnect);
     void handleBecameVisible();
     bool isConnected() const;

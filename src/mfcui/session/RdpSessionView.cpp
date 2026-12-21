@@ -354,13 +354,13 @@ void CRdpSessionView::startProcess()
     const SizeI viewSize = currentViewSize();
     m_process->start(candidate->host,
                      candidate->port,
-                     m_profile.username,
-                     m_profile.password,
-                     m_profile.domain,
+                     m_sequence.settings().username,
+                     m_sequence.settings().password,
+                     m_sequence.settings().domain,
                      viewSize.width,
                      viewSize.height,
-                     m_profile.clipboardEnabled,
-                     m_profile.ignoreCertificate);
+                     m_sequence.settings().clipboardEnabled,
+                     m_sequence.settings().ignoreCertificate);
 }
 
 // All candidates failed: the overlay keeps the per-address errors and gains the
@@ -384,7 +384,7 @@ void CRdpSessionView::beginTunnelCandidate()
     attempt->tunnel = rdp::makeRustDeskTunnel();
     m_tunnelAttempt = attempt;
     const HWND hwnd = GetSafeHwnd();
-    const rdp::RustDeskTunnelSpec spec{ m_profile.rustdeskId, m_profile.rustdeskPassword };
+    const rdp::RustDeskTunnelSpec spec{ m_sequence.settings().rustdeskId, m_sequence.settings().rustdeskPassword };
     std::thread([hwnd, attempt, spec] {
         attempt->port = attempt->tunnel->open(spec, attempt->error);
         auto *payload = new std::shared_ptr<TunnelAttempt>(attempt);

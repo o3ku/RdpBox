@@ -46,13 +46,19 @@ std::wstring tabTooltipText(const MainWindowConnectionInfo &connectionInfo)
 TabContextMenuState tabContextMenuState(int tabIndex,
                                         int selectedIndex,
                                         bool hasTab,
-                                        bool fullScreen)
+                                        bool fullScreen,
+                                        bool hasProfile,
+                                        bool tunnelOnly)
 {
     TabContextMenuState state;
     state.fullScreenEnabled = tabIndex == selectedIndex;
+    state.editEnabled = hasTab && hasProfile;
+    state.duplicateEnabled = hasTab && hasProfile;
+    state.copyAddressEnabled = hasTab && hasProfile;
     state.reconnectEnabled = hasTab;
     state.closeEnabled = hasTab;
     state.fullScreenText = fullScreen ? L"Exit Full Screen" : L"Full Screen";
+    state.copyAddressText = tunnelOnly ? L"Copy RustDesk ID" : L"Copy Address";
     return state;
 }
 
@@ -64,6 +70,12 @@ TabContextCommand tabContextCommandForMenuId(unsigned int commandId, bool hasTab
     switch (commandId) {
     case ID_TAB_FULLSCREEN:
         return TabContextCommand::ToggleFullScreen;
+    case ID_TAB_EDIT:
+        return TabContextCommand::Edit;
+    case ID_TAB_DUPLICATE:
+        return TabContextCommand::Duplicate;
+    case ID_TAB_COPY_ADDRESS:
+        return TabContextCommand::CopyAddress;
     case ID_TAB_RECONNECT:
         return TabContextCommand::Reconnect;
     case ID_TAB_CLOSE:

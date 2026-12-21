@@ -9,20 +9,12 @@
 #include <thread>
 #include <vector>
 
-namespace
-{
-bool isRustDeskId(const CString &text)
-{
-    CString trimmed = text;
-    trimmed.Trim();
-    return trimmed.GetLength() == 9 && trimmed.SpanIncluding(L"0123456789") == 9;
-}
-}
-
 IMPLEMENT_DYNAMIC(ProfileEditDialog, CDialogEx)
 
 BEGIN_MESSAGE_MAP(ProfileEditDialog, CDialogEx)
     ON_EN_CHANGE(IDC_PROFILE_RD_ID, OnRustDeskIdChanged)
+    ON_BN_CLICKED(IDC_PROFILE_PASSWORD_EYE, OnPasswordEyeClicked)
+    ON_BN_CLICKED(IDC_PROFILE_RD_PASSWORD_EYE, OnRustDeskPasswordEyeClicked)
     ON_BN_CLICKED(IDC_PROFILE_RD_TEST, OnRustDeskTestClicked)
     ON_MESSAGE(wmRustDeskTestDone, OnRustDeskTestDone)
 END_MESSAGE_MAP()
@@ -45,6 +37,8 @@ void ProfileEditDialog::DoDataExchange(CDataExchange *dx)
     DDX_Text(dx, IDC_PROFILE_RD_PASSWORD, m_rdPassword);
     DDX_Control(dx, IDOK, m_btnOK);
     DDX_Control(dx, IDCANCEL, m_btnCancel);
+    DDX_Control(dx, IDC_PROFILE_PASSWORD_EYE, m_passwordEye);
+    DDX_Control(dx, IDC_PROFILE_RD_PASSWORD_EYE, m_rdPasswordEye);
 }
 
 BOOL ProfileEditDialog::OnInitDialog()
@@ -62,7 +56,50 @@ BOOL ProfileEditDialog::OnInitDialog()
     SendDlgItemMessage(IDC_PROFILE_RD_ID, EM_SETCUEBANNER, FALSE,
                        reinterpret_cast<LPARAM>(L"123456789"));
     updateRustDeskTestButton();
+    if (CWnd *password = GetDlgItem(IDC_PROFILE_PASSWORD))
+        m_passwordChar = static_cast<WCHAR>(
+            password->SendMessage(EM_GETPASSWORDCHAR, 0, 0));
+    if (m_tooltip.Create(this)) {
+        m_tooltip.AddTool(&m_passwordEye, L"Show password");
+        m_tooltip.AddTool(&m_rdPasswordEye, L"Show password");
+    }
     return TRUE;
+}
+
+BOOL ProfileEditDialog::PreTranslateMessage(MSG *msg)
+{
+    if (m_tooltip.GetSafeHwnd())
+        m_tooltip.RelayEvent(msg);
+    return CDialogEx::PreTranslateMessage(msg);
+}
+
+void ProfileEditDialog::setExistingNames(std::vector<std::wstring> names)
+{
+    m_existingNames = std::move(names);
+}
+
+void ProfileEditDialog::togglePasswordVisibility(UINT editId, PasswordEyeButton &eye)
+{
+    CWnd *edit = GetDlgItem(editId);
+    if (!edit)
+        return;
+    const bool visible = !eye.visible();
+    eye.setVisible(visible);
+    edit->SendMessage(EM_SETPASSWORDCHAR, visible ? 0 : m_passwordChar, 0);
+    edit->Invalidate(FALSE);
+    if (m_tooltip.GetSafeHwnd())
+        m_tooltip.UpdateTipText(visible ? L"Hide password" : L"Show password", &eye);
+    edit->SetFocus();
+}
+
+void ProfileEditDialog::OnPasswordEyeClicked()
+{
+    togglePasswordVisibility(IDC_PROFILE_PASSWORD, m_passwordEye);
+}
+
+void ProfileEditDialog::OnRustDeskPasswordEyeClicked()
+{
+    togglePasswordVisibility(IDC_PROFILE_RD_PASSWORD, m_rdPasswordEye);
 }
 
 void ProfileEditDialog::OnRustDeskIdChanged()
@@ -76,7 +113,7 @@ void ProfileEditDialog::OnRustDeskIdChanged()
 void ProfileEditDialog::updateRustDeskTestButton()
 {
     if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST))
-        test->EnableWindow(isRustDeskId(m_rdId));
+        test->EnableWindow(isValidRustDeskId(static_cast<LPCWSTR>(m_rdId)));
 }
 
 void ProfileEditDialog::OnRustDeskTestClicked()
@@ -84,7 +121,7 @@ void ProfileEditDialog::OnRustDeskTestClicked()
     UpdateData(TRUE);
     CString rdId = m_rdId;
     rdId.Trim();
-    if (!isRustDeskId(rdId))
+    if (!isValidRustDeskId(static_cast<LPCWSTR>(rdId)))
         return;
     if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST)) {
         test->EnableWindow(FALSE);
@@ -134,8 +171,9 @@ void ProfileEditDialog::OnOK()
         return;
     }
 
-    const ProfileEditValidationResult validation =
-        validateProfileEditFields(candidate.name, !candidate.host.empty(), candidate.rustdeskId);
+    const ProfileEditValidationResult validation = validateProfileEditFields(
+        candidate.name, !candidate.host.empty(), candidate.rustdeskId,
+        m_existingNames, m_profile.name);
 
     if (validation == ProfileEditValidationResult::MissingRequiredField) {
         MessageBox(candidate.name.empty()
@@ -153,8 +191,19 @@ void ProfileEditDialog::OnOK()
         return;
     }
 
-    if (!candidate.rustdeskId.empty() && !isRustDeskId(candidate.rustdeskId.c_str())) {
-        MessageBox(L"RustDesk ID must be 9 digits.", L"Invalid RustDesk ID", MB_OK | MB_ICONWARNING);
+    if (validation == ProfileEditValidationResult::DuplicateName) {
+        CString message;
+        message.Format(L"A connection named \"%s\" already exists.", candidate.name.c_str());
+        MessageBox(message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
+        if (CWnd *nameEdit = GetDlgItem(IDC_PROFILE_NAME)) {
+            nameEdit->SetFocus();
+            nameEdit->SendMessage(EM_SETSEL, 0, -1);
+        }
+        return;
+    }
+
+    if (!candidate.rustdeskId.empty() && !isValidRustDeskId(candidate.rustdeskId)) {
+        MessageBox(L"RustDesk ID must not contain spaces.", L"Invalid RustDesk ID", MB_OK | MB_ICONWARNING);
         return;
     }
 

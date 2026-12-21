@@ -21,6 +21,7 @@ public:
     virtual ~ISessionTabs() = default;
 
     virtual int insertTab(const std::wstring &title) = 0;
+    virtual void setTabTitle(int index, const std::wstring &title) = 0;
     virtual void removeTab(int index) = 0;
     virtual void clearTabs() = 0;
     virtual void setSelectedIndex(int index) = 0;
@@ -43,6 +44,9 @@ public:
     virtual void setReconnectRequestedCallback(std::function<void()> callback) = 0;
     virtual void setConnectedCallback(std::function<void()> callback) = 0;
     virtual void connectToHost(const Profile &profile) = 0;
+    // Replaces the snapshot a reconnect will use, without touching the
+    // live session.
+    virtual void setProfile(const Profile &profile) = 0;
     virtual void reconnect() = 0;
     virtual void destroy() = 0;
     virtual bool isCreated() const = 0;

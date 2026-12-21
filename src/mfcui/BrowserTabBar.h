@@ -44,6 +44,7 @@ public:
     void setTooltipCallback(TooltipCallback callback);
 
     void setTabStatus(int index, TabStatusInfo status);
+    void setTabTitle(int index, const std::wstring &title);
 
     int hitTestTabAtScreenPoint(CPoint screenPoint) const;
 

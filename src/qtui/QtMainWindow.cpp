@@ -15,6 +15,7 @@ QColor activeThemeOutlineColor();                    // QtMain.cpp (global)
 #include "common/ui/MainWindowActivation.h"
 #include "common/ui/MainWindowSessionBehavior.h"
 #include "common/ui/MainWindowTabBehavior.h"
+#include "common/ui/ProfileEditBehavior.h"
 #include "common/ui/MainWindowUpdateBehavior.h"
 #include "common/ui/WindowStateScaling.h"
 
@@ -22,6 +23,7 @@ QColor activeThemeOutlineColor();                    // QtMain.cpp (global)
 #include <QAction>
 #include <QBoxLayout>
 #include <QByteArray>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QColor>
 #include <QDialog>
@@ -30,6 +32,7 @@ QColor activeThemeOutlineColor();                    // QtMain.cpp (global)
 #include <QEvent>
 #include <QFrame>
 #include <QGridLayout>
+#include <QGuiApplication>
 #include <QIcon>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -652,6 +655,32 @@ QtMainWindow::QtMainWindow(std::vector<std::wstring> startupConnectionNames,
 
 bool QtMainWindow::eventFilter(QObject *object, QEvent *event)
 {
+    // Middle-click closes a tab, like a browser. (Ctrl+W / Ctrl+Tab stay
+    // with the remote session on purpose.)
+    if (object == m_tabBar && event && event->type() == QEvent::MouseButtonPress) {
+        auto *mouse = static_cast<QMouseEvent *>(event);
+        if (mouse->button() == Qt::MiddleButton) {
+            const int index = m_tabBar->tabAt(mouse->pos());
+            if (index >= 0) {
+                closeSessionTab(index);
+                return true;
+            }
+        }
+    }
+    // F2 edits, Delete removes, matching the MFC connection list. Only
+    // while the list itself has focus, so typing in search is unaffected.
+    if (object == m_profileList && event && event->type() == QEvent::KeyPress) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_F2) {
+            editSelectedProfile();
+            return true;
+        }
+        if (key->key() == Qt::Key_Delete) {
+            deleteSelectedProfile();
+            return true;
+        }
+    }
+
     // White X while the red hover wash is up (icons are pre-rendered
     // pixmaps, QSS cannot recolor them).
     if (object == m_closeButton && event) {
@@ -904,6 +933,7 @@ void QtMainWindow::buildUi()
         setContentsMargins(1, 1, 1, 1);
 
     m_profileList->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_profileList->installEventFilter(this);
     connect(m_profileList, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         QListWidgetItem *item = m_profileList->itemAt(pos);
         if (!item)
@@ -1030,6 +1060,7 @@ void QtMainWindow::buildTitleBar(QVBoxLayout *rootLayout)
     m_tabBar->setTabsClosable(true);
     m_tabBar->setDocumentMode(true);
     m_tabBar->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_tabBar->installEventFilter(this);
     connect(m_tabBar, &QTabBar::tabCloseRequested, this, [this](int index) {
         closeSessionTab(index);
     });
@@ -1394,6 +1425,7 @@ int QtMainWindow::nativeHitTestForPoint(const QPoint &windowPoint) const
 void QtMainWindow::addProfile(bool connectAfterAdd)
 {
     QtProfileDialog dialog(this);
+    dialog.setExistingNames(existingProfileNames());
     if (dialog.exec() != QDialog::Accepted)
         return;
 
@@ -1409,15 +1441,32 @@ void QtMainWindow::addProfile(bool connectAfterAdd)
         addSessionTab(profile);
 }
 
+std::vector<std::wstring> QtMainWindow::existingProfileNames() const
+{
+    std::vector<std::wstring> names;
+    for (const Profile &profile : m_repository.profiles())
+        names.push_back(profile.name);
+    return names;
+}
+
 void QtMainWindow::editSelectedProfile()
 {
     const std::vector<std::wstring> names = selectedProfileNames();
     if (names.size() != 1)
         return;
 
-    const std::wstring &currentName = names.front();
+    editProfileByName(names.front());
+}
+
+void QtMainWindow::editProfileByName(const std::wstring &currentName)
+{
+    const Profile before = m_repository.profileByName(currentName);
+    if (!before.isValid())
+        return;
+
     QtProfileDialog dialog(this);
-    dialog.setProfile(m_repository.profileByName(currentName));
+    dialog.setProfile(before);
+    dialog.setExistingNames(existingProfileNames());
     if (dialog.exec() != QDialog::Accepted)
         return;
 
@@ -1429,8 +1478,40 @@ void QtMainWindow::editSelectedProfile()
 
     if (currentName != profile.name)
         migrateSessionIdentity(currentName, profile.name);
+
+    // The session reconnects from its own snapshot, not the repository:
+    // hand it the edited profile or Reconnect would use the old fields.
+    const int tabIndex = sessionTabIndexForProfileName(profile.name);
+    QtRdpSessionWidget *sessionWidget =
+        tabIndex >= 0 ? sessionWidgetForTab(tabIndex) : nullptr;
+    if (sessionWidget)
+        sessionWidget->setProfile(profile);
+
     refreshProfileList();
     selectProfileByName(profile.name);
+
+    if (sessionWidget && profileConnectionFieldsChanged(before, profile)) {
+        const auto answer = QMessageBox::question(
+            this, tr("Connection"),
+            tr("Connection settings changed. Reconnect now to apply them?"));
+        if (answer == QMessageBox::Yes)
+            reconnectSessionTab(tabIndex);
+    }
+}
+
+void QtMainWindow::duplicateProfileByName(const std::wstring &currentName)
+{
+    const Profile source = m_repository.profileByName(currentName);
+    if (!source.isValid())
+        return;
+
+    const Profile duplicate = duplicateProfileDraft(source, existingProfileNames());
+    if (!m_repository.addProfile(duplicate)) {
+        QMessageBox::warning(this, tr("Connection"), tr("A connection with this name already exists."));
+        return;
+    }
+    refreshProfileList();
+    selectProfileByName(duplicate.name);
 }
 
 void QtMainWindow::duplicateSelectedProfile()
@@ -2104,12 +2185,23 @@ void QtMainWindow::showTabContextMenu(const QPoint &tabBarPoint)
         return;
 
     const bool hasSession = index >= 0 && sessionWidgetForTab(index);
-    const ui::TabContextMenuState state =
-        ui::tabContextMenuState(index, m_tabs->currentIndex(), hasSession, m_isFullScreen);
+    const std::wstring profileName =
+        m_tabBar->tabData(index).toString().toStdWString();
+    const Profile profile = m_repository.profileByName(profileName);
+    const ui::TabContextMenuState state = ui::tabContextMenuState(
+        index, m_tabs->currentIndex(), hasSession, m_isFullScreen,
+        profile.isValid(), profile.host.empty());
 
     QMenu menu(this);
     QAction *fullScreenAction = menu.addAction(QString::fromStdWString(state.fullScreenText));
     fullScreenAction->setEnabled(state.fullScreenEnabled);
+    menu.addSeparator();
+    QAction *editAction = menu.addAction(tr("Edit Connection..."));
+    editAction->setEnabled(state.editEnabled);
+    QAction *duplicateAction = menu.addAction(tr("Duplicate"));
+    duplicateAction->setEnabled(state.duplicateEnabled);
+    QAction *copyAction = menu.addAction(QString::fromStdWString(state.copyAddressText));
+    copyAction->setEnabled(state.copyAddressEnabled);
     menu.addSeparator();
     QAction *reconnectAction = menu.addAction(tr("Reconnect"));
     reconnectAction->setEnabled(state.reconnectEnabled);
@@ -2122,6 +2214,13 @@ void QtMainWindow::showTabContextMenu(const QPoint &tabBarPoint)
 
     if (selected == fullScreenAction) {
         toggleFullScreen();
+    } else if (selected == editAction) {
+        editProfileByName(profileName);
+    } else if (selected == duplicateAction) {
+        duplicateProfileByName(profileName);
+    } else if (selected == copyAction) {
+        QGuiApplication::clipboard()->setText(
+            QString::fromStdWString(profileCopyText(profile)));
     } else if (selected == reconnectAction) {
         reconnectSessionTab(index);
     } else if (selected == closeAction) {
@@ -2246,7 +2345,8 @@ void QtMainWindow::selectProfileByName(const std::wstring &profileName)
         if (!item)
             continue;
 
-        if (QString::compare(item->data(Qt::UserRole).toString(), name, Qt::CaseInsensitive) == 0) {
+        if (profileNamesEqual(item->data(Qt::UserRole).toString().toStdWString(),
+                              name.toStdWString())) {
             m_profileList->clearSelection();
             m_profileList->setCurrentRow(row);
             m_profileList->scrollToItem(item);
@@ -2373,7 +2473,8 @@ int QtMainWindow::sessionTabIndexForProfileName(const std::wstring &profileName)
         return -1;
 
     for (int index = 0; index < m_tabBar->count(); ++index) {
-        if (QString::compare(m_tabBar->tabData(index).toString(), name, Qt::CaseInsensitive) == 0)
+        if (profileNamesEqual(m_tabBar->tabData(index).toString().toStdWString(),
+                              name.toStdWString()))
             return index;
     }
     return -1;

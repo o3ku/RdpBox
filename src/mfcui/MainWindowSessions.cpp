@@ -6,11 +6,15 @@
 #include "mfcui/session/SessionManager.h"
 #include "mfcui/ConnectionListDialog.h"
 #include "common/ui/MainWindowSessionBehavior.h"
+#include "common/ui/ConnectionListBehavior.h"
 #include "common/ui/MainWindowShortcuts.h"
 #include "common/ui/MainWindowTabBehavior.h"
+#include "common/ui/ProfileEditBehavior.h"
 #include "mfcui/ProfileEditDialog.h"
 #include "mfcui/ShortcutsDialog.h"
 #include "resources/resource.h"
+
+#include <cstring>
 
 namespace
 {
@@ -145,6 +149,7 @@ void MainWindow::OnMainNew()
         return;
 
     ProfileEditDialog dialog(this);
+    dialog.setExistingNames(existingProfileNames());
     if (dialog.DoModal() != IDOK)
         return;
 
@@ -156,6 +161,78 @@ void MainWindow::OnMainNew()
     }
 
     openProfileSession(m_sessionManager.get(), m_profileRepository->profileByName(dialog.profile().name));
+}
+
+std::vector<std::wstring> MainWindow::existingProfileNames() const
+{
+    std::vector<std::wstring> names;
+    if (m_profileRepository) {
+        for (const Profile &profile : m_profileRepository->profiles())
+            names.push_back(profile.name);
+    }
+    return names;
+}
+
+void MainWindow::editProfileForSession(const std::string &sessionId)
+{
+    if (!m_profileRepository || !m_sessionManager)
+        return;
+
+    const int index = [&] {
+        for (int i = 0; i < m_tabBar.tabCount(); ++i) {
+            if (m_sessionManager->sessionIdByTabIndex(i) == sessionId)
+                return i;
+        }
+        return -1;
+    }();
+    if (index < 0)
+        return;
+
+    const std::wstring currentName = m_sessionManager->profileNameByTabIndex(index);
+    const Profile before = m_profileRepository->profileByName(currentName);
+    if (!before.isValid())
+        return;
+
+    ProfileEditDialog dialog(this);
+    dialog.setProfile(before);
+    dialog.setExistingNames(existingProfileNames());
+    if (dialog.DoModal() != IDOK)
+        return;
+
+    const Profile profile = dialog.profile();
+    if (!m_profileRepository->updateProfile(currentName, profile)) {
+        CString message;
+        message.Format(L"Connection name \"%s\" already exists.", profile.name.c_str());
+        MessageBox(message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
+        return;
+    }
+
+    // The session reconnects from its own snapshot, not the repository.
+    m_sessionManager->updateSessionProfile(sessionId, profile);
+
+    if (profileConnectionFieldsChanged(before, profile)) {
+        if (MessageBox(L"Connection settings changed. Reconnect now to apply them?",
+                       L"Connection", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+            m_sessionManager->reconnectSession(sessionId);
+        }
+    }
+}
+
+void MainWindow::duplicateProfileByName(const std::wstring &name)
+{
+    if (!m_profileRepository)
+        return;
+
+    const Profile source = m_profileRepository->profileByName(name);
+    if (!source.isValid())
+        return;
+
+    const Profile duplicate = duplicateProfileDraft(source, existingProfileNames());
+    if (!m_profileRepository->addProfile(duplicate)) {
+        CString message;
+        message.Format(L"Connection name \"%s\" already exists.", duplicate.name.c_str());
+        MessageBox(message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
+    }
 }
 
 void MainWindow::OnContextMenu(CWnd *window, CPoint point)
@@ -174,14 +251,29 @@ void MainWindow::OnContextMenu(CWnd *window, CPoint point)
 
     const std::string sessionId = m_sessionManager->sessionIdByTabIndex(index);
     const bool hasTab = !sessionId.empty();
+    const std::wstring profileName = m_sessionManager->profileNameByTabIndex(index);
+    const Profile profile = m_profileRepository
+        ? m_profileRepository->profileByName(profileName)
+        : Profile{};
 
     CMenu menu;
     menu.CreatePopupMenu();
-    const ui::TabContextMenuState menuState =
-        ui::tabContextMenuState(index, m_tabBar.selectedIndex(), hasTab, m_isFullScreen);
+    const ui::TabContextMenuState menuState = ui::tabContextMenuState(
+        index, m_tabBar.selectedIndex(), hasTab, m_isFullScreen,
+        profile.isValid(), profile.host.empty());
     menu.AppendMenu(MF_STRING | (menuState.fullScreenEnabled ? MF_ENABLED : MF_GRAYED),
                     ID_TAB_FULLSCREEN,
                     menuState.fullScreenText.c_str());
+    menu.AppendMenu(MF_SEPARATOR);
+    menu.AppendMenu(MF_STRING | (menuState.editEnabled ? MF_ENABLED : MF_GRAYED),
+                    ID_TAB_EDIT,
+                    L"Edit Connection...");
+    menu.AppendMenu(MF_STRING | (menuState.duplicateEnabled ? MF_ENABLED : MF_GRAYED),
+                    ID_TAB_DUPLICATE,
+                    L"Duplicate");
+    menu.AppendMenu(MF_STRING | (menuState.copyAddressEnabled ? MF_ENABLED : MF_GRAYED),
+                    ID_TAB_COPY_ADDRESS,
+                    menuState.copyAddressText.c_str());
     menu.AppendMenu(MF_SEPARATOR);
     menu.AppendMenu(MF_STRING | (menuState.reconnectEnabled ? MF_ENABLED : MF_GRAYED),
                     ID_TAB_RECONNECT,
@@ -199,6 +291,30 @@ void MainWindow::OnContextMenu(CWnd *window, CPoint point)
     case ui::TabContextCommand::ToggleFullScreen:
         toggleFullScreen();
         break;
+    case ui::TabContextCommand::Edit:
+        editProfileForSession(sessionId);
+        break;
+    case ui::TabContextCommand::Duplicate:
+        duplicateProfileByName(profileName);
+        break;
+    case ui::TabContextCommand::CopyAddress: {
+        const std::wstring text = profileCopyText(profile);
+        if (!text.empty() && ::OpenClipboard(GetSafeHwnd())) {
+            ::EmptyClipboard();
+            const std::size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+            if (HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+                if (void *dest = ::GlobalLock(memory)) {
+                    memcpy(dest, text.c_str(), bytes);
+                    ::GlobalUnlock(memory);
+                    ::SetClipboardData(CF_UNICODETEXT, memory);
+                } else {
+                    ::GlobalFree(memory);
+                }
+            }
+            ::CloseClipboard();
+        }
+        break;
+    }
     case ui::TabContextCommand::Reconnect: {
         const ui::MainWindowTabReconnectPlan plan = ui::tabReconnectPlanForSessionId(sessionId);
         if (plan.reconnectSession)
@@ -270,6 +386,19 @@ void MainWindow::openConnectionDialog()
                                         : std::vector<ConnectionSessionState>{};
                                 },
                                 this);
+    dialog.setProfileEditedCallback(
+        [this](const Profile &before, const Profile &profile) {
+            if (!m_sessionManager)
+                return;
+            const std::string sessionId =
+                m_sessionManager->updateSessionProfileByName(before.name, profile);
+            if (!sessionId.empty() && profileConnectionFieldsChanged(before, profile)) {
+                if (MessageBox(L"Connection settings changed. Reconnect now to apply them?",
+                               L"Connection", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+                    m_sessionManager->reconnectSession(sessionId);
+                }
+            }
+        });
     if (dialog.DoModal() != IDOK)
         return;
 

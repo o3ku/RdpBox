@@ -5,20 +5,6 @@
 #include <algorithm>
 #include <cwctype>
 
-namespace
-{
-bool equalsInsensitive(const std::wstring &left, const std::wstring &right)
-{
-    if (left.size() != right.size())
-        return false;
-    for (std::size_t i = 0; i < left.size(); ++i) {
-        if (std::towlower(left[i]) != std::towlower(right[i]))
-            return false;
-    }
-    return true;
-}
-}
-
 std::vector<Profile> validProfilesForConnectionNames(const std::vector<std::wstring> &connectionNames,
                                                      const std::vector<Profile> &availableProfiles)
 {
@@ -27,7 +13,7 @@ std::vector<Profile> validProfilesForConnectionNames(const std::vector<std::wstr
 
     for (const std::wstring &name : connectionNames) {
         const auto it = std::find_if(availableProfiles.begin(), availableProfiles.end(),
-            [&](const Profile &profile) { return equalsInsensitive(profile.name, name); });
+            [&](const Profile &profile) { return profileNamesEqual(profile.name, name); });
         if (it != availableProfiles.end() && it->isValid())
             profiles.push_back(*it);
     }
