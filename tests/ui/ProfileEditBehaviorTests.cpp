@@ -53,6 +53,15 @@ int main()
     tunnelOnly.rustdeskId = L"123456789";
     assert(profileCopyText(tunnelOnly) == L"123456789");
 
+    // Self-hosted RustDesk IDs are shorter or custom: no 9-digit rule.
+    assert(isValidRustDeskId(L"123456789"));
+    assert(isValidRustDeskId(L"12345"));
+    assert(isValidRustDeskId(L"my-pc_1"));
+    assert(isValidRustDeskId(L" 12345 "));
+    assert(!isValidRustDeskId(L""));
+    assert(!isValidRustDeskId(L"   "));
+    assert(!isValidRustDeskId(L"12 345"));
+
     assert(normalizedProfilePort(1) == 1);
     assert(normalizedProfilePort(3389) == 3389);
     assert(normalizedProfilePort(65535) == 65535);

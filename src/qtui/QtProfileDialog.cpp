@@ -18,7 +18,6 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QVBoxLayout>
 
 #include <memory>
@@ -81,11 +80,6 @@ void addPasswordEye(QLineEdit *edit)
     });
 }
 
-bool isRustDeskId(const QString &text)
-{
-    static const QRegularExpression pattern(QStringLiteral("^\\d{9}$"));
-    return pattern.match(text.trimmed()).hasMatch();
-}
 }
 
 QtProfileDialog::QtProfileDialog(QWidget *parent)
@@ -236,13 +230,13 @@ Profile QtProfileDialog::profileFrom(const ProfileAddressListParse &parsed) cons
 
 void QtProfileDialog::updateRustDeskTestButton()
 {
-    m_rustDeskTestButton->setEnabled(isRustDeskId(m_rustDeskIdEdit->text()));
+    m_rustDeskTestButton->setEnabled(isValidRustDeskId(m_rustDeskIdEdit->text().toStdWString()));
 }
 
 void QtProfileDialog::runRustDeskTest()
 {
     const std::wstring id = m_rustDeskIdEdit->text().trimmed().toStdWString();
-    if (!isRustDeskId(QString::fromStdWString(id)))
+    if (!isValidRustDeskId(id))
         return;
     m_rustDeskTestButton->setEnabled(false);
     m_rustDeskTestButton->setText(tr("Testing..."));
@@ -322,9 +316,9 @@ void QtProfileDialog::accept()
         return;
     }
 
-    if (!candidate.rustdeskId.empty()
-        && !isRustDeskId(QString::fromStdWString(candidate.rustdeskId))) {
-        QMessageBox::warning(this, tr("Invalid RustDesk ID"), tr("RustDesk ID must be 9 digits."));
+    if (!candidate.rustdeskId.empty() && !isValidRustDeskId(candidate.rustdeskId)) {
+        QMessageBox::warning(this, tr("Invalid RustDesk ID"),
+                             tr("RustDesk ID must not contain spaces."));
         return;
     }
 

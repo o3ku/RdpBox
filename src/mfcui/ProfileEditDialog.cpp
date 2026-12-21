@@ -9,16 +9,6 @@
 #include <thread>
 #include <vector>
 
-namespace
-{
-bool isRustDeskId(const CString &text)
-{
-    CString trimmed = text;
-    trimmed.Trim();
-    return trimmed.GetLength() == 9 && trimmed.SpanIncluding(L"0123456789") == 9;
-}
-}
-
 IMPLEMENT_DYNAMIC(ProfileEditDialog, CDialogEx)
 
 BEGIN_MESSAGE_MAP(ProfileEditDialog, CDialogEx)
@@ -123,7 +113,7 @@ void ProfileEditDialog::OnRustDeskIdChanged()
 void ProfileEditDialog::updateRustDeskTestButton()
 {
     if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST))
-        test->EnableWindow(isRustDeskId(m_rdId));
+        test->EnableWindow(isValidRustDeskId(static_cast<LPCWSTR>(m_rdId)));
 }
 
 void ProfileEditDialog::OnRustDeskTestClicked()
@@ -131,7 +121,7 @@ void ProfileEditDialog::OnRustDeskTestClicked()
     UpdateData(TRUE);
     CString rdId = m_rdId;
     rdId.Trim();
-    if (!isRustDeskId(rdId))
+    if (!isValidRustDeskId(static_cast<LPCWSTR>(rdId)))
         return;
     if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST)) {
         test->EnableWindow(FALSE);
@@ -212,8 +202,8 @@ void ProfileEditDialog::OnOK()
         return;
     }
 
-    if (!candidate.rustdeskId.empty() && !isRustDeskId(candidate.rustdeskId.c_str())) {
-        MessageBox(L"RustDesk ID must be 9 digits.", L"Invalid RustDesk ID", MB_OK | MB_ICONWARNING);
+    if (!candidate.rustdeskId.empty() && !isValidRustDeskId(candidate.rustdeskId)) {
+        MessageBox(L"RustDesk ID must not contain spaces.", L"Invalid RustDesk ID", MB_OK | MB_ICONWARNING);
         return;
     }
 

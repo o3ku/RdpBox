@@ -38,3 +38,8 @@ bool profileConnectionFieldsChanged(const Profile &before, const Profile &after)
 std::wstring profileCopyText(const Profile &profile);
 
 int normalizedProfilePort(int port);
+
+// A RustDesk ID is whatever the relay knows the peer by: 9-10 digits on the
+// public server, but self-hosted servers use shorter or custom alphanumeric
+// IDs, so accept any non-empty ID without spaces.
+bool isValidRustDeskId(const std::wstring &text);
