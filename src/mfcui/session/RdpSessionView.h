@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
