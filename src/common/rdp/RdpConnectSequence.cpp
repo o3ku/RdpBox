@@ -1,5 +1,7 @@
 #include "RdpConnectSequence.h"
 
+#include "common/rdp/RdpErrorText.h"
+
 #include <algorithm>
 
 namespace rdp
@@ -30,8 +32,7 @@ void ConnectSequence::reset(const Profile &profile)
 {
     m_entries.clear();
     m_index = 0;
-    m_settings = { profile.username, profile.password, profile.domain,
-                   profile.clipboardEnabled, profile.ignoreCertificate };
+    m_settings = { profile.username, profile.password };
 
     for (const ProfileAddress &address : profileAddresses(profile)) {
         ConnectCandidate candidate;
@@ -62,6 +63,14 @@ const ConnectCandidate *ConnectSequence::current() const
     return exhausted() ? nullptr : &m_entries[m_index].candidate;
 }
 
+int ConnectSequence::currentConnectTimeoutMs() const
+{
+    constexpr int kFallbackCandidateTimeoutMs = 8000;
+    constexpr int kLastCandidateTimeoutMs = 15000;
+    return (m_index + 1 < m_entries.size()) ? kFallbackCandidateTimeoutMs
+                                            : kLastCandidateTimeoutMs;
+}
+
 void ConnectSequence::markConnecting()
 {
     if (!exhausted())
@@ -79,6 +88,8 @@ bool ConnectSequence::noteFailure(const std::string &errorText)
     // refused everywhere; retrying it only risks locking the account.
     // FreeRDP reports it as ERRCONNECT_AUTH_FAILED.
     if (errorText.find("ERRCONNECT_AUTH_FAILED") != std::string::npos
+        || errorText.find("ERRCONNECT_AUTHENTICATION_FAILED") != std::string::npos
+        || errorText.find("ERRCONNECT_LOGON_FAILURE") != std::string::npos
         || errorText.find("Logon failed") != std::string::npos)
         m_index = m_entries.size();
     return !exhausted();
@@ -91,7 +102,7 @@ void ConnectSequence::noteConnected()
     m_entries[m_index].outcome = CandidateOutcome::Connected;
 }
 
-std::wstring ConnectSequence::overlayText() const
+std::wstring ConnectSequence::overlayText(int elapsedSeconds) const
 {
     std::wstring out;
     for (std::size_t i = 0; i < m_entries.size(); ++i) {
@@ -115,8 +126,13 @@ std::wstring ConnectSequence::overlayText() const
         out += entry.candidate.label;
         if (entry.outcome == CandidateOutcome::Connecting) {
             out += L"  connecting";
+            if (elapsedSeconds >= 0) {
+                out += L"... ";
+                out += std::to_wstring(elapsedSeconds);
+                out += L"s";
+            }
         } else if (entry.outcome == CandidateOutcome::Failed) {
-            const std::wstring error = trimmedForOverlay(entry.error);
+            const std::wstring error = trimmedForOverlay(humanizeRdpError(entry.error));
             out += L"  ";
             out += error.empty() ? L"failed" : error;
         }

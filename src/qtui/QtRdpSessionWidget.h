@@ -15,14 +15,13 @@
 
 #include <QPixmap>
 #include <QWidget>
-#include <QPointer>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <vector>
 
 class QLabel;
-class QMessageBox;
 class QTimer;
 
 class QtRdpSessionWidget : public QWidget, public rdp::session_view_input::RdpSystemKeyTarget
@@ -98,8 +97,6 @@ private:
     void handleResizeTimer();
     void flushPendingMouseMove();
     void handleMouseMoveTimer();
-    void promptCertificateChallenge(const FreeRdpProcess::CertificateChallenge &challenge,
-                                    std::weak_ptr<FreeRdpProcess> weakProcess);
     SizeI viewSize() const;
     // viewSize() for anything that is reported on behalf of the session
     // (pointer, resize): zero while the pane is not laid out.
@@ -132,7 +129,9 @@ private:
     QTimer *m_mouseMoveTimer = nullptr;
     QTimer *m_resizeTimer = nullptr;
     QTimer *m_recoveryTimer = nullptr;
-    QPointer<QMessageBox> m_certPrompt;
+    // Refreshes the connecting overlay's elapsed-seconds readout.
+    QTimer *m_connectElapsedTimer = nullptr;
+    std::chrono::steady_clock::time_point m_connectStartedAt{};
     bool m_reconnecting = false;
     // A reconnect this widget started before the previous attempt reached
     // Running. It only settles the overlay; whether a resume may start

@@ -287,17 +287,6 @@ target_link_libraries(FreeRdpStopSmoke PRIVATE
 
 add_test(NAME FreeRdpStopSmoke COMMAND FreeRdpStopSmoke)
 
-add_executable(RdpCertificatePromptBehaviorTests
-    rdp/RdpCertificatePromptBehaviorTests.cpp
-    ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpCertificatePromptBehavior.cpp
-)
-
-target_include_directories(RdpCertificatePromptBehaviorTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-)
-
-add_test(NAME RdpCertificatePromptBehaviorTests COMMAND RdpCertificatePromptBehaviorTests)
-
 add_executable(FrameBufferMemoryTests
     rdp/FrameBufferMemoryTests.cpp
 )
@@ -424,6 +413,16 @@ target_include_directories(RdpSessionViewBehaviorTests PRIVATE
 )
 
 add_test(NAME RdpSessionViewBehaviorTests COMMAND RdpSessionViewBehaviorTests)
+
+add_executable(RdpErrorTextTests
+    rdp/RdpErrorTextTests.cpp
+)
+
+target_include_directories(RdpErrorTextTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_test(NAME RdpErrorTextTests COMMAND RdpErrorTextTests)
 
 add_executable(RdpSessionMouseStateTests
     rdp/RdpSessionMouseStateTests.cpp
@@ -890,7 +889,6 @@ if(RDPBOX_BUILD_QT)
         ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpRemoteCursorState.cpp
         ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpResizeBurstTracker.cpp
         ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpResolutionRecovery.cpp
-        ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpCertificatePromptBehavior.cpp
         ${CMAKE_SOURCE_DIR}/src/common/ui/MainWindowShortcuts.cpp
         ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpConnectSequence.cpp
         ${CMAKE_SOURCE_DIR}/src/common/profiles/ProfileRepository.cpp

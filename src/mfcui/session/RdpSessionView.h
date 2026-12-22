@@ -1,10 +1,10 @@
-﻿#pragma once
+#pragma once
 
 #include <afxwin.h>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
-#include <memory>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -33,7 +33,6 @@ public:
     static constexpr UINT WM_APP_RDP_STATE = WM_APP + 101;
     static constexpr UINT WM_APP_RDP_FRAME = WM_APP + 102;
     static constexpr UINT WM_APP_RDP_CURSOR = WM_APP + 103;
-    static constexpr UINT WM_APP_RDP_CERT = WM_APP + 104;
     static constexpr UINT_PTR kResumeRecoveryTimerId = 3;
 
     CRdpSessionView();
@@ -102,7 +101,6 @@ protected:
     afx_msg LRESULT OnRdpStateChanged(WPARAM state, LPARAM generation);
     afx_msg LRESULT OnRdpFrameUpdated(WPARAM, LPARAM generation);
     afx_msg LRESULT OnRdpCursorUpdated(WPARAM, LPARAM generation);
-    afx_msg LRESULT OnRdpCertRequest(WPARAM, LPARAM generation);
 
     DECLARE_MESSAGE_MAP()
 
@@ -111,13 +109,12 @@ protected:
 private:
     friend struct RdpCursorLifecycleTestAccess;
     static constexpr UINT_PTR kMouseMoveTimerId = 2;
+    static constexpr UINT_PTR kConnectElapsedTimerId = 4;
 
     struct ProcessBinding
     {
         HWND hwnd = nullptr;
         std::uintptr_t generation = 0;
-        std::mutex certMutex;
-        std::optional<rdp::process_event_queue::PendingCertificateRequest> pendingCert;
     };
 
     void bindProcessCallbacks(std::uintptr_t generation);
@@ -182,6 +179,9 @@ private:
     // True while attempts are still being stepped through; a Finished while
     // this is set means "that address failed", not "the session ended".
     bool m_connectSequenceActive = false;
+    // When the current candidate started connecting; drives the overlay's
+    // elapsed-seconds readout, refreshed by kConnectElapsedTimerId.
+    std::chrono::steady_clock::time_point m_connectStartedAt{};
     rdp::session_view::FrameGateState m_frameGate;
     uint64_t m_cachedFrameGeneration = 0;
     FrameBuffer m_cachedFrame;

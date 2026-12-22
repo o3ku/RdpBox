@@ -32,7 +32,7 @@ int main()
         });
         // Port 1 on loopback refuses immediately: the worker reports Finished
         // before stop() ever runs, which is the window this test is about.
-        process.start(L"127.0.0.1", 1, {}, {}, {}, 1280, 720, true, true);
+        process.start(L"127.0.0.1", 1, {}, {}, 1280, 720);
         for (int waited = 0; !finished.load() && waited < 30000; waited += 50)
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         assert(finished.load());

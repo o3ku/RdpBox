@@ -1,5 +1,7 @@
 #include "RdpSessionViewBehavior.h"
 
+#include "common/rdp/RdpErrorText.h"
+
 #include <algorithm>
 
 namespace rdp::session_view
@@ -40,8 +42,10 @@ std::wstring startOverlayText(bool reconnecting)
 
 std::wstring finishedOverlayText(const std::string &disconnectError)
 {
-    if (!disconnectError.empty())
-        return std::wstring(disconnectError.begin(), disconnectError.end()) + L"\r\nClick to Reconnect";
+    if (!disconnectError.empty()) {
+        const std::string human = humanizeRdpError(disconnectError);
+        return std::wstring(human.begin(), human.end()) + L"\r\nClick to Reconnect";
+    }
 
     return L"Disconnected - Click to Reconnect";
 }

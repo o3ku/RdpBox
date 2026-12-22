@@ -33,9 +33,6 @@ struct ConnectAttemptSettings
 {
     std::wstring username;
     std::wstring password;
-    std::wstring domain;
-    bool clipboardEnabled = true;
-    bool ignoreCertificate = true;
 };
 
 class ConnectSequence
@@ -52,6 +49,11 @@ public:
 
     const ConnectCandidate *current() const;   // nullptr once exhausted
 
+    // TCP connect budget for current(): a dead address must not stall the
+    // fallback chain, so non-last candidates get a shorter timeout than the
+    // last one, which has nothing behind it.
+    int currentConnectTimeoutMs() const;
+
     // The view is about to connect to current(): mark it connecting.
     void markConnecting();
     // current() failed with this error text (may be empty); advances unless the
@@ -63,8 +65,10 @@ public:
 
 
     // Multi-line overlay: one line per candidate, "symbol  label  error", and
-    // a trailing hint once every candidate has failed.
-    std::wstring overlayText() const;
+    // a trailing hint once every candidate has failed. While a candidate is
+    // connecting, elapsedSeconds (>= 0) is shown next to it so a long wait
+    // does not look like a hang.
+    std::wstring overlayText(int elapsedSeconds = -1) const;
 
 private:
     struct Entry

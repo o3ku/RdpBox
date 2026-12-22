@@ -46,6 +46,9 @@ int main()
     assert(rdp::session_view::finishedOverlayText({}) == L"Disconnected - Click to Reconnect");
     assert(rdp::session_view::finishedOverlayText("ERRCONNECT")
            == L"ERRCONNECT\r\nClick to Reconnect");
+    // Known FreeRDP codes are humanized, code kept in parentheses.
+    assert(rdp::session_view::finishedOverlayText("ERRCONNECT_LOGON_FAILURE [0x00020014]")
+               .find(L"Logon failed") == 0);
 
     assert(rdp::session_view::shouldFlushPendingResize(true, true, true));
     assert(!rdp::session_view::shouldFlushPendingResize(false, true, true));

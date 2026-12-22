@@ -32,9 +32,14 @@ int main()
     assert(seq.current()->host == L"10.0.0.8" && seq.current()->port == 3390);
 
     // The overlay lists every candidate, the current one as connecting, and no hint yet.
+    // Non-last candidates get the shorter TCP connect budget.
+    assert(seq.currentConnectTimeoutMs() == 8000);
     seq.markConnecting();
     std::wstring text = seq.overlayText();
     assert(text.find(L"\x25CB  10.0.0.8:3390  connecting") != std::wstring::npos);
+    // With an elapsed readout the wait is visible, not hang-like.
+    assert(seq.overlayText(7).find(L"connecting... 7s") != std::wstring::npos);
+    assert(seq.overlayText(0).find(L"connecting... 0s") != std::wstring::npos);
     assert(text.find(L"\x2022  pc.example.com") != std::wstring::npos);
     assert(text.find(L"\x2022  192.168.1.20") != std::wstring::npos);
     assert(text.find(L"reconnect") == std::wstring::npos);
@@ -44,7 +49,8 @@ int main()
     assert(seq.noteFailure("ERRCONNECT_CONNECT_FAILED: no route to host"));
     assert(seq.current()->label == L"pc.example.com");
     text = seq.overlayText();
-    assert(text.find(L"\x2715  10.0.0.8:3390  ERRCONNECT_CONNECT_FAILED: no route to host") != std::wstring::npos);
+    assert(text.find(L"\x2715  10.0.0.8:3390  Connection failed") != std::wstring::npos);
+    assert(text.find(L"(ERRCONNECT_CONNECT_FAILED)") != std::wstring::npos);
     assert(seq.current()->label == L"pc.example.com");
     text = seq.overlayText();
     assert(text.find(L"\x25CB") == std::wstring::npos); // nothing marked connecting until asked
@@ -56,6 +62,7 @@ int main()
     assert(!seq.exhausted());
     assert(seq.current()->label == L"192.168.1.20");
     assert(seq.current()->host == L"192.168.1.20" && seq.current()->port == 3389);
+    assert(seq.currentConnectTimeoutMs() == 15000); // last candidate: full budget
 
     seq.markConnecting();
     text = seq.overlayText();
@@ -91,7 +98,7 @@ int main()
         assert(!auth.noteFailure("ERRCONNECT_AUTH_FAILED: Logon failed."));
         assert(auth.exhausted());
         const std::wstring t = auth.overlayText();
-        assert(t.find(L"\x2715  10.0.0.8:3390  ERRCONNECT_AUTH_FAILED: Logon failed.") != std::wstring::npos);
+        assert(t.find(L"\x2715  10.0.0.8:3390  Authentication failed") != std::wstring::npos);
         assert(t.find(L"\x2022  pc.example.com") != std::wstring::npos);   // never tried
         assert(t.find(L"reconnect") != std::wstring::npos);
     }

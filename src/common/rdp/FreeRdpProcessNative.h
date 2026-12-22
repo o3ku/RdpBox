@@ -32,7 +32,6 @@ struct NativeRdpContext
     FreeRdpProcess *owner = nullptr;
     std::shared_ptr<InvokeLock> locked;
     DispClientContext *disp = nullptr;
-    bool ignoreCertificate = true;
     std::atomic<UINT32> rtt{0};
     // The last cursor the server actually showed, and whether the pointer is
     // currently hidden. A position-only update after a hidden one is the

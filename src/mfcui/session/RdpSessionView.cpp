@@ -55,14 +55,6 @@ public:
                        static_cast<LPARAM>(generation));
     }
 
-    void postCertificateRequest(std::uintptr_t generation) override
-    {
-        ::PostMessageW(m_hwnd,
-                       CRdpSessionView::WM_APP_RDP_CERT,
-                       0,
-                       static_cast<LPARAM>(generation));
-    }
-
 private:
     HWND m_hwnd = nullptr;
 };
@@ -99,7 +91,6 @@ BEGIN_MESSAGE_MAP(CRdpSessionView, CWnd)
     ON_MESSAGE(CRdpSessionView::WM_APP_RDP_STATE, &CRdpSessionView::OnRdpStateChanged)
     ON_MESSAGE(CRdpSessionView::WM_APP_RDP_FRAME, &CRdpSessionView::OnRdpFrameUpdated)
     ON_MESSAGE(CRdpSessionView::WM_APP_RDP_CURSOR, &CRdpSessionView::OnRdpCursorUpdated)
-    ON_MESSAGE(CRdpSessionView::WM_APP_RDP_CERT, &CRdpSessionView::OnRdpCertRequest)
 END_MESSAGE_MAP()
 
 CRdpSessionView::CRdpSessionView() = default;
@@ -268,17 +259,6 @@ void CRdpSessionView::bindProcessCallbacks(std::uintptr_t generation)
         rdp::process_event_queue::postCursorUpdated(target, binding->generation);
     });
 
-    m_process->setCertificateChallengeCallback([binding](const FreeRdpProcess::CertificateChallenge &challenge) {
-        {
-            std::scoped_lock lock(binding->certMutex);
-            rdp::process_event_queue::storePendingCertificateRequest(
-                binding->pendingCert,
-                binding->generation,
-                challenge);
-        }
-        WindowProcessEventTarget target(binding->hwnd);
-        rdp::process_event_queue::postCertificateRequest(target, binding->generation);
-    });
 }
 
 void CRdpSessionView::clearProcessCallbacks()
@@ -290,7 +270,6 @@ void CRdpSessionView::clearProcessCallbacks()
     m_process->setFrameUpdatedCallback({});
     m_process->setDesktopResizedCallback({});
     m_process->setCursorUpdatedCallback({});
-    m_process->setCertificateChallengeCallback({});
 }
 
 bool CRdpSessionView::isCurrentGeneration(std::uintptr_t generation) const
@@ -337,18 +316,18 @@ void CRdpSessionView::startProcess()
     m_reconnecting = false;
 
     m_sequence.markConnecting();
-    showOverlay(m_sequence.overlayText().c_str());
+    m_connectStartedAt = std::chrono::steady_clock::now();
+    showOverlay(m_sequence.overlayText(0).c_str());
+    SetTimer(kConnectElapsedTimerId, 1000, nullptr);
 
     const SizeI viewSize = currentViewSize();
     m_process->start(candidate->host,
                      candidate->port,
                      m_sequence.settings().username,
                      m_sequence.settings().password,
-                     m_sequence.settings().domain,
                      viewSize.width,
                      viewSize.height,
-                     m_sequence.settings().clipboardEnabled,
-                     m_sequence.settings().ignoreCertificate);
+                     m_sequence.currentConnectTimeoutMs());
 }
 
 // All candidates failed: the overlay keeps the per-address errors and gains the
@@ -356,6 +335,7 @@ void CRdpSessionView::startProcess()
 void CRdpSessionView::showSequenceFinished()
 {
     m_connectSequenceActive = false;
+    KillTimer(kConnectElapsedTimerId);
     m_lastDisconnectError.clear();
     showOverlay(m_sequence.overlayText().c_str());
     releaseCursorHandle();
@@ -369,6 +349,7 @@ void CRdpSessionView::stopProcess(bool showDisconnectedOverlay)
     if (GetSafeHwnd()) {
         KillTimer(kResizeTimerId);
         KillTimer(kResumeRecoveryTimerId);
+        KillTimer(kConnectElapsedTimerId);
         if (m_mouseState.pointerMoveTimerActive()) {
             KillTimer(kMouseMoveTimerId);
             m_mouseState.setPointerMoveTimerActive(false);
@@ -433,6 +414,7 @@ void CRdpSessionView::onStateChanged(FreeRdpProcess::State state)
         m_reconnectInFlight = false;
         m_connected = true;
         m_connectSequenceActive = false;
+        KillTimer(kConnectElapsedTimerId);
         m_sequence.noteConnected();
         if (m_process && m_frameGate.active) {
             auto info = m_process->connectionInfo();
@@ -736,6 +718,19 @@ void CRdpSessionView::OnTimer(UINT_PTR timerId)
         m_resolutionRecovery.reset();
         m_resumeRecovery.onTimeout();
         syncRecoveryTimer();
+        return;
+    }
+
+    if (timerId == kConnectElapsedTimerId) {
+        if (!m_connectSequenceActive) {
+            KillTimer(kConnectElapsedTimerId);
+            return;
+        }
+        const int elapsed = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::steady_clock::now() - m_connectStartedAt)
+                .count());
+        showOverlay(m_sequence.overlayText(elapsed).c_str());
         return;
     }
 

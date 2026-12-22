@@ -110,18 +110,13 @@ int resolveWithRetry(const char *host, UINT32 port)
 
 // One connection attempt, owned by its worker. Everything a worker that
 // outlives the process can still touch lives here: the freerdp context, the
-// input queue, the certificate handshake. The owning process reads it through
+// input queue. The owning process reads it through
 // the mutex and the state it publishes through publishFromWorker().
 class FreeRdpBackend
 {
 public:
-    FreeRdpBackend(FreeRdpProcess *owner,
-                   rdpContext *context,
-                   HANDLE certDecidedEvent,
-                   HANDLE certAbortEvent)
-        : certDecidedEvent(certDecidedEvent)
-        , certAbortEvent(certAbortEvent)
-        , alive(std::make_shared<FreeRdpProcess::Abandoned>())
+    FreeRdpBackend(FreeRdpProcess *owner, rdpContext *context)
+        : alive(std::make_shared<FreeRdpProcess::Abandoned>())
         , m_owner(owner)
         , m_context(context)
     {
@@ -186,11 +181,6 @@ public:
         freerdp_client_context_free(owned);
     }
 
-    // The certificate handshake is answered on the worker thread, so a worker
-    // that outlives the process still has events to wait on.
-    HANDLE certDecidedEvent;
-    HANDLE certAbortEvent;
-    std::atomic_bool certDecisionAccepted{false};
     // Guarded by `mutex`: read and set together with the context while the
     // worker is still applying queued requests through it.
     bool stopRequested = false;
@@ -260,20 +250,12 @@ struct FreeRdpProcess::Private
     std::function<void()> frameUpdated;
     std::function<void(const SizeI &)> desktopResized;
     std::function<void()> cursorUpdated;
-    std::function<void(const CertificateChallenge &)> certificateChallenge;
-
-    // Signalled by resolveCertificateChallenge() and by stop(); the worker
-    // waits on both, so the handshake needs no timeout and no polling.
-    HANDLE certDecidedEvent = nullptr;
-    HANDLE certAbortEvent = nullptr;
 };
 
 FreeRdpProcess::FreeRdpProcess()
     : m_d(std::make_unique<Private>())
 {
     m_d->cursor = defaultCursorInfo();
-    m_d->certDecidedEvent = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    m_d->certAbortEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
 }
 
 FreeRdpProcess::~FreeRdpProcess()
@@ -282,25 +264,15 @@ FreeRdpProcess::~FreeRdpProcess()
 
     std::scoped_lock lock(m_d->mutex);
     destroyCursorInfo(m_d->cursor);
-    if (m_d->certDecidedEvent) {
-        ::CloseHandle(m_d->certDecidedEvent);
-        m_d->certDecidedEvent = nullptr;
-    }
-    if (m_d->certAbortEvent) {
-        ::CloseHandle(m_d->certAbortEvent);
-        m_d->certAbortEvent = nullptr;
-    }
 }
 
 void FreeRdpProcess::start(const std::wstring &host,
                            int port,
                            const std::wstring &username,
                            const std::wstring &password,
-                           const std::wstring &domain,
                            int width,
                            int height,
-                           bool clipboardEnabled,
-                           bool ignoreCertificate)
+                           int connectTimeoutMs)
 {
     stop();
 
@@ -327,7 +299,6 @@ void FreeRdpProcess::start(const std::wstring &host,
     // abandoned. Leaving it null makes every callback a silent no-op.
     nativeContext->locked = std::make_shared<NativeRdpContext::InvokeLock>();
     nativeContext->owner = this;
-    nativeContext->ignoreCertificate = ignoreCertificate;
 
     rdpSettings *settings = context->settings;
     const SizeI desktopSize = rdp::session_view::clampedDesktopSize(SizeI{width, height});
@@ -336,7 +307,6 @@ void FreeRdpProcess::start(const std::wstring &host,
     const std::string hostUtf8 = utf8FromWide(host);
     const std::string usernameUtf8 = utf8FromWide(username);
     const std::string passwordUtf8 = utf8FromWide(password);
-    const std::string domainUtf8 = utf8FromWide(domain);
     const UINT32 serverPort = static_cast<UINT32>(std::clamp(port, 1, 65535));
 
     const bool configured =
@@ -344,11 +314,13 @@ void FreeRdpProcess::start(const std::wstring &host,
         freerdp_settings_set_uint32(settings, FreeRDP_ServerPort, serverPort) &&
         freerdp_settings_set_string(settings, FreeRDP_Username, usernameUtf8.c_str()) &&
         freerdp_settings_set_string(settings, FreeRDP_Password, passwordUtf8.c_str()) &&
-        freerdp_settings_set_string(settings, FreeRDP_Domain, domainUtf8.c_str()) &&
         freerdp_settings_set_uint32(settings, FreeRDP_DesktopWidth, desktopWidth) &&
         freerdp_settings_set_uint32(settings, FreeRDP_DesktopHeight, desktopHeight) &&
         freerdp_settings_set_uint32(settings, FreeRDP_ColorDepth, 32) &&
-        freerdp_settings_set_bool(settings, FreeRDP_IgnoreCertificate, ignoreCertificate) &&
+        // Deliberate posture: server certificates are not verified and there
+        // is no prompt. RdpBox targets known hosts on trusted networks; a
+        // DOMAIN\user username still carries the logon domain.
+        freerdp_settings_set_bool(settings, FreeRDP_IgnoreCertificate, TRUE) &&
         freerdp_settings_set_bool(settings, FreeRDP_SoftwareGdi, TRUE) &&
         freerdp_settings_set_bool(settings, FreeRDP_DynamicResolutionUpdate, TRUE) &&
         freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, TRUE) &&
@@ -356,7 +328,12 @@ void FreeRdpProcess::start(const std::wstring &host,
         // Windows client host that must first disconnect the user's other session
         // (mstsc left open) takes longer than that and reports an activation timeout.
         freerdp_settings_set_uint32(settings, FreeRDP_TcpAckTimeout, 20000) &&
-        freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, clipboardEnabled);
+        // Explicit TCP connect budget (FreeRDP default is 15 s): the caller
+        // shortens it for fallback candidates so a dead address does not
+        // stall the chain. Clamp so a bad value cannot disable the timeout.
+        freerdp_settings_set_uint32(settings, FreeRDP_TcpConnectTimeout,
+                                    static_cast<UINT32>(std::clamp(connectTimeoutMs, 1000, 60000))) &&
+        freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, TRUE);
 
     if (configured) {
         freerdp_settings_set_bool(settings, FreeRDP_NSCodec, TRUE);
@@ -403,8 +380,7 @@ void FreeRdpProcess::start(const std::wstring &host,
     //
     // Last chance to give up: from here on the context belongs to the worker,
     // which releases it exactly once whether or not a stop() races this call.
-    std::shared_ptr<FreeRdpBackend> backend = std::make_shared<FreeRdpBackend>(
-        this, context, m_d->certDecidedEvent, m_d->certAbortEvent);
+    std::shared_ptr<FreeRdpBackend> backend = std::make_shared<FreeRdpBackend>(this, context);
     {
         std::scoped_lock lock(m_d->mutex);
         backend->desktopSize = m_d->desktopSize;
@@ -634,9 +610,6 @@ void FreeRdpProcess::stop()
             }
         }
 
-        if (backend->certAbortEvent)
-            ::SetEvent(backend->certAbortEvent);
-
         // The worker honours stopRequested within one event wait, unless
         // freerdp_disconnect() itself wedges (hung server, half-open TCP):
         // stop() runs on the UI thread (destructors, tab switches, resume
@@ -700,9 +673,6 @@ void FreeRdpProcess::stop()
     } else if (worker.joinable()) {
         worker.join();
     }
-
-    if (m_d->certAbortEvent)
-        ::ResetEvent(m_d->certAbortEvent);
 
     CursorInfo oldCursor;
     {
@@ -832,54 +802,6 @@ void FreeRdpProcess::setCursorUpdatedCallback(std::function<void()> callback)
 {
     std::scoped_lock lock(m_d->mutex);
     m_d->cursorUpdated = std::move(callback);
-}
-
-void FreeRdpProcess::setCertificateChallengeCallback(std::function<void(const CertificateChallenge &)> callback)
-{
-    std::scoped_lock lock(m_d->mutex);
-    m_d->certificateChallenge = std::move(callback);
-}
-
-void FreeRdpProcess::resolveCertificateChallenge(bool accept)
-{
-    std::shared_ptr<FreeRdpBackend> backend;
-    {
-        std::scoped_lock lock(m_d->mutex);
-        backend = m_d->backend;
-    }
-
-    if (!backend)
-        return;
-
-    backend->certDecisionAccepted = accept;
-    if (backend->certDecidedEvent)
-        ::SetEvent(backend->certDecidedEvent);
-}
-
-bool FreeRdpProcess::challengeCertificate(const CertificateChallenge &challenge)
-{
-    std::shared_ptr<FreeRdpBackend> backend;
-    std::function<void(const CertificateChallenge &)> callback;
-    {
-        std::scoped_lock lock(m_d->mutex);
-        backend = m_d->backend;
-        callback = m_d->certificateChallenge;
-    }
-
-    if (!backend || !callback || !backend->certDecidedEvent || !backend->certAbortEvent)
-        return false;
-
-    backend->certDecisionAccepted = false;
-    ::ResetEvent(backend->certDecidedEvent);
-
-    callback(challenge);
-
-    HANDLE handles[2] = { backend->certDecidedEvent, backend->certAbortEvent };
-    const DWORD waitResult = ::WaitForMultipleObjects(2, handles, FALSE, INFINITE);
-    if (waitResult != WAIT_OBJECT_0)
-        return false;
-
-    return backend->certDecisionAccepted;
 }
 
 void FreeRdpProcess::submit(std::function<void(void *, FreeRdpBackend &)> apply)

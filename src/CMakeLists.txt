@@ -104,8 +104,6 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/PlatformClipboardBackend.h
     common/rdp/RdpClipboardBridge.h
     common/rdp/RdpClipboardBridge.cpp
-    common/rdp/RdpCertificatePromptBehavior.h
-    common/rdp/RdpCertificatePromptBehavior.cpp
     common/rdp/RdpCursorClassifier.h
     common/rdp/RdpCursorClassifier.cpp
     common/rdp/RdpPointerAlpha.h
@@ -128,6 +126,7 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/RdpReconnectInteraction.h
     common/rdp/RdpConnectSequence.h
     common/rdp/RdpConnectSequence.cpp
+    common/rdp/RdpErrorText.h
     common/rdp/RdpReservedShortcutTracker.h
     common/rdp/RdpReservedShortcutTracker.cpp
     common/rdp/RdpSessionKeyboardState.h
