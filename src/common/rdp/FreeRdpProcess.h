@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "common/NativeTypes.h"
 #include "common/rdp/RdpInputEventUtil.h"
@@ -47,17 +47,6 @@ public:
         bool rttAvailable = false;
     };
 
-    struct CertificateChallenge
-    {
-        std::wstring host;
-        int port = 0;
-        std::wstring commonName;
-        std::wstring subject;
-        std::wstring issuer;
-        std::wstring fingerprint;
-        bool changed = false;
-    };
-
     FreeRdpProcess();
     ~FreeRdpProcess();
 
@@ -65,11 +54,8 @@ public:
                int port,
                const std::wstring &username,
                const std::wstring &password,
-               const std::wstring &domain = {},
                int width = 0,
-               int height = 0,
-               bool clipboardEnabled = true,
-               bool ignoreCertificate = true);
+               int height = 0);
     void stop();
 
     State state() const;
@@ -91,8 +77,6 @@ public:
     void setFrameUpdatedCallback(std::function<void()> callback);
     void setDesktopResizedCallback(std::function<void(const SizeI &)> callback);
     void setCursorUpdatedCallback(std::function<void()> callback);
-    void setCertificateChallengeCallback(std::function<void(const CertificateChallenge &)> callback);
-    void resolveCertificateChallenge(bool accept);
 
     void sendFocusIn();
     void sendKey(const KeyIdentifier &key, bool down, bool wasDown = false);
@@ -111,7 +95,6 @@ public:
     void resetCursorFromBackend();
     void attachClipboardChannel(void *channelContext);
     void detachClipboardChannel();
-    bool challengeCertificate(const CertificateChallenge &challenge);
 
 private:
     struct Private;

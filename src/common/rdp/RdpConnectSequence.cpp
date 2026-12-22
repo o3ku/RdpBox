@@ -30,8 +30,7 @@ void ConnectSequence::reset(const Profile &profile)
 {
     m_entries.clear();
     m_index = 0;
-    m_settings = { profile.username, profile.password, profile.domain,
-                   profile.clipboardEnabled, profile.ignoreCertificate };
+    m_settings = { profile.username, profile.password };
 
     for (const ProfileAddress &address : profileAddresses(profile)) {
         ConnectCandidate candidate;

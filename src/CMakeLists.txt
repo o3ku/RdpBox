@@ -104,8 +104,6 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/PlatformClipboardBackend.h
     common/rdp/RdpClipboardBridge.h
     common/rdp/RdpClipboardBridge.cpp
-    common/rdp/RdpCertificatePromptBehavior.h
-    common/rdp/RdpCertificatePromptBehavior.cpp
     common/rdp/RdpCursorClassifier.h
     common/rdp/RdpCursorClassifier.cpp
     common/rdp/RdpPointerAlpha.h

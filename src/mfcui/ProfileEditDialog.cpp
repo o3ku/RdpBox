@@ -146,11 +146,7 @@ bool ProfileEditDialog::readFields(Profile &profile, CString &error) const
     username.Trim();
     profile.username = static_cast<LPCWSTR>(username);
     profile.password = static_cast<LPCWSTR>(m_password);
-    profile.clipboardEnabled = true;   // no longer a UI option: always on
-    profile.ignoreCertificate = true;  // no longer a UI option: always on
 
-    // Domain is not edited here; whatever the profile had stays in force (a
-    // DOMAIN\\user username takes precedence inside FreeRDP).
 
     const ProfileAddressListParse parsed =
         parseProfileAddressLines(static_cast<LPCWSTR>(m_addresses));

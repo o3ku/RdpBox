@@ -2,7 +2,6 @@
 
 #include "qtui/QtRdpKeyboardInput.h"
 #include "common/rdp/FreeRdpProcessNative.h"
-#include "common/rdp/RdpCertificatePromptBehavior.h"
 #include "common/rdp/RdpCursorClassifier.h"
 #include "common/rdp/RdpInputEventUtil.h"
 #include "common/rdp/RdpInputModifiers.h"
@@ -15,12 +14,10 @@
 #include <QFocusEvent>
 #include <QImage>
 #include <QKeyEvent>
-#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QTimer>
-#include <QPointer>
 #include <QSharedPointer>
 #include <QApplication>
 
@@ -39,20 +36,6 @@ namespace
 constexpr int kMouseMoveTimerIntervalMs = 16;
 constexpr int kResizeTimerIntervalMs = 200;
 constexpr int kRecoveryTimerIntervalMs = 2500;
-
-rdp::certificate_prompt::Challenge promptChallengeFromProcessChallenge(
-    const FreeRdpProcess::CertificateChallenge &challenge)
-{
-    return rdp::certificate_prompt::Challenge{
-        challenge.host,
-        challenge.port,
-        challenge.commonName,
-        challenge.subject,
-        challenge.issuer,
-        challenge.fingerprint,
-        challenge.changed,
-    };
-}
 
 QString stateText(FreeRdpProcess::State state, bool reconnecting)
 {
@@ -223,11 +206,8 @@ void QtRdpSessionWidget::connectToCandidate()
                      candidate->port,
                      m_sequence.settings().username,
                      m_sequence.settings().password,
-                     m_sequence.settings().domain,
                      size.width,
-                     size.height,
-                     m_sequence.settings().clipboardEnabled,
-                     m_sequence.settings().ignoreCertificate);
+                     size.height);
 }
 
 void QtRdpSessionWidget::onCandidateFailed()
@@ -545,14 +525,6 @@ void QtRdpSessionWidget::bindProcessCallbacks()
             updateCursor();
         }, Qt::QueuedConnection);
     });
-    m_process->setCertificateChallengeCallback([this, weakProcess, wakeup](const FreeRdpProcess::CertificateChallenge &challenge) {
-        // Worker waits for a decision; blocking the UI callback deadlocks stop().
-        QMetaObject::invokeMethod(this, [this, weakProcess, wakeup, challenge]() {
-            if (!wakeup->isOpen() || wakeup != m_frameWakeup || weakProcess.lock() != m_process)
-                return;
-            promptCertificateChallenge(challenge, weakProcess);
-        }, Qt::QueuedConnection);
-    });
 }
 
 void QtRdpSessionWidget::clearProcessCallbacks()
@@ -566,7 +538,6 @@ void QtRdpSessionWidget::clearProcessCallbacks()
     m_process->setFrameUpdatedCallback({});
     m_process->setDesktopResizedCallback({});
     m_process->setCursorUpdatedCallback({});
-    m_process->setCertificateChallengeCallback({});
 }
 
 void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay)
@@ -613,8 +584,6 @@ void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay)
 
 void QtRdpSessionWidget::updateState(FreeRdpProcess::State state)
 {
-    if (state != FreeRdpProcess::State::Starting && m_certPrompt)
-        m_certPrompt->close(); // connection moved on: dismiss and reject
     m_state = state;
     if (state == FreeRdpProcess::State::Running
         || state == FreeRdpProcess::State::Finished)
@@ -918,34 +887,6 @@ void QtRdpSessionWidget::handleMouseMoveTimer()
 
     if (m_mouseMoveTimer)
         m_mouseMoveTimer->stop();
-}
-
-void QtRdpSessionWidget::promptCertificateChallenge(const FreeRdpProcess::CertificateChallenge &challenge,
-                                                    std::weak_ptr<FreeRdpProcess> weakProcess)
-{
-    if (m_certPrompt)
-        m_certPrompt->close(); // superseded or stale challenge: reject it
-
-    const auto prompt = rdp::certificate_prompt::promptForChallenge(
-        promptChallengeFromProcessChallenge(challenge));
-
-    auto *messageBox = new QMessageBox(this);
-    messageBox->setAttribute(Qt::WA_DeleteOnClose);
-    messageBox->setWindowTitle(tr("Verify Certificate"));
-    messageBox->setText(QString::fromStdWString(prompt.message));
-    messageBox->setIcon(prompt.icon == rdp::certificate_prompt::PromptIcon::Warning
-                           ? QMessageBox::Warning
-                           : QMessageBox::Question);
-    messageBox->setStandardButtons(QMessageBox::Yes | QMessageBox::No);
-    messageBox->setDefaultButton(QMessageBox::No);
-    m_certPrompt = messageBox;
-    connect(messageBox, &QMessageBox::finished, this, [this, weakProcess](int result) {
-        if (m_certPrompt.data() == sender())
-            m_certPrompt = nullptr;
-        if (auto process = weakProcess.lock())
-            process->resolveCertificateChallenge(result == QMessageBox::Yes);
-    });
-    messageBox->show();
 }
 
 SizeI QtRdpSessionWidget::reportedViewSize() const

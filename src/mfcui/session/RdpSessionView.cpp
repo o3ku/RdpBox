@@ -55,14 +55,6 @@ public:
                        static_cast<LPARAM>(generation));
     }
 
-    void postCertificateRequest(std::uintptr_t generation) override
-    {
-        ::PostMessageW(m_hwnd,
-                       CRdpSessionView::WM_APP_RDP_CERT,
-                       0,
-                       static_cast<LPARAM>(generation));
-    }
-
 private:
     HWND m_hwnd = nullptr;
 };
@@ -99,7 +91,6 @@ BEGIN_MESSAGE_MAP(CRdpSessionView, CWnd)
     ON_MESSAGE(CRdpSessionView::WM_APP_RDP_STATE, &CRdpSessionView::OnRdpStateChanged)
     ON_MESSAGE(CRdpSessionView::WM_APP_RDP_FRAME, &CRdpSessionView::OnRdpFrameUpdated)
     ON_MESSAGE(CRdpSessionView::WM_APP_RDP_CURSOR, &CRdpSessionView::OnRdpCursorUpdated)
-    ON_MESSAGE(CRdpSessionView::WM_APP_RDP_CERT, &CRdpSessionView::OnRdpCertRequest)
 END_MESSAGE_MAP()
 
 CRdpSessionView::CRdpSessionView() = default;
@@ -268,17 +259,6 @@ void CRdpSessionView::bindProcessCallbacks(std::uintptr_t generation)
         rdp::process_event_queue::postCursorUpdated(target, binding->generation);
     });
 
-    m_process->setCertificateChallengeCallback([binding](const FreeRdpProcess::CertificateChallenge &challenge) {
-        {
-            std::scoped_lock lock(binding->certMutex);
-            rdp::process_event_queue::storePendingCertificateRequest(
-                binding->pendingCert,
-                binding->generation,
-                challenge);
-        }
-        WindowProcessEventTarget target(binding->hwnd);
-        rdp::process_event_queue::postCertificateRequest(target, binding->generation);
-    });
 }
 
 void CRdpSessionView::clearProcessCallbacks()
@@ -290,7 +270,6 @@ void CRdpSessionView::clearProcessCallbacks()
     m_process->setFrameUpdatedCallback({});
     m_process->setDesktopResizedCallback({});
     m_process->setCursorUpdatedCallback({});
-    m_process->setCertificateChallengeCallback({});
 }
 
 bool CRdpSessionView::isCurrentGeneration(std::uintptr_t generation) const
@@ -344,11 +323,8 @@ void CRdpSessionView::startProcess()
                      candidate->port,
                      m_sequence.settings().username,
                      m_sequence.settings().password,
-                     m_sequence.settings().domain,
                      viewSize.width,
-                     viewSize.height,
-                     m_sequence.settings().clipboardEnabled,
-                     m_sequence.settings().ignoreCertificate);
+                     viewSize.height);
 }
 
 // All candidates failed: the overlay keeps the per-address errors and gains the

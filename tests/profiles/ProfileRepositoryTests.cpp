@@ -54,7 +54,6 @@ int main()
         const Profile stored = repository.profileByName(L"server-a");
         assert(stored.name == L"server-a");
         assert(stored.host == L"10.0.0.8");
-        assert(stored.clipboardEnabled);
 
         const std::vector<Profile> searchResults = repository.search(L"SERVER");
         assert(searchResults.size() == 1);
@@ -70,8 +69,6 @@ int main()
         Profile renamed = repository.profileByName(L"server-a");
         renamed.name = L"server-b";
         renamed.port = 3390;
-        renamed.clipboardEnabled = false;
-        renamed.ignoreCertificate = true;
         renamed.fullScreenOnConnect = true;
         renamed.lastConnectedAt = "2026-05-27T12:34:56Z";
         assert(repository.updateProfile(L"server-a", renamed));
@@ -79,8 +76,6 @@ int main()
         const Profile reloaded = repository.profileByName(L"server-b");
         assert(reloaded.name == L"server-b");
         assert(reloaded.port == 3390);
-        assert(!reloaded.clipboardEnabled);
-        assert(reloaded.ignoreCertificate);
         assert(reloaded.fullScreenOnConnect);
         assert(reloaded.lastConnectedAt == "2026-05-27T12:34:56Z");
         assert(!repository.profileByName(L"server-a").isValid());
@@ -165,9 +160,6 @@ int main()
         assert(profile.port == 3389);
         assert(profile.username.empty());
         assert(profile.password.empty());
-        assert(profile.domain.empty());
-        assert(profile.clipboardEnabled);
-        assert(profile.ignoreCertificate);
         assert(!profile.fullScreenOnConnect);
         assert(profile.lastConnectedAt.empty());
 
@@ -386,7 +378,8 @@ int main()
 
     {
         // Legacy profiles.json from the removed relay tunnel: rustdesk* keys
-        // are ignored, other fields survive, and a tunnel-only profile loads
+        // (and the dead domain/clipboardEnabled/ignoreCertificate keys) are
+        // ignored, other fields survive, and a tunnel-only profile loads
         // as a named address-less profile instead of vanishing. Saving after
         // a real edit drops the legacy keys.
         const std::filesystem::path legacyPath =
@@ -397,6 +390,7 @@ int main()
             "{\"name\":\"with-address\",\"host\":\"10.0.0.8\",\"port\":3390,"
             "\"username\":\"alice\",\"password\":\"secret\","
             "\"extraAddresses\":[\"pc.example.com\"],"
+            "\"domain\":\"CORP\",\"clipboardEnabled\":false,\"ignoreCertificate\":false,"
             "\"rustdeskId\":\"123456789\",\"rustdeskPassword\":\"rd-secret\"},"
             "{\"name\":\"tunnel-only\",\"host\":\"\",\"port\":3389,"
             "\"username\":\"bob\",\"rustdeskId\":\"987654321\","
@@ -420,6 +414,9 @@ int main()
         assert(repository.updateProfile(L"with-address", edited));
         const std::string saved = readTextFile(legacyPath);
         assert(saved.find("rustdesk") == std::string::npos);
+        assert(saved.find("clipboardEnabled") == std::string::npos);
+        assert(saved.find("ignoreCertificate") == std::string::npos);
+        assert(saved.find("\"domain\"") == std::string::npos);
         assert(saved.find("tunnel-only") != std::string::npos);
         std::filesystem::remove(legacyPath);
     }

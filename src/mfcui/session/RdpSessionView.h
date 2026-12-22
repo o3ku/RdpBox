@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <afxwin.h>
 
@@ -33,7 +33,6 @@ public:
     static constexpr UINT WM_APP_RDP_STATE = WM_APP + 101;
     static constexpr UINT WM_APP_RDP_FRAME = WM_APP + 102;
     static constexpr UINT WM_APP_RDP_CURSOR = WM_APP + 103;
-    static constexpr UINT WM_APP_RDP_CERT = WM_APP + 104;
     static constexpr UINT_PTR kResumeRecoveryTimerId = 3;
 
     CRdpSessionView();
@@ -102,7 +101,6 @@ protected:
     afx_msg LRESULT OnRdpStateChanged(WPARAM state, LPARAM generation);
     afx_msg LRESULT OnRdpFrameUpdated(WPARAM, LPARAM generation);
     afx_msg LRESULT OnRdpCursorUpdated(WPARAM, LPARAM generation);
-    afx_msg LRESULT OnRdpCertRequest(WPARAM, LPARAM generation);
 
     DECLARE_MESSAGE_MAP()
 
@@ -116,8 +114,6 @@ private:
     {
         HWND hwnd = nullptr;
         std::uintptr_t generation = 0;
-        std::mutex certMutex;
-        std::optional<rdp::process_event_queue::PendingCertificateRequest> pendingCert;
     };
 
     void bindProcessCallbacks(std::uintptr_t generation);

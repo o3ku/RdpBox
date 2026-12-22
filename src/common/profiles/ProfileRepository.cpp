@@ -196,9 +196,6 @@ void to_json(nlohmann::json &j, const Profile &p)
         {"host", utf8FromWide(p.host)},
         {"port", p.port},
         {"username", utf8FromWide(p.username)},
-        {"domain", utf8FromWide(p.domain)},
-        {"clipboardEnabled", p.clipboardEnabled},
-        {"ignoreCertificate", p.ignoreCertificate},
         {"fullScreenOnConnect", p.fullScreenOnConnect},
         {"lastConnectedAt", p.lastConnectedAt},
         {"extraAddresses", utf8Strings(p.extraAddresses)},
@@ -215,11 +212,9 @@ void from_json(const nlohmann::json &j, Profile &p)
     p.host = wideFromUtf8(j.value("host", ""));
     p.port = j.value("port", 3389);
     p.username = wideFromUtf8(j.value("username", ""));
-    p.domain = wideFromUtf8(j.value("domain", ""));
-    // Clipboard redirection and cert-ignore are no longer user options
-    // (removed from both UIs); always on, stored values overridden.
-    p.clipboardEnabled = true;
-    p.ignoreCertificate = true;
+    // Legacy domain/clipboardEnabled/ignoreCertificate keys are ignored:
+    // clipboard redirection is always on and certificates are not verified
+    // (deliberate posture, no UI option). Unknown keys drop on save.
     p.fullScreenOnConnect = j.value("fullScreenOnConnect", false);
     p.lastConnectedAt = j.value("lastConnectedAt", "");
     p.extraAddresses = wideStrings(j.value("extraAddresses", std::vector<std::string>()));
@@ -376,7 +371,7 @@ bool sameProfilesIgnoringVolatile(const std::vector<Profile> &left, const std::v
         const Profile &a = left[i];
         const Profile &b = right[i];
         if (a.name != b.name || a.host != b.host || a.port != b.port
-            || a.username != b.username || a.domain != b.domain || a.password != b.password
+            || a.username != b.username || a.password != b.password
             || a.fullScreenOnConnect != b.fullScreenOnConnect
             || a.extraAddresses != b.extraAddresses)
             return false;

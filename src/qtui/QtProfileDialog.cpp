@@ -169,9 +169,6 @@ Profile QtProfileDialog::profileFrom(const ProfileAddressListParse &parsed) cons
     profile.name = m_nameEdit->text().trimmed().toStdWString();
     profile.username = m_usernameEdit->text().trimmed().toStdWString();
     profile.password = m_passwordEdit->text().toStdWString();
-    // Domain is not edited; whatever the profile had stays in force.
-    profile.clipboardEnabled = true;   // no longer a UI option: always on
-    profile.ignoreCertificate = true;  // no longer a UI option: always on
 
     if (parsed.addresses.empty()) {
         profile.host.clear();

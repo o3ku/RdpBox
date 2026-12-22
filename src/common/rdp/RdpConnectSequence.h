@@ -33,9 +33,6 @@ struct ConnectAttemptSettings
 {
     std::wstring username;
     std::wstring password;
-    std::wstring domain;
-    bool clipboardEnabled = true;
-    bool ignoreCertificate = true;
 };
 
 class ConnectSequence

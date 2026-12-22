@@ -3,7 +3,6 @@
 #include "common/rdp/RdpSessionKeyboardHook.h"
 #include "common/rdp/RdpInputEventUtil.h"
 #include "common/ui/MainWindowShortcuts.h"
-#include "common/rdp/RdpCertificatePromptBehavior.h"
 #include "mfcui/session/RdpProcessEventBehavior.h"
 
 #include <utility>
@@ -45,23 +44,6 @@ KeyboardMessageDisposition handleWindowKeyMessage(CRdpSessionView &target,
 }
 }
 
-namespace
-{
-rdp::certificate_prompt::Challenge promptChallengeFromProcessChallenge(
-    const FreeRdpProcess::CertificateChallenge &challenge)
-{
-    return rdp::certificate_prompt::Challenge{
-        challenge.host,
-        challenge.port,
-        challenge.commonName,
-        challenge.subject,
-        challenge.issuer,
-        challenge.fingerprint,
-        challenge.changed,
-    };
-}
-}
-
 LRESULT CRdpSessionView::OnRdpStateChanged(WPARAM state, LPARAM generation)
 {
     if (!rdp::process_event::shouldHandleProcessEvent(m_processGeneration,
@@ -96,55 +78,6 @@ LRESULT CRdpSessionView::OnRdpCursorUpdated(WPARAM, LPARAM generation)
         return 0;
 
     updateCursorFromProcess();
-    return 0;
-}
-
-LRESULT CRdpSessionView::OnRdpCertRequest(WPARAM, LPARAM generation)
-{
-    const std::uintptr_t requestGeneration = static_cast<std::uintptr_t>(generation);
-    const std::shared_ptr<ProcessBinding> binding = m_processBinding;
-    const std::shared_ptr<FreeRdpProcess> process = m_process;
-    if (!rdp::process_event::shouldHandleProcessEvent(m_processGeneration, requestGeneration)
-        || !binding || !process) {
-        if (binding) {
-            std::scoped_lock lock(binding->certMutex);
-            if (rdp::process_event::shouldClearPendingCertificateRequest(
-                    binding->pendingCert.has_value(),
-                    binding->pendingCert ? binding->pendingCert->generation : 0,
-                    requestGeneration))
-                binding->pendingCert.reset();
-        }
-        return 0;
-    }
-
-    std::optional<FreeRdpProcess::CertificateChallenge> challenge;
-    {
-        std::scoped_lock lock(binding->certMutex);
-        if (!rdp::process_event::shouldShowCertificatePrompt(
-                m_processGeneration,
-                requestGeneration,
-                true,
-                true,
-                binding->pendingCert.has_value(),
-                binding->pendingCert ? binding->pendingCert->generation : 0))
-            return 0;
-        challenge = std::move(binding->pendingCert->challenge);
-        binding->pendingCert.reset();
-    }
-
-    bool accept = false;
-    if (challenge) {
-        const auto prompt = rdp::certificate_prompt::promptForChallenge(
-            promptChallengeFromProcessChallenge(*challenge));
-        const UINT icon = prompt.icon == rdp::certificate_prompt::PromptIcon::Warning
-            ? MB_ICONWARNING
-            : MB_ICONQUESTION;
-        accept = MessageBox(prompt.message.c_str(),
-                            L"Verify Certificate",
-                            MB_YESNO | icon | MB_DEFBUTTON2) == IDYES;
-    }
-
-    process->resolveCertificateChallenge(accept);
     return 0;
 }
 

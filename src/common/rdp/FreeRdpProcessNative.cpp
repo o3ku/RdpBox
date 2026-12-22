@@ -715,36 +715,22 @@ BOOL nativefreerdp_authenticate_ex(freerdp *instance, char **username, char **pa
     return FALSE;
 }
 
+// Certificates are not verified (deliberate posture, see FreeRdpProcess::start):
+// accept without prompting. 2 = accept and store, matching FreeRDP's own
+// IgnoreCertificate path.
 DWORD nativefreerdp_verify_certificate_ex(freerdp *instance, const char *host, UINT16 port,
                                           const char *commonName, const char *subject,
                                           const char *issuer, const char *fingerprint, DWORD flags)
 {
+    static_cast<void>(instance);
+    static_cast<void>(host);
+    static_cast<void>(port);
+    static_cast<void>(commonName);
+    static_cast<void>(subject);
+    static_cast<void>(issuer);
+    static_cast<void>(fingerprint);
     static_cast<void>(flags);
-
-    NativeRdpContext *nativeContext = instance ? toNativeContext(instance->context) : nullptr;
-    if (!nativeContext)
-        return 0;
-
-    if (nativeContext->ignoreCertificate)
-        return 2;
-
-    // The prompt blocks until the user answers, so the lock is held for the
-    // whole exchange: an owner that closes the session meanwhile waits for it
-    // instead of being called into after it is gone.
-    const OwnerCall call(nativeContext);
-    if (!call.owner())
-        return 0;
-
-    FreeRdpProcess::CertificateChallenge challenge;
-    challenge.host = wideFromUtf8(host ? host : "");
-    challenge.port = port;
-    challenge.commonName = wideFromUtf8(commonName ? commonName : "");
-    challenge.subject = wideFromUtf8(subject ? subject : "");
-    challenge.issuer = wideFromUtf8(issuer ? issuer : "");
-    challenge.fingerprint = wideFromUtf8(fingerprint ? fingerprint : "");
-    challenge.changed = false;
-
-    return call.owner()->challengeCertificate(challenge) ? 2 : 0;
+    return 2;
 }
 
 DWORD nativefreerdp_verify_changed_certificate_ex(freerdp *instance, const char *host, UINT16 port,
@@ -753,32 +739,18 @@ DWORD nativefreerdp_verify_changed_certificate_ex(freerdp *instance, const char 
                                                   const char *oldSubject, const char *oldIssuer,
                                                   const char *oldFingerprint, DWORD flags)
 {
+    static_cast<void>(instance);
+    static_cast<void>(host);
+    static_cast<void>(port);
+    static_cast<void>(commonName);
+    static_cast<void>(subject);
+    static_cast<void>(issuer);
+    static_cast<void>(newFingerprint);
     static_cast<void>(oldSubject);
     static_cast<void>(oldIssuer);
     static_cast<void>(oldFingerprint);
     static_cast<void>(flags);
-
-    NativeRdpContext *nativeContext = instance ? toNativeContext(instance->context) : nullptr;
-    if (!nativeContext)
-        return 0;
-
-    if (nativeContext->ignoreCertificate)
-        return 2;
-
-    const OwnerCall call(nativeContext);
-    if (!call.owner())
-        return 0;
-
-    FreeRdpProcess::CertificateChallenge challenge;
-    challenge.host = wideFromUtf8(host ? host : "");
-    challenge.port = port;
-    challenge.commonName = wideFromUtf8(commonName ? commonName : "");
-    challenge.subject = wideFromUtf8(subject ? subject : "");
-    challenge.issuer = wideFromUtf8(issuer ? issuer : "");
-    challenge.fingerprint = wideFromUtf8(newFingerprint ? newFingerprint : "");
-    challenge.changed = true;
-
-    return call.owner()->challengeCertificate(challenge) ? 2 : 0;
+    return 2;
 }
 
 // Outside the file-local namespace: the worker loop in FreeRdpProcess.cpp
@@ -812,9 +784,8 @@ void nativefreerdp_detach_owner(NativeRdpContext *context)
         return;
     }
 
-    // Every callback is bounded (frames, cursors, clipboard, and a cert prompt
-    // that stop() has already been let out of), so waiting for the current one
-    // to finish terminates; taking the lock by force would not.
+    // Every callback is bounded (frames, cursors, clipboard), so waiting for
+    // the current one to finish terminates; taking the lock by force would not.
     while (lock->locked.exchange(true, std::memory_order_acquire))
         std::this_thread::yield();
 

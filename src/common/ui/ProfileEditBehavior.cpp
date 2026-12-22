@@ -44,9 +44,6 @@ bool profileConnectionFieldsChanged(const Profile &before, const Profile &after)
     return before.host != after.host || before.port != after.port
         || before.extraAddresses != after.extraAddresses
         || before.username != after.username || before.password != after.password
-        || before.domain != after.domain
-        || before.clipboardEnabled != after.clipboardEnabled
-        || before.ignoreCertificate != after.ignoreCertificate
         || before.fullScreenOnConnect != after.fullScreenOnConnect;
 }
 
