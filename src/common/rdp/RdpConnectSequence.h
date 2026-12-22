@@ -5,18 +5,17 @@
 
 #include "common/profiles/Profile.h"
 
-// Drives one connection attempt through the profile's addresses, in order,
-// and only then through the RustDesk tunnel. Every failure moves to the next
-// candidate; the sequence ends when one connects or all have failed. The UI
-// owns the FreeRdpProcess and asks this what to start next.
+// Drives one connection attempt through the profile's addresses, in order.
+// Every failure moves to the next candidate; the sequence ends when one
+// connects or all have failed. The UI owns the FreeRdpProcess and asks this
+// what to start next.
 namespace rdp
 {
 struct ConnectCandidate
 {
-    std::wstring label;   // what the overlay shows: "host:port" or "RustDesk <id>"
-    std::wstring host;    // what FreeRDP connects to; empty for the tunnel candidate
+    std::wstring label;   // what the overlay shows: "host:port"
+    std::wstring host;    // what FreeRDP connects to
     int port = 3389;
-    bool tunnel = false;
 };
 
 enum class CandidateOutcome
@@ -37,8 +36,6 @@ struct ConnectAttemptSettings
     std::wstring domain;
     bool clipboardEnabled = true;
     bool ignoreCertificate = true;
-    std::wstring rustdeskId;
-    std::wstring rustdeskPassword;
 };
 
 class ConnectSequence
@@ -54,7 +51,6 @@ public:
     bool exhausted() const;
 
     const ConnectCandidate *current() const;   // nullptr once exhausted
-    bool currentIsTunnel() const;
 
     // The view is about to connect to current(): mark it connecting.
     void markConnecting();
@@ -65,9 +61,6 @@ public:
     // current() connected: the sequence is done until the next reset().
     void noteConnected();
 
-    // The RustDesk tunnel is up on this loopback port: resolves the tunnel
-    // candidate so the next current() is the loopback address to hand to FreeRDP.
-    void resolveTunnel(int loopbackPort);
 
     // Multi-line overlay: one line per candidate, "symbol  label  error", and
     // a trailing hint once every candidate has failed.
@@ -84,6 +77,5 @@ private:
     ConnectAttemptSettings m_settings;
     std::vector<Entry> m_entries;
     std::size_t m_index = 0;
-    int m_tunnelPort = 0;
 };
 }

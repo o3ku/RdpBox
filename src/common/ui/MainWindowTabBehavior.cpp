@@ -47,8 +47,7 @@ TabContextMenuState tabContextMenuState(int tabIndex,
                                         int selectedIndex,
                                         bool hasTab,
                                         bool fullScreen,
-                                        bool hasProfile,
-                                        bool tunnelOnly)
+                                        bool hasProfile)
 {
     TabContextMenuState state;
     state.fullScreenEnabled = tabIndex == selectedIndex;
@@ -58,7 +57,7 @@ TabContextMenuState tabContextMenuState(int tabIndex,
     state.reconnectEnabled = hasTab;
     state.closeEnabled = hasTab;
     state.fullScreenText = fullScreen ? L"Exit Full Screen" : L"Full Screen";
-    state.copyAddressText = tunnelOnly ? L"Copy RustDesk ID" : L"Copy Address";
+    state.copyAddressText = L"Copy Address";
     return state;
 }
 

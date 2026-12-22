@@ -202,18 +202,12 @@ void to_json(nlohmann::json &j, const Profile &p)
         {"fullScreenOnConnect", p.fullScreenOnConnect},
         {"lastConnectedAt", p.lastConnectedAt},
         {"extraAddresses", utf8Strings(p.extraAddresses)},
-        {"rustdeskId", utf8FromWide(p.rustdeskId)},
     };
     if (PasswordProtection::mode() == PasswordProtection::Mode::Portable)
         j["passwordPortable"] = PasswordProtection::protectPortable(p.password);
     else
         j["passwordProtected"] = PasswordProtection::protectDpapi(p.password);
 
-    // RustDesk password follows the same mode as the RDP password.
-    if (PasswordProtection::mode() == PasswordProtection::Mode::Portable)
-        j["rustdeskPasswordPortable"] = PasswordProtection::protectPortable(p.rustdeskPassword);
-    else
-        j["rustdeskPasswordProtected"] = PasswordProtection::protectDpapi(p.rustdeskPassword);
 }
 
 void from_json(const nlohmann::json &j, Profile &p)
@@ -230,7 +224,8 @@ void from_json(const nlohmann::json &j, Profile &p)
     p.fullScreenOnConnect = j.value("fullScreenOnConnect", false);
     p.lastConnectedAt = j.value("lastConnectedAt", "");
     p.extraAddresses = wideStrings(j.value("extraAddresses", std::vector<std::string>()));
-    p.rustdeskId = wideFromUtf8(j.value("rustdeskId", ""));
+    // Legacy profiles may carry fields from the removed relay tunnel;
+    // unknown keys are ignored on load and dropped on save.
 
     if (j.contains("passwordPortable") && j["passwordPortable"].is_string()) {
         bool ok = false;
@@ -244,19 +239,6 @@ void from_json(const nlohmann::json &j, Profile &p)
             p.password.clear();
     } else {
         p.password = wideFromUtf8(j.value("password", ""));
-    }
-    if (j.contains("rustdeskPasswordPortable") && j["rustdeskPasswordPortable"].is_string()) {
-        bool ok = false;
-        p.rustdeskPassword = PasswordProtection::unprotectPortable(j["rustdeskPasswordPortable"].get_ref<const std::string &>(), &ok);
-        if (!ok)
-            p.rustdeskPassword.clear();
-    } else if (j.contains("rustdeskPasswordProtected") && j["rustdeskPasswordProtected"].is_string()) {
-        bool ok = false;
-        p.rustdeskPassword = PasswordProtection::unprotectDpapi(j["rustdeskPasswordProtected"].get_ref<const std::string &>(), &ok);
-        if (!ok)
-            p.rustdeskPassword.clear();
-    } else {
-        p.rustdeskPassword = wideFromUtf8(j.value("rustdeskPassword", ""));
     }
 }
 
@@ -397,8 +379,7 @@ bool sameProfilesIgnoringVolatile(const std::vector<Profile> &left, const std::v
         if (a.name != b.name || a.host != b.host || a.port != b.port
             || a.username != b.username || a.domain != b.domain || a.password != b.password
             || a.fullScreenOnConnect != b.fullScreenOnConnect
-            || a.extraAddresses != b.extraAddresses || a.rustdeskId != b.rustdeskId
-            || a.rustdeskPassword != b.rustdeskPassword)
+            || a.extraAddresses != b.extraAddresses)
             return false;
     }
     return true;
@@ -500,8 +481,7 @@ std::vector<Profile> ProfileRepository::search(const std::wstring &query) const
     for (const Profile &profile : m_profiles) {
         bool matches = containsInsensitive(profile.name, query)
             || containsInsensitive(profile.host, query)
-            || containsInsensitive(profile.username, query)
-            || containsInsensitive(profile.rustdeskId, query);
+            || containsInsensitive(profile.username, query);
         for (const std::wstring &extra : profile.extraAddresses) {
             if (matches)
                 break;
@@ -538,11 +518,13 @@ void ProfileRepository::load()
             profile.name = !legacyId.empty()
                 ? legacyId
                 : trimWhitespace(profile.host);
-            if (profile.name.empty() && !profile.rustdeskId.empty())
-                profile.name = L"RustDesk " + profile.rustdeskId;
         }
 
-        if (!profile.isValid())
+        // Keep a named profile even without an address: legacy tunnel-only
+        // profiles load as ordinary address-less profiles the user can edit
+        // or delete, instead of vanishing silently. Connecting or saving one
+        // still requires an address (isValid / dialog validation).
+        if (profile.name.empty())
             continue;
 
         profile.name = uniqueProfileName(profile.name, m_profiles);

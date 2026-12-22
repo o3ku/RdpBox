@@ -254,9 +254,7 @@ QString profileTitle(const Profile &profile)
 QString profileSubtitle(const Profile &profile)
 {
     QString subtitle = QString::fromStdWString(profile.host);
-    if (subtitle.isEmpty() && !profile.rustdeskId.empty())
-        subtitle = QStringLiteral("RustDesk %1").arg(QString::fromStdWString(profile.rustdeskId));
-    else if (profile.port != 3389)
+    if (!subtitle.isEmpty() && profile.port != 3389)
         subtitle += QStringLiteral(":%1").arg(profile.port);
     if (!profile.username.empty())
         subtitle += QStringLiteral("  %1").arg(QString::fromStdWString(profile.username));
@@ -2190,7 +2188,7 @@ void QtMainWindow::showTabContextMenu(const QPoint &tabBarPoint)
     const Profile profile = m_repository.profileByName(profileName);
     const ui::TabContextMenuState state = ui::tabContextMenuState(
         index, m_tabs->currentIndex(), hasSession, m_isFullScreen,
-        profile.isValid(), profile.host.empty());
+        profile.isValid());
 
     QMenu menu(this);
     QAction *fullScreenAction = menu.addAction(QString::fromStdWString(state.fullScreenText));

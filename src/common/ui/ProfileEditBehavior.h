@@ -13,11 +13,9 @@ enum class ProfileEditValidationResult
     DuplicateName,
 };
 
-// A profile needs a name and something to connect to: at least one address,
-// a RustDesk id (tunnel-only), or both.
+// A profile needs a name and at least one address.
 ProfileEditValidationResult validateProfileEditFields(const std::wstring &name,
-                                                      bool hasAddress,
-                                                      const std::wstring &rustdeskId);
+                                                      bool hasAddress);
 
 // As above, plus a case-insensitive duplicate-name check against the other
 // profiles, so the dialog can refuse before closing and losing the edits.
@@ -25,7 +23,6 @@ ProfileEditValidationResult validateProfileEditFields(const std::wstring &name,
 // it, in any case, is not a duplicate.
 ProfileEditValidationResult validateProfileEditFields(const std::wstring &name,
                                                       bool hasAddress,
-                                                      const std::wstring &rustdeskId,
                                                       const std::vector<std::wstring> &existingNames,
                                                       const std::wstring &originalName);
 
@@ -33,8 +30,7 @@ ProfileEditValidationResult validateProfileEditFields(const std::wstring &name,
 // can offer to reconnect now. A rename alone does not count.
 bool profileConnectionFieldsChanged(const Profile &before, const Profile &after);
 
-// What Copy Address puts on the clipboard: the address lines, or the
-// RustDesk ID for a tunnel-only profile.
+// What Copy Address puts on the clipboard: the address lines.
 std::wstring profileCopyText(const Profile &profile);
 
 int normalizedProfilePort(int port);
