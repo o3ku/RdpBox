@@ -369,9 +369,13 @@ void QtRdpSessionWidget::paintEvent(QPaintEvent *event)
     static_cast<void>(event);
 
     QPainter painter(this);
-    painter.fillRect(rect(), QColor(17, 24, 39));
 
-    if (!m_frame.empty()) {
+    // The frame stretches over the whole rect, so the background fill is
+    // only needed before the first frame arrives; filling every paint
+    // costs a full-window pass per frame for nothing.
+    if (m_frame.empty())
+        painter.fillRect(rect(), QColor(17, 24, 39));
+    else {
         QImage image(m_frame.pixels.data(),
                      m_frame.width,
                      m_frame.height,
