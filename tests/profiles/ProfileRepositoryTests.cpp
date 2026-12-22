@@ -333,8 +333,8 @@ int main()
     }
 
     {
-        // Multiple addresses and the RustDesk fallback round-trip; a legacy file
-        // without the new keys still loads (empty extras, no fallback).
+        // Multiple addresses round-trip; a legacy file without the new keys
+        // still loads (empty extras).
         const std::filesystem::path multiPath =
             std::filesystem::temp_directory_path()
             / wideFromUtf8("RdpBox-ProfileRepositoryMultiTests-" + createGuidString() + ".json");
@@ -347,8 +347,6 @@ int main()
             profile.host = L"10.0.0.8";
             profile.port = 3390;
             profile.extraAddresses = { L"pc.example.com", L"[::1]:3389", L"192.168.1.20" };
-            profile.rustdeskId = L"123456789";
-            profile.rustdeskPassword = L"rd-secret";
             assert(repository.addProfile(profile));
         }
         {
@@ -356,8 +354,6 @@ int main()
             const Profile stored = repository.profileByName(L"multi");
             assert(stored.extraAddresses.size() == 3);
             assert(stored.extraAddresses[1] == L"[::1]:3389");
-            assert(stored.rustdeskId == L"123456789");
-            assert(stored.rustdeskPassword == L"rd-secret");
 
             const std::vector<ProfileAddress> addresses = profileAddresses(stored);
             assert(addresses.size() == 4);
@@ -389,32 +385,43 @@ int main()
     }
 
     {
-        // A tunnel-only profile has no host; it must still save, reload and
-        // be findable by its RustDesk id.
-        const std::filesystem::path tunnelPath =
+        // Legacy profiles.json from the removed relay tunnel: rustdesk* keys
+        // are ignored, other fields survive, and a tunnel-only profile loads
+        // as a named address-less profile instead of vanishing. Saving after
+        // a real edit drops the legacy keys.
+        const std::filesystem::path legacyPath =
             std::filesystem::temp_directory_path()
-            / wideFromUtf8("RdpBox-ProfileRepositoryTunnelTests-" + createGuidString() + ".json");
-        std::filesystem::remove(tunnelPath);
+            / wideFromUtf8("RdpBox-ProfileRepositoryLegacyTests-" + createGuidString() + ".json");
+        writeTextFile(legacyPath,
+            "{\"profiles\":["
+            "{\"name\":\"with-address\",\"host\":\"10.0.0.8\",\"port\":3390,"
+            "\"username\":\"alice\",\"password\":\"secret\","
+            "\"extraAddresses\":[\"pc.example.com\"],"
+            "\"rustdeskId\":\"123456789\",\"rustdeskPassword\":\"rd-secret\"},"
+            "{\"name\":\"tunnel-only\",\"host\":\"\",\"port\":3389,"
+            "\"username\":\"bob\",\"rustdeskId\":\"987654321\","
+            "\"rustdeskPasswordProtected\":\"AAAA\"}"
+            "]}");
 
-        {
-            ProfileRepository repository(tunnelPath.wstring());
-            Profile profile = Profile::create();
-            profile.name = L"tunnel-only";
-            profile.rustdeskId = L"123456789";
-            profile.rustdeskPassword = L"rd-secret";
-            assert(profile.isValid());
-            assert(repository.addProfile(profile));
-        }
-        {
-            ProfileRepository repository(tunnelPath.wstring());
-            const Profile stored = repository.profileByName(L"tunnel-only");
-            assert(stored.isValid());
-            assert(stored.host.empty());
-            assert(stored.rustdeskId == L"123456789");
-            assert(stored.rustdeskPassword == L"rd-secret");
-            assert(repository.search(L"123456789").size() == 1);
-        }
-        std::filesystem::remove(tunnelPath);
+        ProfileRepository repository(legacyPath.wstring());
+        assert(repository.profiles().size() == 2);
+        const Profile withAddress = repository.profileByName(L"with-address");
+        assert(withAddress.isValid());
+        assert(withAddress.host == L"10.0.0.8" && withAddress.port == 3390);
+        assert(withAddress.username == L"alice" && withAddress.password == L"secret");
+        assert(withAddress.extraAddresses.size() == 1);
+        const Profile tunnelOnly = repository.profileByName(L"tunnel-only");
+        assert(tunnelOnly.name == L"tunnel-only");
+        assert(tunnelOnly.host.empty() && !tunnelOnly.isValid());
+        assert(tunnelOnly.username == L"bob");
+
+        Profile edited = withAddress;
+        edited.host = L"10.0.0.9";
+        assert(repository.updateProfile(L"with-address", edited));
+        const std::string saved = readTextFile(legacyPath);
+        assert(saved.find("rustdesk") == std::string::npos);
+        assert(saved.find("tunnel-only") != std::string::npos);
+        std::filesystem::remove(legacyPath);
     }
 
     assert(parseProfileAddress(L"10.0.0.8").port == 3389);
@@ -458,14 +465,13 @@ int main()
         assert(bad.badText == L"host:99999");
         assert(bad.addresses.size() == 1);
 
-        // Empty text parses to no addresses (tunnel-only profile).
+        // Empty text parses to no addresses.
         const ProfileAddressListParse none = parseProfileAddressLines(L"  \r\n\n");
         assert(none.badLine == 0 && none.addresses.empty());
-        Profile tunnelOnly = Profile::create();
-        tunnelOnly.name = L"tunnel";
-        tunnelOnly.rustdeskId = L"123456789";
-        assert(profileAddressLines(tunnelOnly).empty());
-        assert(tunnelOnly.isValid());
+        Profile noAddress = Profile::create();
+        noAddress.name = L"legacy";
+        assert(profileAddressLines(noAddress).empty());
+        assert(!noAddress.isValid());
     }
     std::filesystem::remove(filePath);
     return 0;

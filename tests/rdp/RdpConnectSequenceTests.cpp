@@ -9,17 +9,15 @@ int main()
     using rdp::CandidateOutcome;
     using rdp::ConnectSequence;
 
-    // A profile with two extra addresses and a RustDesk id yields four candidates, in order.
+    // A profile with two extra addresses yields three candidates, in order.
     Profile profile = Profile::create();
     profile.name = L"pc";
     profile.host = L"10.0.0.8";
     profile.port = 3390;
     profile.extraAddresses = { L"pc.example.com", L"192.168.1.20" };
-    profile.rustdeskId = L"123456789";
 
     profile.username = L"alice";
     profile.password = L"secret";
-    profile.rustdeskPassword = L"tunnel-secret";
 
     ConnectSequence seq;
     seq.reset(profile);
@@ -29,19 +27,16 @@ int main()
     profile.password = L"changed";
     assert(seq.settings().username == L"alice");
     assert(seq.settings().password == L"secret");
-    assert(seq.settings().rustdeskId == L"123456789");
-    assert(seq.settings().rustdeskPassword == L"tunnel-secret");
     assert(!seq.empty() && !seq.exhausted());
     assert(seq.current()->label == L"10.0.0.8:3390");
     assert(seq.current()->host == L"10.0.0.8" && seq.current()->port == 3390);
-    assert(!seq.currentIsTunnel());
 
     // The overlay lists every candidate, the current one as connecting, and no hint yet.
     seq.markConnecting();
     std::wstring text = seq.overlayText();
     assert(text.find(L"\x25CB  10.0.0.8:3390  connecting") != std::wstring::npos);
     assert(text.find(L"\x2022  pc.example.com") != std::wstring::npos);
-    assert(text.find(L"\x2022  RustDesk 123456789") != std::wstring::npos);
+    assert(text.find(L"\x2022  192.168.1.20") != std::wstring::npos);
     assert(text.find(L"reconnect") == std::wstring::npos);
 
     // Failure advances and keeps the error on that candidate's line.
@@ -58,29 +53,22 @@ int main()
     assert(seq.noteFailure(""));
     text = seq.overlayText();
     assert(text.find(L"\x2715  pc.example.com  failed") != std::wstring::npos);
-    assert(seq.noteFailure("timeout"));
     assert(!seq.exhausted());
-    assert(seq.currentIsTunnel());
-    assert(seq.current()->label == L"RustDesk 123456789");
+    assert(seq.current()->label == L"192.168.1.20");
+    assert(seq.current()->host == L"192.168.1.20" && seq.current()->port == 3389);
 
-    // An error with a newline is flattened onto one line.
     seq.markConnecting();
     text = seq.overlayText();
-    assert(text.find(L"\x25CB  RustDesk 123456789  opening tunnel") != std::wstring::npos);
-
-    // Resolving the tunnel turns the candidate into a loopback address for FreeRDP.
-    seq.resolveTunnel(13389);
-    assert(!seq.currentIsTunnel());
-    assert(seq.current()->host == L"127.0.0.1" && seq.current()->port == 13389);
+    assert(text.find(L"\x25CB  192.168.1.20  connecting") != std::wstring::npos);
 
     // Connected: the sequence stays on this candidate and shows the check.
     seq.noteConnected();
     assert(!seq.exhausted());
     text = seq.overlayText();
-    assert(text.find(L"\x2713  RustDesk 123456789") != std::wstring::npos);
+    assert(text.find(L"\x2713  192.168.1.20") != std::wstring::npos);
     assert(text.find(L"reconnect") == std::wstring::npos);
 
-    // A fresh reset after the tunnel failed: the hint appears only once all failed.
+    // A fresh reset: the hint appears only once all candidates failed.
     ConnectSequence failing;
     failing.reset(profile);
     while (!failing.exhausted()) {
@@ -107,34 +95,27 @@ int main()
         assert(t.find(L"\x2022  pc.example.com") != std::wstring::npos);   // never tried
         assert(t.find(L"reconnect") != std::wstring::npos);
     }
-    // No RustDesk id: no tunnel candidate. No valid host: nothing to try.
+    // One address: one candidate. No valid host: nothing to try.
     Profile plain = Profile::create();
     plain.name = L"plain";
     plain.host = L"10.0.0.9";
-    ConnectSequence noTunnel;
-    noTunnel.reset(plain);
-    assert(noTunnel.noteFailure("a") == false);
-    assert(noTunnel.exhausted());
+    ConnectSequence single;
+    single.reset(plain);
+    assert(single.noteFailure("a") == false);
+    assert(single.exhausted());
 
     ConnectSequence invalid;
     invalid.reset(Profile::create());
     assert(invalid.empty() && invalid.exhausted() && invalid.current() == nullptr);
     assert(!invalid.noteFailure("a"));
 
-    // Tunnel-only profile: no address, just a RustDesk id. The tunnel is the
-    // one candidate.
-    Profile tunnelOnly = Profile::create();
-    tunnelOnly.name = L"tunnel";
-    tunnelOnly.rustdeskId = L"123456789";
-    assert(tunnelOnly.isValid());
-    ConnectSequence tunnel;
-    tunnel.reset(tunnelOnly);
-    assert(!tunnel.empty() && !tunnel.exhausted());
-    assert(tunnel.currentIsTunnel());
-    assert(tunnel.current()->label == L"RustDesk 123456789");
-    tunnel.markConnecting();
-    assert(tunnel.overlayText().find(L"opening tunnel") != std::wstring::npos);
-    assert(!tunnel.noteFailure("relay refused"));
-    assert(tunnel.exhausted());
+    // A legacy address-less profile (kept on load for editing) has nothing
+    // to connect to: an empty sequence, not a crash.
+    Profile noAddress = Profile::create();
+    noAddress.name = L"legacy";
+    assert(!noAddress.isValid());
+    ConnectSequence none;
+    none.reset(noAddress);
+    assert(none.empty() && none.exhausted() && none.current() == nullptr);
     return 0;
 }

@@ -24,7 +24,6 @@
 #include <QSharedPointer>
 #include <QApplication>
 
-#include <thread>
 #include <QWheelEvent>
 
 #include <algorithm>

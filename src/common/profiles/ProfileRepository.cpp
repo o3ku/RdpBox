@@ -207,7 +207,6 @@ void to_json(nlohmann::json &j, const Profile &p)
         j["passwordPortable"] = PasswordProtection::protectPortable(p.password);
     else
         j["passwordProtected"] = PasswordProtection::protectDpapi(p.password);
-
 }
 
 void from_json(const nlohmann::json &j, Profile &p)
