@@ -4,7 +4,6 @@
 #include "common/profiles/Profile.h"
 #include "common/rdp/FreeRdpProcess.h"
 #include "common/rdp/RdpConnectSequence.h"
-#include "common/rdp/RustDeskTunnel.h"
 #include "common/rdp/RdpFrameWakeup.h"
 #include "common/rdp/RdpKeyboardInputRouter.h"
 #include "common/rdp/RdpSessionKeyboardHook.h"
@@ -117,20 +116,6 @@ private:
 
     Profile m_profile;
     rdp::ConnectSequence m_sequence;
-    std::unique_ptr<rdp::RustDeskTunnel> m_tunnel;
-    // One tunnel attempt in flight on a worker; its tunnel is owned there
-    // until the result lands on the UI thread.
-    struct TunnelAttempt
-    {
-        // Which process this attempt was started for; a reconnect makes a new one.
-        FreeRdpProcess *process = nullptr;
-        int port = 0;
-        std::string error;
-        std::unique_ptr<rdp::RustDeskTunnel> tunnel;
-    };
-    QSharedPointer<TunnelAttempt> m_tunnelAttempt;
-    void beginTunnelCandidate();
-    void onTunnelReady(QSharedPointer<TunnelAttempt> attempt);
     // Attempts are still being stepped through: Finished means "that address failed".
     bool m_connectSequenceActive = false;
     std::shared_ptr<FreeRdpProcess> m_process;

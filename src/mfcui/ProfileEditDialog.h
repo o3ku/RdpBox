@@ -10,8 +10,6 @@
 #include <string>
 #include <vector>
 
-constexpr UINT wmRustDeskTestDone = WM_APP + 1;
-
 class ProfileEditDialog : public CDialogEx
 {
     DECLARE_DYNAMIC(ProfileEditDialog)
@@ -36,13 +34,8 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
-    afx_msg void OnRustDeskIdChanged();
     afx_msg void OnPasswordEyeClicked();
-    afx_msg void OnRustDeskPasswordEyeClicked();
     void togglePasswordVisibility(UINT editId, PasswordEyeButton &eye);
-    afx_msg void OnRustDeskTestClicked();
-    afx_msg LRESULT OnRustDeskTestDone(WPARAM ok, LPARAM text);
-    void updateRustDeskTestButton();
     bool readFields(Profile &profile, CString &error) const;
 
     Profile m_profile;
@@ -52,12 +45,9 @@ private:
     CString m_addresses;
     CString m_username;
     CString m_password;
-    CString m_rdId;
-    CString m_rdPassword;
 
     FlatButton m_btnOK;
     FlatButton m_btnCancel;
     PasswordEyeButton m_passwordEye;
-    PasswordEyeButton m_rdPasswordEye;
     CToolTipCtrl m_tooltip;
 };

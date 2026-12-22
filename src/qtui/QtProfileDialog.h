@@ -9,7 +9,6 @@
 
 class QLineEdit;
 class QPlainTextEdit;
-class QPushButton;
 
 class QtProfileDialog : public QDialog
 {
@@ -28,8 +27,6 @@ protected:
 
 private:
     Profile profileFrom(const ProfileAddressListParse &parsed) const;
-    void runRustDeskTest();
-    void updateRustDeskTestButton();
 
     Profile m_profile;
     std::vector<std::wstring> m_existingNames;
@@ -37,7 +34,4 @@ private:
     QLineEdit *m_usernameEdit = nullptr;
     QLineEdit *m_passwordEdit = nullptr;
     QPlainTextEdit *m_addressesEdit = nullptr;
-    QLineEdit *m_rustDeskIdEdit = nullptr;
-    QLineEdit *m_rustDeskPasswordEdit = nullptr;
-    QPushButton *m_rustDeskTestButton = nullptr;
 };

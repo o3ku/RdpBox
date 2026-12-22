@@ -1,22 +1,15 @@
 #include "ProfileEditDialog.h"
 
-#include "common/rdp/RustDeskTunnel.h"
 #include "common/ui/ProfileEditBehavior.h"
 #include "resources/resource.h"
 
 #include <uxtheme.h>
-#include <memory>
-#include <thread>
 #include <vector>
 
 IMPLEMENT_DYNAMIC(ProfileEditDialog, CDialogEx)
 
 BEGIN_MESSAGE_MAP(ProfileEditDialog, CDialogEx)
-    ON_EN_CHANGE(IDC_PROFILE_RD_ID, OnRustDeskIdChanged)
     ON_BN_CLICKED(IDC_PROFILE_PASSWORD_EYE, OnPasswordEyeClicked)
-    ON_BN_CLICKED(IDC_PROFILE_RD_PASSWORD_EYE, OnRustDeskPasswordEyeClicked)
-    ON_BN_CLICKED(IDC_PROFILE_RD_TEST, OnRustDeskTestClicked)
-    ON_MESSAGE(wmRustDeskTestDone, OnRustDeskTestDone)
 END_MESSAGE_MAP()
 
 ProfileEditDialog::ProfileEditDialog(CWnd *parent)
@@ -33,12 +26,9 @@ void ProfileEditDialog::DoDataExchange(CDataExchange *dx)
     DDX_Text(dx, IDC_PROFILE_ADDRESSES, m_addresses);
     DDX_Text(dx, IDC_PROFILE_USERNAME, m_username);
     DDX_Text(dx, IDC_PROFILE_PASSWORD, m_password);
-    DDX_Text(dx, IDC_PROFILE_RD_ID, m_rdId);
-    DDX_Text(dx, IDC_PROFILE_RD_PASSWORD, m_rdPassword);
     DDX_Control(dx, IDOK, m_btnOK);
     DDX_Control(dx, IDCANCEL, m_btnCancel);
     DDX_Control(dx, IDC_PROFILE_PASSWORD_EYE, m_passwordEye);
-    DDX_Control(dx, IDC_PROFILE_RD_PASSWORD_EYE, m_rdPasswordEye);
 }
 
 BOOL ProfileEditDialog::OnInitDialog()
@@ -53,15 +43,11 @@ BOOL ProfileEditDialog::OnInitDialog()
     m_btnOK.setDefault(true);
     SendDlgItemMessage(IDC_PROFILE_ADDRESSES, EM_SETCUEBANNER, FALSE,
                        reinterpret_cast<LPARAM>(L"host or host:port"));
-    SendDlgItemMessage(IDC_PROFILE_RD_ID, EM_SETCUEBANNER, FALSE,
-                       reinterpret_cast<LPARAM>(L"123456789"));
-    updateRustDeskTestButton();
     if (CWnd *password = GetDlgItem(IDC_PROFILE_PASSWORD))
         m_passwordChar = static_cast<WCHAR>(
             password->SendMessage(EM_GETPASSWORDCHAR, 0, 0));
     if (m_tooltip.Create(this)) {
         m_tooltip.AddTool(&m_passwordEye, L"Show password");
-        m_tooltip.AddTool(&m_rdPasswordEye, L"Show password");
     }
     return TRUE;
 }
@@ -97,65 +83,6 @@ void ProfileEditDialog::OnPasswordEyeClicked()
     togglePasswordVisibility(IDC_PROFILE_PASSWORD, m_passwordEye);
 }
 
-void ProfileEditDialog::OnRustDeskPasswordEyeClicked()
-{
-    togglePasswordVisibility(IDC_PROFILE_RD_PASSWORD, m_rdPasswordEye);
-}
-
-void ProfileEditDialog::OnRustDeskIdChanged()
-{
-    CString rdId;
-    GetDlgItemText(IDC_PROFILE_RD_ID, rdId);
-    m_rdId = rdId;
-    updateRustDeskTestButton();
-}
-
-void ProfileEditDialog::updateRustDeskTestButton()
-{
-    if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST))
-        test->EnableWindow(isValidRustDeskId(static_cast<LPCWSTR>(m_rdId)));
-}
-
-void ProfileEditDialog::OnRustDeskTestClicked()
-{
-    UpdateData(TRUE);
-    CString rdId = m_rdId;
-    rdId.Trim();
-    if (!isValidRustDeskId(static_cast<LPCWSTR>(rdId)))
-        return;
-    if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST)) {
-        test->EnableWindow(FALSE);
-        test->SetWindowText(L"Testing...");
-    }
-
-    // The handshake can take up to its 15 s timeout; keep the dialog responsive.
-    const std::wstring id(rdId), password(m_rdPassword);
-    const HWND dialog = GetSafeHwnd();
-    std::thread([dialog, id, password] {
-        std::string error;
-        int port = 0;
-        {
-            std::unique_ptr<rdp::RustDeskTunnel> tunnel = rdp::makeRustDeskTunnel();
-            port = tunnel->open(rdp::RustDeskTunnelSpec{ id, password }, error);
-            tunnel->close();
-        }
-        const std::wstring text = port > 0
-            ? L"RustDesk tunnel OK."
-            : L"RustDesk tunnel failed: " + std::wstring(error.begin(), error.end());
-        ::PostMessage(dialog, wmRustDeskTestDone, static_cast<WPARAM>(port > 0), reinterpret_cast<LPARAM>(new std::wstring(text)));
-    }).detach();
-}
-
-LRESULT ProfileEditDialog::OnRustDeskTestDone(WPARAM ok, LPARAM text)
-{
-    const std::unique_ptr<std::wstring> message(reinterpret_cast<std::wstring *>(text));
-    if (CWnd *test = GetDlgItem(IDC_PROFILE_RD_TEST))
-        test->SetWindowText(L"Test tunnel");
-    updateRustDeskTestButton();
-    MessageBox(message->c_str(), L"RustDesk Tunnel", ok ? MB_OK | MB_ICONINFORMATION : MB_OK | MB_ICONWARNING);
-    return 0;
-}
-
 void ProfileEditDialog::OnOK()
 {
     UpdateData(TRUE);
@@ -172,13 +99,13 @@ void ProfileEditDialog::OnOK()
     }
 
     const ProfileEditValidationResult validation = validateProfileEditFields(
-        candidate.name, !candidate.host.empty(), candidate.rustdeskId,
+        candidate.name, !candidate.host.empty(),
         m_existingNames, m_profile.name);
 
     if (validation == ProfileEditValidationResult::MissingRequiredField) {
         MessageBox(candidate.name.empty()
                        ? L"Name is required."
-                       : L"Enter at least one address or a RustDesk ID.",
+                       : L"Enter at least one address.",
                    L"Connection Properties",
                    MB_OK | MB_ICONWARNING);
         return;
@@ -202,10 +129,6 @@ void ProfileEditDialog::OnOK()
         return;
     }
 
-    if (!candidate.rustdeskId.empty() && !isValidRustDeskId(candidate.rustdeskId)) {
-        MessageBox(L"RustDesk ID must not contain spaces.", L"Invalid RustDesk ID", MB_OK | MB_ICONWARNING);
-        return;
-    }
 
     m_profile = candidate;
     CDialogEx::OnOK();
@@ -226,10 +149,6 @@ bool ProfileEditDialog::readFields(Profile &profile, CString &error) const
     profile.clipboardEnabled = true;   // no longer a UI option: always on
     profile.ignoreCertificate = true;  // no longer a UI option: always on
 
-    CString rdId = m_rdId;
-    rdId.Trim();
-    profile.rustdeskId = static_cast<LPCWSTR>(rdId);
-    profile.rustdeskPassword = static_cast<LPCWSTR>(m_rdPassword);
     // Domain is not edited here; whatever the profile had stays in force (a
     // DOMAIN\\user username takes precedence inside FreeRDP).
 
@@ -273,8 +192,6 @@ void ProfileEditDialog::setProfile(const Profile &profile)
 
     m_username = profile.username.c_str();
     m_password = profile.password.c_str();
-    m_rdId = profile.rustdeskId.c_str();
-    m_rdPassword = profile.rustdeskPassword.c_str();
 }
 
 Profile ProfileEditDialog::profile() const

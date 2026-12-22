@@ -128,12 +128,6 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/RdpReconnectInteraction.h
     common/rdp/RdpConnectSequence.h
     common/rdp/RdpConnectSequence.cpp
-    common/rdp/RustDeskTunnel.h
-    common/rdp/RustDeskTunnel.cpp
-    common/rdp/RustDeskProto.h
-    common/rdp/RustDeskProto.cpp
-    common/rdp/RustDeskCrypto.h
-    common/rdp/RustDeskCrypto.cpp
     common/rdp/RdpReservedShortcutTracker.h
     common/rdp/RdpReservedShortcutTracker.cpp
     common/rdp/RdpSessionKeyboardState.h
@@ -175,7 +169,6 @@ set(RDPBOX_COMMON_WIN32_SOURCES
     common/rdp/WindowsClipboardBackendFormats.cpp
     common/rdp/WindowsClipboardBackendInternal.h
     common/rdp/WindowsClipboardBehavior.cpp
-    common/rdp/RustDeskTunnelWin.cpp
     resources/resource.h
     resources/app_icon.rc
 )

@@ -260,7 +260,7 @@ void MainWindow::OnContextMenu(CWnd *window, CPoint point)
     menu.CreatePopupMenu();
     const ui::TabContextMenuState menuState = ui::tabContextMenuState(
         index, m_tabBar.selectedIndex(), hasTab, m_isFullScreen,
-        profile.isValid(), profile.host.empty());
+        profile.isValid());
     menu.AppendMenu(MF_STRING | (menuState.fullScreenEnabled ? MF_ENABLED : MF_GRAYED),
                     ID_TAB_FULLSCREEN,
                     menuState.fullScreenText.c_str());

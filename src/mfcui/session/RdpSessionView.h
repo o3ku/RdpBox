@@ -14,7 +14,6 @@
 #include "common/profiles/Profile.h"
 #include "common/rdp/FreeRdpProcess.h"
 #include "common/rdp/RdpConnectSequence.h"
-#include "common/rdp/RustDeskTunnel.h"
 #include "common/rdp/RdpRemoteCursorState.h"
 #include "common/rdp/RdpResolutionRecovery.h"
 #include "common/rdp/RdpSessionKeyboardState.h"
@@ -35,7 +34,6 @@ public:
     static constexpr UINT WM_APP_RDP_FRAME = WM_APP + 102;
     static constexpr UINT WM_APP_RDP_CURSOR = WM_APP + 103;
     static constexpr UINT WM_APP_RDP_CERT = WM_APP + 104;
-    static constexpr UINT WM_APP_TUNNEL_READY = WM_APP + 105;
     static constexpr UINT_PTR kResumeRecoveryTimerId = 3;
 
     CRdpSessionView();
@@ -105,7 +103,6 @@ protected:
     afx_msg LRESULT OnRdpFrameUpdated(WPARAM, LPARAM generation);
     afx_msg LRESULT OnRdpCursorUpdated(WPARAM, LPARAM generation);
     afx_msg LRESULT OnRdpCertRequest(WPARAM, LPARAM generation);
-    afx_msg LRESULT OnTunnelReady(WPARAM, LPARAM attemptPtr);
 
     DECLARE_MESSAGE_MAP()
 
@@ -182,18 +179,6 @@ private:
     std::string m_lastDisconnectError;
     // Which address the current attempt is on, and what the overlay lists.
     rdp::ConnectSequence m_sequence;
-    std::unique_ptr<rdp::RustDeskTunnel> m_tunnel;
-    // One tunnel attempt in flight on a worker; the result comes back on the
-    // UI thread. Shared with the worker so the view can go away first.
-    struct TunnelAttempt
-    {
-        int port = 0;
-        std::string error;
-        std::uintptr_t generation = 0;
-        std::unique_ptr<rdp::RustDeskTunnel> tunnel;   // owned by the worker until the result lands
-    };
-    std::shared_ptr<TunnelAttempt> m_tunnelAttempt;
-    void beginTunnelCandidate();
     // True while attempts are still being stepped through; a Finished while
     // this is set means "that address failed", not "the session ended".
     bool m_connectSequenceActive = false;

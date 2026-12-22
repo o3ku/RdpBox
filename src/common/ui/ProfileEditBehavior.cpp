@@ -4,10 +4,9 @@
 #include <cwctype>
 
 ProfileEditValidationResult validateProfileEditFields(const std::wstring &name,
-                                                      bool hasAddress,
-                                                      const std::wstring &rustdeskId)
+                                                      bool hasAddress)
 {
-    if (name.empty() || (!hasAddress && rustdeskId.empty()))
+    if (name.empty() || !hasAddress)
         return ProfileEditValidationResult::MissingRequiredField;
 
     if (name.find(L',') != std::wstring::npos || name.find(L'"') != std::wstring::npos)
@@ -25,12 +24,11 @@ int normalizedProfilePort(int port)
 
 ProfileEditValidationResult validateProfileEditFields(const std::wstring &name,
                                                       bool hasAddress,
-                                                      const std::wstring &rustdeskId,
                                                       const std::vector<std::wstring> &existingNames,
                                                       const std::wstring &originalName)
 {
     const ProfileEditValidationResult base =
-        validateProfileEditFields(name, hasAddress, rustdeskId);
+        validateProfileEditFields(name, hasAddress);
     if (base != ProfileEditValidationResult::Valid)
         return base;
 
@@ -49,9 +47,7 @@ bool profileConnectionFieldsChanged(const Profile &before, const Profile &after)
         || before.domain != after.domain
         || before.clipboardEnabled != after.clipboardEnabled
         || before.ignoreCertificate != after.ignoreCertificate
-        || before.fullScreenOnConnect != after.fullScreenOnConnect
-        || before.rustdeskId != after.rustdeskId
-        || before.rustdeskPassword != after.rustdeskPassword;
+        || before.fullScreenOnConnect != after.fullScreenOnConnect;
 }
 
 std::wstring profileCopyText(const Profile &profile)
@@ -62,7 +58,5 @@ std::wstring profileCopyText(const Profile &profile)
             text += L"\r\n";
         text += line;
     }
-    if (text.empty())
-        text = profile.rustdeskId;
     return text;
 }

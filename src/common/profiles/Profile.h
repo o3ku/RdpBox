@@ -20,21 +20,16 @@ struct Profile
     // Tried in order after host:port when that fails; each is "host" or "host:port"
     // (port defaults to 3389, IPv6 in brackets: "[::1]:3389").
     std::vector<std::wstring> extraAddresses;
-    // RustDesk fallback: empty id disables it. Used after every address failed,
-    // or as the only candidate when the profile has no address at all.
-    std::wstring rustdeskId;
-    std::wstring rustdeskPassword;
 
     static Profile create()
     {
         return {};
     }
 
-    // A profile needs a name and something to connect to: an address, a
-    // RustDesk id (tunnel-only), or both.
+    // A profile needs a name and an address to connect to.
     bool isValid() const
     {
-        return !name.empty() && (!host.empty() || !rustdeskId.empty());
+        return !name.empty() && !host.empty();
     }
 
 };
@@ -54,23 +49,6 @@ inline bool profileNamesEqual(const std::wstring &left, const std::wstring &righ
     return true;
 }
 
-// A RustDesk ID is whatever the relay knows the peer by: 9-10 digits on the
-// public server, but self-hosted servers use shorter or custom alphanumeric
-// IDs, so accept any non-empty ID without spaces. The dialogs and the
-// tunnel itself must agree on this, or Test tunnel enables for an ID the
-// tunnel then refuses.
-inline bool isValidRustDeskId(const std::wstring &text)
-{
-    const auto notSpace = [](wchar_t c) { return std::iswspace(c) == 0; };
-    const auto first = std::find_if(text.begin(), text.end(), notSpace);
-    const auto last = std::find_if(text.rbegin(), text.rend(), notSpace).base();
-    if (first >= last)
-        return false;
-    return std::all_of(first, last, [](wchar_t c) {
-        return std::iswalnum(c) != 0 || c == L'-' || c == L'_';
-    });
-}
-
 struct ProfileAddress
 {
     std::wstring host;
@@ -88,8 +66,8 @@ std::vector<ProfileAddress> profileAddresses(const Profile &profile);
 
 // The address list as editable lines, one address per line in connection
 // order (the first line is host:port, the rest are extraAddresses). The
-// profile dialogs edit addresses in this form; an empty profile (tunnel-only)
-// yields no lines.
+// profile dialogs edit addresses in this form; a profile without an
+// address yields no lines.
 std::vector<std::wstring> profileAddressLines(const Profile &profile);
 
 struct ProfileAddressListParse

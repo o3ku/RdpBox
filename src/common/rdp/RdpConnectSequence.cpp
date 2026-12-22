@@ -30,24 +30,14 @@ void ConnectSequence::reset(const Profile &profile)
 {
     m_entries.clear();
     m_index = 0;
-    m_tunnelPort = 0;
     m_settings = { profile.username, profile.password, profile.domain,
-                   profile.clipboardEnabled, profile.ignoreCertificate,
-                   profile.rustdeskId, profile.rustdeskPassword };
+                   profile.clipboardEnabled, profile.ignoreCertificate };
 
     for (const ProfileAddress &address : profileAddresses(profile)) {
         ConnectCandidate candidate;
         candidate.label = formatProfileAddress(address.host, address.port);
         candidate.host = address.host;
         candidate.port = address.port;
-        m_entries.push_back({ std::move(candidate), CandidateOutcome::Pending, {} });
-    }
-    // The tunnel is the last candidate, or the only one for a profile with
-    // no address at all (reachable only through the RustDesk relay).
-    if (!profile.rustdeskId.empty()) {
-        ConnectCandidate candidate;
-        candidate.label = L"RustDesk " + profile.rustdeskId;
-        candidate.tunnel = true;
         m_entries.push_back({ std::move(candidate), CandidateOutcome::Pending, {} });
     }
 }
@@ -72,12 +62,6 @@ const ConnectCandidate *ConnectSequence::current() const
     return exhausted() ? nullptr : &m_entries[m_index].candidate;
 }
 
-bool ConnectSequence::currentIsTunnel() const
-{
-    const ConnectCandidate *candidate = current();
-    return candidate && candidate->tunnel && candidate->host.empty();
-}
-
 void ConnectSequence::markConnecting()
 {
     if (!exhausted())
@@ -91,7 +75,6 @@ bool ConnectSequence::noteFailure(const std::string &errorText)
     m_entries[m_index].outcome = CandidateOutcome::Failed;
     m_entries[m_index].error = errorText;
     ++m_index;
-    m_tunnelPort = 0;
     // The same credentials go to every address, so a refused logon would be
     // refused everywhere; retrying it only risks locking the account.
     // FreeRDP reports it as ERRCONNECT_AUTH_FAILED.
@@ -106,15 +89,6 @@ void ConnectSequence::noteConnected()
     if (exhausted())
         return;
     m_entries[m_index].outcome = CandidateOutcome::Connected;
-}
-
-void ConnectSequence::resolveTunnel(int loopbackPort)
-{
-    if (exhausted())
-        return;
-    m_tunnelPort = loopbackPort;
-    m_entries[m_index].candidate.host = loopbackPort > 0 ? L"127.0.0.1" : L"";
-    m_entries[m_index].candidate.port = loopbackPort;
 }
 
 std::wstring ConnectSequence::overlayText() const
@@ -140,7 +114,7 @@ std::wstring ConnectSequence::overlayText() const
         out += L"  ";
         out += entry.candidate.label;
         if (entry.outcome == CandidateOutcome::Connecting) {
-            out += entry.candidate.tunnel && m_tunnelPort == 0 ? L"  opening tunnel" : L"  connecting";
+            out += L"  connecting";
         } else if (entry.outcome == CandidateOutcome::Failed) {
             const std::wstring error = trimmedForOverlay(entry.error);
             out += L"  ";

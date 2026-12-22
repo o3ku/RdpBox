@@ -51,8 +51,8 @@ int main()
     }
 
     {
-        const auto state = ui::tabContextMenuState(0, 0, true, false, true, true);
-        assert(state.copyAddressText == L"Copy RustDesk ID");
+        const auto state = ui::tabContextMenuState(0, 0, true, false, true);
+        assert(state.copyAddressText == L"Copy Address");
     }
 
     {

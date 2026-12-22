@@ -100,7 +100,6 @@ BEGIN_MESSAGE_MAP(CRdpSessionView, CWnd)
     ON_MESSAGE(CRdpSessionView::WM_APP_RDP_FRAME, &CRdpSessionView::OnRdpFrameUpdated)
     ON_MESSAGE(CRdpSessionView::WM_APP_RDP_CURSOR, &CRdpSessionView::OnRdpCursorUpdated)
     ON_MESSAGE(CRdpSessionView::WM_APP_RDP_CERT, &CRdpSessionView::OnRdpCertRequest)
-    ON_MESSAGE(CRdpSessionView::WM_APP_TUNNEL_READY, &CRdpSessionView::OnTunnelReady)
 END_MESSAGE_MAP()
 
 CRdpSessionView::CRdpSessionView() = default;
@@ -337,17 +336,6 @@ void CRdpSessionView::startProcess()
     m_resolutionRecovery.reset();
     m_reconnecting = false;
 
-    // The RustDesk candidate is the only one that needs work before FreeRDP
-    // can be pointed at it: a loopback port that forwards through the relay.
-    // That handshake waits on the network for up to its timeout per step, so
-    // it runs on a worker and resumes here when the port is ready.
-    if (m_sequence.currentIsTunnel()) {
-        m_sequence.markConnecting();
-        showOverlay(m_sequence.overlayText().c_str());
-        beginTunnelCandidate();
-        return;
-    }
-
     m_sequence.markConnecting();
     showOverlay(m_sequence.overlayText().c_str());
 
@@ -368,61 +356,11 @@ void CRdpSessionView::startProcess()
 void CRdpSessionView::showSequenceFinished()
 {
     m_connectSequenceActive = false;
-    if (m_tunnel)
-        m_tunnel->close();
     m_lastDisconnectError.clear();
     showOverlay(m_sequence.overlayText().c_str());
     releaseCursorHandle();
     Invalidate(FALSE);
 }
-void CRdpSessionView::beginTunnelCandidate()
-{
-    // The attempt owns its tunnel while the handshake runs, so nothing on the
-    // UI thread touches the tunnel object until the result arrives.
-    auto attempt = std::make_shared<TunnelAttempt>();
-    attempt->generation = m_processGeneration;
-    attempt->tunnel = rdp::makeRustDeskTunnel();
-    m_tunnelAttempt = attempt;
-    const HWND hwnd = GetSafeHwnd();
-    const rdp::RustDeskTunnelSpec spec{ m_sequence.settings().rustdeskId, m_sequence.settings().rustdeskPassword };
-    std::thread([hwnd, attempt, spec] {
-        attempt->port = attempt->tunnel->open(spec, attempt->error);
-        auto *payload = new std::shared_ptr<TunnelAttempt>(attempt);
-        if (!::PostMessageW(hwnd, CRdpSessionView::WM_APP_TUNNEL_READY, 0, reinterpret_cast<LPARAM>(payload))) {
-            delete payload;   // the view is gone; the tunnel closes with the attempt
-            attempt->tunnel->close();
-        }
-    }).detach();
-}
-
-LRESULT CRdpSessionView::OnTunnelReady(WPARAM, LPARAM attemptPtr)
-{
-    const std::unique_ptr<std::shared_ptr<TunnelAttempt>> holder(
-        reinterpret_cast<std::shared_ptr<TunnelAttempt> *>(attemptPtr));
-    if (!holder || !*holder)
-        return 0;
-    TunnelAttempt &attempt = **holder;
-    m_tunnelAttempt.reset();
-    // A stop() or a newer attempt invalidated this one: its tunnel goes away
-    // here, on the UI thread, now that the worker is done with it.
-    if (attempt.generation != m_processGeneration || !m_connectSequenceActive) {
-        attempt.tunnel->close();
-        return 0;
-    }
-    if (attempt.port <= 0) {
-        attempt.tunnel->close();
-        if (m_sequence.noteFailure(attempt.error) && m_connectSequenceActive)
-            startProcess();
-        else
-            showSequenceFinished();
-        return 0;
-    }
-    m_tunnel = std::move(attempt.tunnel);
-    m_sequence.resolveTunnel(attempt.port);
-    startProcess();
-    return 0;
-}
-
 void CRdpSessionView::stopProcess(bool showDisconnectedOverlay)
 {
     // SessionManager destroys the HWND before the view object goes away, so
@@ -444,8 +382,6 @@ void CRdpSessionView::stopProcess(bool showDisconnectedOverlay)
         clearProcessCallbacks();
     }
 
-    if (m_tunnel)
-        m_tunnel->close();
     m_connectSequenceActive = false;
 
     ++m_processGeneration;
