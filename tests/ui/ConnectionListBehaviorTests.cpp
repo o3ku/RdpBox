@@ -101,13 +101,98 @@ int main()
     }
 
     {
-        assert(keyboardMoveDeltaForConnectionList(true, false, false, true, false).value() == -1);
-        assert(keyboardMoveDeltaForConnectionList(true, false, false, false, true).value() == 1);
-        assert(!keyboardMoveDeltaForConnectionList(false, false, false, true, false).has_value());
-        assert(!keyboardMoveDeltaForConnectionList(true, true, false, true, false).has_value());
-        assert(!keyboardMoveDeltaForConnectionList(true, false, true, true, false).has_value());
-        assert(!keyboardMoveDeltaForConnectionList(true, false, false, false, false).has_value());
-        assert(!keyboardMoveDeltaForConnectionList(true, false, false, true, true).has_value());
+        // Reorder moved to Ctrl+Alt+Up/Down; Ctrl+Up/Down moves only the
+        // current row now.
+        assert(reorderDeltaForConnectionList(true, true, false, true, false).value() == -1);
+        assert(reorderDeltaForConnectionList(true, true, false, false, true).value() == 1);
+        assert(!reorderDeltaForConnectionList(true, false, false, true, false).has_value());
+        assert(!reorderDeltaForConnectionList(false, true, false, true, false).has_value());
+        assert(!reorderDeltaForConnectionList(true, true, true, true, false).has_value());
+        assert(!reorderDeltaForConnectionList(true, true, false, false, false).has_value());
+        assert(!reorderDeltaForConnectionList(true, true, false, true, true).has_value());
+    }
+
+    {
+        using Key = ConnectionListKey;
+        using Action = ConnectionListKeyAction;
+        const auto action = [](Key key, bool ctrl, bool alt, bool shift, bool search) {
+            return connectionListKeyAction(key, ctrl, alt, shift, search);
+        };
+
+        // List focus.
+        assert(action(Key::Down, false, false, false, false) == Action::SingleSelectMove);
+        assert(action(Key::Down, true, false, false, false) == Action::MoveCurrentOnly);
+        assert(action(Key::Up, false, false, true, false) == Action::ExtendSelection);
+        assert(action(Key::Down, true, false, true, false) == Action::ExtendSelection);
+        assert(action(Key::Down, true, true, false, false) == Action::ReorderProfile);
+        assert(action(Key::Down, false, true, false, false) == Action::None);
+        assert(action(Key::Home, false, false, false, false) == Action::SingleSelectMove);
+        assert(action(Key::End, true, false, false, false) == Action::SingleSelectMove);
+        assert(action(Key::End, false, false, true, false) == Action::ExtendSelection);
+        assert(action(Key::PageDown, false, false, false, false) == Action::SingleSelectMove);
+        assert(action(Key::PageUp, false, false, true, false) == Action::ExtendSelection);
+        assert(action(Key::PageDown, true, false, false, false) == Action::None);
+        assert(action(Key::SelectAll, true, false, false, false) == Action::SelectAllVisible);
+        assert(action(Key::Other, true, false, false, false) == Action::None);
+
+        // Search focus: text-editing keys stay, the rest act on the list.
+        assert(action(Key::Down, true, false, false, true) == Action::MoveCurrentOnly);
+        assert(action(Key::Down, false, false, true, true) == Action::ExtendSelection);
+        assert(action(Key::PageDown, false, false, false, true) == Action::SingleSelectMove);
+        assert(action(Key::SelectAll, true, false, false, true) == Action::None);
+        assert(action(Key::Home, false, false, false, true) == Action::None);
+        assert(action(Key::End, true, false, false, true) == Action::None);
+        assert(action(Key::Down, true, true, false, true) == Action::None);
+    }
+
+    {
+        assert(clampedConnectionListRow(2, 5, 1) == 3);
+        assert(clampedConnectionListRow(4, 5, 1) == 4);
+        assert(clampedConnectionListRow(0, 5, -1) == 0);
+        assert(clampedConnectionListRow(3, 5, 10) == 4);
+        assert(clampedConnectionListRow(1, 5, -10) == 0);
+        assert(clampedConnectionListRow(-1, 5, 1) == 0);
+        assert(clampedConnectionListRow(-1, 5, -1) == 4);
+        assert(clampedConnectionListRow(0, 0, 1) == -1);
+
+        assert((connectionListRangeRows(2, 4, 6) == std::vector<int>{2, 3, 4}));
+        assert((connectionListRangeRows(4, 2, 6) == std::vector<int>{2, 3, 4}));
+        assert((connectionListRangeRows(0, 99, 3) == std::vector<int>{0, 1, 2}));
+        assert(connectionListRangeRows(0, 1, 0).empty());
+    }
+
+    {
+        // Shift+Down three times from row 1, then Shift+Up once: the
+        // anchor stays at 1 and the range shrinks back to 1..3.
+        ConnectionListShiftSelection state;
+        auto step = extendConnectionListSelection(state, 1, 10, 2);
+        assert(step && step->targetRow == 2);
+        assert((step->selectedRows == std::vector<int>{1, 2}));
+        state = step->state;
+        step = extendConnectionListSelection(state, 2, 10, 3);
+        assert(step && (step->selectedRows == std::vector<int>{1, 2, 3}));
+        state = step->state;
+        step = extendConnectionListSelection(state, 3, 10, 4);
+        assert(step && (step->selectedRows == std::vector<int>{1, 2, 3, 4}));
+        state = step->state;
+        step = extendConnectionListSelection(state, 4, 10, 3);
+        assert(step && step->targetRow == 3);
+        assert((step->selectedRows == std::vector<int>{1, 2, 3}));
+        state = step->state;
+
+        // Crossing the anchor flips the range to the other side.
+        step = extendConnectionListSelection(state, 3, 10, 0);
+        assert(step && (step->selectedRows == std::vector<int>{0, 1}));
+        state = step->state;
+
+        // A current row that is not the previous target (click, plain
+        // move, filter change) starts a fresh anchor there.
+        step = extendConnectionListSelection(state, 7, 10, 8);
+        assert(step && (step->selectedRows == std::vector<int>{7, 8}));
+        assert(step->state.anchorRow == 7);
+
+        assert(!extendConnectionListSelection(state, -1, 10, 0).has_value());
+        assert(!extendConnectionListSelection(state, 0, 0, 0).has_value());
     }
 
     {

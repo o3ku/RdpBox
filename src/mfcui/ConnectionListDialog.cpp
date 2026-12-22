@@ -65,11 +65,33 @@ ConnectionListDialog::~ConnectionListDialog() = default;
 
 BOOL ConnectionListDialog::PreTranslateMessage(MSG *msg)
 {
-    if (msg && msg->message == WM_KEYDOWN && !m_draggingList) {
-        if (msg->wParam == VK_UP && moveCurrentSelectionBy(-1))
+    // WM_SYSKEYDOWN included so Ctrl+Alt+Up/Down (reorder) is seen;
+    // only keys the classifier claims are swallowed, Alt+F4 and friends
+    // fall through untouched.
+    if (msg && (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) && !m_draggingList) {
+        const bool controlDown = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        const bool altDown = (::GetKeyState(VK_MENU) & 0x8000) != 0;
+        const bool shiftDown = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
+
+        ConnectionListKey key = ConnectionListKey::Other;
+        switch (msg->wParam) {
+        case VK_UP: key = ConnectionListKey::Up; break;
+        case VK_DOWN: key = ConnectionListKey::Down; break;
+        case VK_HOME: key = ConnectionListKey::Home; break;
+        case VK_END: key = ConnectionListKey::End; break;
+        case VK_PRIOR: key = ConnectionListKey::PageUp; break;
+        case VK_NEXT: key = ConnectionListKey::PageDown; break;
+        case 'A': key = ConnectionListKey::SelectAll; break;
+        default: break;
+        }
+        if (key != ConnectionListKey::Other
+            && handleListKey(key, controlDown, altDown, shiftDown)) {
             return TRUE;
-        if (msg->wParam == VK_DOWN && moveCurrentSelectionBy(1))
-            return TRUE;
+        }
+
+        if (msg->message != WM_KEYDOWN)
+            return CDialogEx::PreTranslateMessage(msg);
+
         if (msg->wParam == VK_ESCAPE && searchHasText()) {
             clearSearchFilter();
             return TRUE;
@@ -80,9 +102,7 @@ BOOL ConnectionListDialog::PreTranslateMessage(MSG *msg)
         // key-down also keeps WM_CHAR from being generated. Note this
         // overrides Space-as-button-activation while a button has focus.
         if (msg->wParam == VK_SPACE) {
-            const bool hasModifiers = (::GetKeyState(VK_CONTROL) & 0x8000) != 0
-                || (::GetKeyState(VK_MENU) & 0x8000) != 0
-                || (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            const bool hasModifiers = controlDown || altDown || shiftDown;
             if (!hasModifiers) {
                 const bool isAutoRepeat = (msg->lParam & (1L << 30)) != 0;
                 if (shouldToggleSelectionOnSpace(hasModifiers, true, isAutoRepeat))
@@ -433,6 +453,7 @@ void ConnectionListDialog::refreshList(const std::vector<Profile> &profiles)
         return;
 
     m_currentProfiles = profiles;
+    m_shiftSelection = {};
     list->SetRedraw(FALSE);
     list->DeleteAllItems();
 
@@ -830,6 +851,14 @@ bool ConnectionListDialog::isListFocused() const
     return list && list->GetSafeHwnd() && focus && focus->GetSafeHwnd() == list->GetSafeHwnd();
 }
 
+bool ConnectionListDialog::isSearchFocused() const
+{
+    CWnd *search = GetDlgItem(IDC_CONNECTION_SEARCH);
+    CWnd *focus = CWnd::GetFocus();
+    return search && search->GetSafeHwnd() && focus
+        && focus->GetSafeHwnd() == search->GetSafeHwnd();
+}
+
 std::vector<std::wstring> ConnectionListDialog::visibleSelectedNames() const
 {
     std::vector<std::wstring> names;
@@ -874,6 +903,30 @@ void ConnectionListDialog::drawDragInsertMarker(CDC &dc, CListCtrl &list) const
     dc.FillRect(&lineRect, &brush);
 }
 
+int ConnectionListDialog::currentRowIndex(CListCtrl &list) const
+{
+    int currentIndex = list.GetNextItem(-1, LVNI_FOCUSED);
+    if (currentIndex < 0)
+        currentIndex = list.GetSelectionMark();
+    if (currentIndex < 0) {
+        POSITION pos = list.GetFirstSelectedItemPosition();
+        if (pos)
+            currentIndex = list.GetNextSelectedItem(pos);
+    }
+    return currentIndex;
+}
+
+void ConnectionListDialog::setCurrentRowOnly(CListCtrl &list, int row)
+{
+    // Focused state and selection mark move; LVIS_SELECTED is untouched,
+    // so a Space-built multi-selection survives Ctrl+Up/Down.
+    for (int i = 0; i < list.GetItemCount(); ++i)
+        list.SetItemState(i, 0, LVIS_FOCUSED);
+    list.SetItemState(row, LVIS_FOCUSED, LVIS_FOCUSED);
+    list.SetSelectionMark(row);
+    list.EnsureVisible(row, FALSE);
+}
+
 bool ConnectionListDialog::moveCurrentSelectionBy(int delta)
 {
     if (delta == 0)
@@ -883,26 +936,12 @@ bool ConnectionListDialog::moveCurrentSelectionBy(int delta)
     if (!list || list->GetItemCount() <= 0)
         return false;
 
-    int currentIndex = list->GetSelectionMark();
-    if (currentIndex < 0) {
-        POSITION pos = list->GetFirstSelectedItemPosition();
-        if (pos)
-            currentIndex = list->GetNextSelectedItem(pos);
-    }
-    const std::optional<int> targetIndex =
-        targetSelectionIndex(currentIndex, static_cast<int>(m_currentProfiles.size()), delta);
+    const std::optional<int> targetIndex = targetSelectionIndex(
+        currentRowIndex(*list), static_cast<int>(m_currentProfiles.size()), delta);
     if (!targetIndex.has_value())
         return false;
 
-    for (int i = 0; i < list->GetItemCount(); ++i)
-        list->SetItemState(i, 0, LVIS_SELECTED | LVIS_FOCUSED);
-
-    list->SetItemState(*targetIndex,
-                       LVIS_SELECTED | LVIS_FOCUSED,
-                       LVIS_SELECTED | LVIS_FOCUSED);
-    list->SetSelectionMark(*targetIndex);
-    list->EnsureVisible(*targetIndex, FALSE);
-    updateButtonStates();
+    selectSingleRow(*targetIndex);
     return true;
 }
 
@@ -922,4 +961,103 @@ void ConnectionListDialog::toggleCurrentRowSelection()
     // even if the notification is coalesced.
     list->SetItemState(currentIndex, selected ? 0 : LVIS_SELECTED, LVIS_SELECTED);
     updateButtonStates();
+}
+
+bool ConnectionListDialog::moveSelectedProfileBy(int delta)
+{
+    const std::vector<int> indices = selectedIndices();
+    if (!m_repo || indices.size() != 1)
+        return false;
+
+    const int currentRow = indices.front();
+    const std::optional<int> targetRow =
+        targetSelectionIndex(currentRow, static_cast<int>(m_currentProfiles.size()), delta);
+    if (!targetRow.has_value())
+        return false;
+
+    const std::wstring movedName = m_currentProfiles[static_cast<std::size_t>(currentRow)].name;
+    const int insertIndex = delta > 0 ? *targetRow + 1 : *targetRow;
+    if (!m_repo->moveProfile(movedName, repositoryTargetIndexForVisibleInsertIndex(insertIndex)))
+        return false;
+
+    refreshList(m_repo->search(m_searchText.GetString()));
+    selectProfilesByName({movedName});
+    return true;
+}
+
+bool ConnectionListDialog::handleListKey(ConnectionListKey key,
+                                         bool controlDown,
+                                         bool altDown,
+                                         bool shiftDown)
+{
+    const ConnectionListKeyAction action =
+        connectionListKeyAction(key, controlDown, altDown, shiftDown, isSearchFocused());
+    if (action == ConnectionListKeyAction::None)
+        return false;
+
+    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
+    if (!list)
+        return true;
+
+    const int itemCount = list->GetItemCount();
+    const int currentRow = currentRowIndex(*list);
+    const int pageSize = std::max(1, list->GetCountPerPage());
+
+    // Target row for navigation actions. Up/Down single-select keeps
+    // the old no-clamp behavior (at the edge nothing changes, including
+    // a multi-selection); page and edge moves clamp onto the list.
+    int delta = 0;
+    bool clampTarget = true;
+    switch (key) {
+    case ConnectionListKey::Up: delta = -1; clampTarget = false; break;
+    case ConnectionListKey::Down: delta = 1; clampTarget = false; break;
+    case ConnectionListKey::PageUp: delta = -pageSize; break;
+    case ConnectionListKey::PageDown: delta = pageSize; break;
+    default: break;
+    }
+    const int targetRow = key == ConnectionListKey::Home ? 0
+        : key == ConnectionListKey::End                ? itemCount - 1
+        : clampTarget ? clampedConnectionListRow(currentRow, itemCount, delta)
+                      : currentRow + delta;
+
+    switch (action) {
+    case ConnectionListKeyAction::SingleSelectMove:
+        if (targetRow >= 0 && targetRow < itemCount)
+            selectSingleRow(targetRow);
+        break;
+    case ConnectionListKeyAction::MoveCurrentOnly:
+        if (targetRow >= 0 && targetRow < itemCount)
+            setCurrentRowOnly(*list, targetRow);
+        break;
+    case ConnectionListKeyAction::ExtendSelection: {
+        const auto result =
+            extendConnectionListSelection(m_shiftSelection, currentRow, itemCount, targetRow);
+        if (result.has_value()) {
+            m_shiftSelection = result->state;
+            for (int i = 0; i < itemCount; ++i)
+                list->SetItemState(i, 0, LVIS_SELECTED);
+            for (int row : result->selectedRows)
+                list->SetItemState(row, LVIS_SELECTED, LVIS_SELECTED);
+            setCurrentRowOnly(*list, result->targetRow);
+            updateButtonStates();
+        }
+        break;
+    }
+    case ConnectionListKeyAction::SelectAllVisible:
+        for (int i = 0; i < itemCount; ++i)
+            list->SetItemState(i, LVIS_SELECTED, LVIS_SELECTED);
+        updateButtonStates();
+        break;
+    case ConnectionListKeyAction::ReorderProfile: {
+        const std::optional<int> reorderDelta = reorderDeltaForConnectionList(
+            controlDown, altDown, shiftDown,
+            key == ConnectionListKey::Up, key == ConnectionListKey::Down);
+        if (reorderDelta.has_value())
+            moveSelectedProfileBy(*reorderDelta);
+        break;
+    }
+    case ConnectionListKeyAction::None:
+        break;
+    }
+    return true;
 }

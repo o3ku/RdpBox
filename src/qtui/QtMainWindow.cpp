@@ -34,6 +34,7 @@ QColor activeThemeOutlineColor();                    // QtMain.cpp (global)
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -489,6 +490,20 @@ void toggleCurrentItemSelection(QListWidget *list)
         item->setSelected(!item->isSelected());
 }
 
+ConnectionListKey connectionListKeyForQtKey(int qtKey)
+{
+    switch (qtKey) {
+    case Qt::Key_Up: return ConnectionListKey::Up;
+    case Qt::Key_Down: return ConnectionListKey::Down;
+    case Qt::Key_Home: return ConnectionListKey::Home;
+    case Qt::Key_End: return ConnectionListKey::End;
+    case Qt::Key_PageUp: return ConnectionListKey::PageUp;
+    case Qt::Key_PageDown: return ConnectionListKey::PageDown;
+    case Qt::Key_A: return ConnectionListKey::SelectAll;
+    default: return ConnectionListKey::Other;
+    }
+}
+
 class ProfileListWidget final : public QListWidget
 {
 public:
@@ -516,6 +531,80 @@ public:
         m_activateCallback = std::move(callback);
     }
 
+    void resetShiftSelection()
+    {
+        m_shiftSelection = {};
+    }
+
+    // Shared by the list's own keyPressEvent and the search box event
+    // filter, so both scopes get identical semantics from the common
+    // classifier. Returns true when the key was claimed.
+    bool handleListKey(ConnectionListKey key,
+                       bool controlDown,
+                       bool altDown,
+                       bool shiftDown,
+                       bool searchFocused)
+    {
+        const ConnectionListKeyAction action =
+            connectionListKeyAction(key, controlDown, altDown, shiftDown, searchFocused);
+        if (action == ConnectionListKeyAction::None)
+            return false;
+
+        const int itemCount = count();
+        const int currentRow = currentIndex().row();
+
+        int delta = 0;
+        bool clampTarget = true;
+        switch (key) {
+        case ConnectionListKey::Up: delta = -1; clampTarget = false; break;
+        case ConnectionListKey::Down: delta = 1; clampTarget = false; break;
+        case ConnectionListKey::PageUp: delta = -pageRowCount(); break;
+        case ConnectionListKey::PageDown: delta = pageRowCount(); break;
+        default: break;
+        }
+        const int targetRow = key == ConnectionListKey::Home ? 0
+            : key == ConnectionListKey::End                ? itemCount - 1
+            : clampTarget ? clampedConnectionListRow(currentRow, itemCount, delta)
+                          : currentRow + delta;
+
+        switch (action) {
+        case ConnectionListKeyAction::SingleSelectMove:
+            if (targetRow >= 0 && targetRow < itemCount)
+                selectSingleRow(targetRow);
+            break;
+        case ConnectionListKeyAction::MoveCurrentOnly:
+            if (targetRow >= 0 && targetRow < itemCount)
+                setCurrentRowOnly(targetRow);
+            break;
+        case ConnectionListKeyAction::ExtendSelection: {
+            const auto result =
+                extendConnectionListSelection(m_shiftSelection, currentRow, itemCount, targetRow);
+            if (result.has_value() && !result->selectedRows.empty()) {
+                m_shiftSelection = result->state;
+                const QItemSelection range(model()->index(result->selectedRows.front(), 0),
+                                           model()->index(result->selectedRows.back(), 0));
+                selectionModel()->select(range, QItemSelectionModel::ClearAndSelect);
+                setCurrentRowOnly(result->targetRow);
+            }
+            break;
+        }
+        case ConnectionListKeyAction::SelectAllVisible:
+            selectAll();
+            break;
+        case ConnectionListKeyAction::ReorderProfile: {
+            const std::optional<int> reorderDelta = reorderDeltaForConnectionList(
+                controlDown, altDown, shiftDown,
+                key == ConnectionListKey::Up, key == ConnectionListKey::Down);
+            if (reorderDelta.has_value() && m_keyboardMoveCallback)
+                m_keyboardMoveCallback(*reorderDelta);
+            break;
+        }
+        case ConnectionListKeyAction::None:
+            break;
+        }
+        return true;
+    }
+
 protected:
     void keyPressEvent(QKeyEvent *event) override
     {
@@ -533,22 +622,13 @@ protected:
                 event->accept();
                 return;
             }
-        }
 
-        if (event && event->modifiers() == Qt::NoModifier) {
-            QListWidget::keyPressEvent(event);
-            return;
-        }
-
-        if (event) {
             const Qt::KeyboardModifiers modifiers = event->modifiers();
-            const std::optional<int> delta = keyboardMoveDeltaForConnectionList(
-                modifiers.testFlag(Qt::ControlModifier),
-                modifiers.testFlag(Qt::AltModifier),
-                modifiers.testFlag(Qt::ShiftModifier),
-                event->key() == Qt::Key_Up,
-                event->key() == Qt::Key_Down);
-            if (delta.has_value() && m_keyboardMoveCallback && m_keyboardMoveCallback(*delta)) {
+            if (handleListKey(connectionListKeyForQtKey(event->key()),
+                              modifiers.testFlag(Qt::ControlModifier),
+                              modifiers.testFlag(Qt::AltModifier),
+                              modifiers.testFlag(Qt::ShiftModifier),
+                              false)) {
                 event->accept();
                 return;
             }
@@ -591,6 +671,36 @@ protected:
     }
 
 private:
+    int pageRowCount() const
+    {
+        int rowHeight = 0;
+        if (QListWidgetItem *item = currentItem())
+            rowHeight = visualItemRect(item).height();
+        if (rowHeight <= 0 && count() > 0)
+            rowHeight = sizeHintForRow(0);
+        if (rowHeight <= 0)
+            return 1;
+        return std::max(1, viewport()->height() / rowHeight);
+    }
+
+    // Current row moves, selection set untouched. setCurrentItem would
+    // rewrite the selection, so go through the selection model with
+    // NoUpdate.
+    void setCurrentRowOnly(int row)
+    {
+        selectionModel()->setCurrentIndex(model()->index(row, 0),
+                                          QItemSelectionModel::NoUpdate);
+        if (QListWidgetItem *item = this->item(row))
+            scrollToItem(item);
+    }
+
+    void selectSingleRow(int row)
+    {
+        setCurrentRowOnly(row);
+        selectionModel()->select(model()->index(row, 0),
+                                 QItemSelectionModel::ClearAndSelect);
+    }
+
     int dropInsertIndex(const QPoint &point) const
     {
         if (count() <= 0)
@@ -618,6 +728,7 @@ private:
     DropCallback m_dropCallback;
     KeyboardMoveCallback m_keyboardMoveCallback;
     ActivateCallback m_activateCallback;
+    ConnectionListShiftSelection m_shiftSelection;
     int m_dragSourceRow = -1;
 };
 }
@@ -684,12 +795,24 @@ bool QtMainWindow::eventFilter(QObject *object, QEvent *event)
     // Space toggles the current row even while typing in search, so it
     // never lands in the search text. Modified Space is left alone.
     // Scoped to the search box and list only: Space in a session tab
-    // must still reach the remote desktop.
+    // must still reach the remote desktop. The navigation batch shares
+    // this scope; the classifier keeps Ctrl+A and Home/End for the
+    // search text itself.
     if (object == m_searchEdit && event && event->type() == QEvent::KeyPress) {
         auto *key = static_cast<QKeyEvent *>(event);
         if (key->key() == Qt::Key_Space && key->modifiers() == Qt::NoModifier) {
             if (shouldToggleSelectionOnSpace(false, true, key->isAutoRepeat()))
                 toggleCurrentItemSelection(m_profileList);
+            return true;
+        }
+        auto *profileList = static_cast<ProfileListWidget *>(m_profileList);
+        const Qt::KeyboardModifiers modifiers = key->modifiers();
+        if (profileList
+            && profileList->handleListKey(connectionListKeyForQtKey(key->key()),
+                                          modifiers.testFlag(Qt::ControlModifier),
+                                          modifiers.testFlag(Qt::AltModifier),
+                                          modifiers.testFlag(Qt::ShiftModifier),
+                                          true)) {
             return true;
         }
     }
@@ -1241,6 +1364,8 @@ void QtMainWindow::refreshProfileList(bool allowSelectionFallback)
     const std::vector<int> retainedRows =
         retainedSelectionRowsForProfiles(profiles, previousSelection, allowSelectionFallback);
 
+    if (auto *profileList = static_cast<ProfileListWidget *>(m_profileList))
+        profileList->resetShiftSelection();
     m_profileList->clear();
     for (const Profile &profile : profiles) {
         auto *item = new QListWidgetItem(m_profileList);

@@ -69,11 +69,83 @@ bool shouldToggleSelectionOnSpace(bool hasKeyboardModifiers,
                                   bool isSpaceKey,
                                   bool isAutoRepeat);
 
-std::optional<int> keyboardMoveDeltaForConnectionList(bool controlDown,
-                                                      bool altDown,
-                                                      bool shiftDown,
-                                                      bool upKey,
-                                                      bool downKey);
+// Ctrl+Alt+Up/Down reorders the single selected profile. Plain
+// Ctrl+Up/Down used to do this in the Qt front end; it now moves only
+// the current row (see connectionListKeyAction), matching Explorer.
+std::optional<int> reorderDeltaForConnectionList(bool controlDown,
+                                                  bool altDown,
+                                                  bool shiftDown,
+                                                  bool upKey,
+                                                  bool downKey);
+
+// Keyboard batch for the connection list. Both front ends map their
+// native keys onto ConnectionListKey and let this classifier decide,
+// so the semantics (including what the search box keeps) stay identical.
+enum class ConnectionListKey
+{
+    Other,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    SelectAll // Ctrl+A, already decoded by the front end
+};
+
+enum class ConnectionListKeyAction
+{
+    None,            // not ours: let the focused control handle it
+    SingleSelectMove, // move current row, selection becomes that row only
+    MoveCurrentOnly,  // move current row, selection set untouched (Ctrl+Up/Down)
+    ExtendSelection,  // Shift+navigation: select anchor..target range
+    SelectAllVisible, // Ctrl+A outside the search box
+    ReorderProfile    // Ctrl+Alt+Up/Down, list focus only
+};
+
+// Search-box focus keeps the keys that edit text: Ctrl+A (select text)
+// and Home/End (caret). Ctrl+Up/Down, Shift+Up/Down and PageUp/PageDown
+// have no text-editing use in a single-line search box, so they act on
+// the list even while typing.
+ConnectionListKeyAction connectionListKeyAction(ConnectionListKey key,
+                                                bool controlDown,
+                                                bool altDown,
+                                                bool shiftDown,
+                                                bool searchFocused);
+
+// Row after moving delta from current, clamped to the list. Returns -1
+// for an empty list. An invalid current row lands on the first row when
+// moving down and on the last row when moving up.
+int clampedConnectionListRow(int currentRow, int itemCount, int delta);
+
+// Inclusive anchor..target range, ascending, clamped to the list.
+std::vector<int> connectionListRangeRows(int anchorRow, int targetRow, int itemCount);
+
+// Shift-selection anchor state. The anchor is the current row when a
+// Shift+navigation sequence starts; it stays fixed while the target
+// moves, so reversing direction shrinks the range and crossing the
+// anchor flips it (Explorer semantics). The selection becomes exactly
+// the anchor..target range. A sequence is recognized by the current
+// row still being the previous target; any other move or click makes
+// the next Shift+navigation start a fresh anchor at the current row.
+struct ConnectionListShiftSelection
+{
+    int anchorRow = -1;
+    int targetRow = -1;
+};
+
+struct ConnectionListShiftSelectionResult
+{
+    int targetRow = -1;
+    std::vector<int> selectedRows;
+    ConnectionListShiftSelection state;
+};
+
+std::optional<ConnectionListShiftSelectionResult> extendConnectionListSelection(
+    const ConnectionListShiftSelection &state,
+    int currentRow,
+    int itemCount,
+    int targetRow);
 
 std::vector<int> retainedSelectionRowsForProfiles(
     const std::vector<Profile> &visibleProfiles,

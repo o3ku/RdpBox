@@ -103,18 +103,105 @@ bool shouldToggleSelectionOnSpace(bool hasKeyboardModifiers,
     return isSpaceKey && !hasKeyboardModifiers && !isAutoRepeat;
 }
 
-std::optional<int> keyboardMoveDeltaForConnectionList(bool controlDown,
-                                                      bool altDown,
-                                                      bool shiftDown,
-                                                      bool upKey,
-                                                      bool downKey)
+std::optional<int> reorderDeltaForConnectionList(bool controlDown,
+                                                  bool altDown,
+                                                  bool shiftDown,
+                                                  bool upKey,
+                                                  bool downKey)
 {
-    if (!controlDown || altDown || shiftDown)
+    if (!controlDown || !altDown || shiftDown)
         return std::nullopt;
     if (upKey == downKey)
         return std::nullopt;
 
     return upKey ? -1 : 1;
+}
+
+ConnectionListKeyAction connectionListKeyAction(ConnectionListKey key,
+                                                bool controlDown,
+                                                bool altDown,
+                                                bool shiftDown,
+                                                bool searchFocused)
+{
+    switch (key) {
+    case ConnectionListKey::Up:
+    case ConnectionListKey::Down:
+        if (controlDown && altDown && !shiftDown)
+            return searchFocused ? ConnectionListKeyAction::None
+                                 : ConnectionListKeyAction::ReorderProfile;
+        if (altDown)
+            return ConnectionListKeyAction::None;
+        if (shiftDown)
+            return ConnectionListKeyAction::ExtendSelection;
+        if (controlDown)
+            return ConnectionListKeyAction::MoveCurrentOnly;
+        return ConnectionListKeyAction::SingleSelectMove;
+    case ConnectionListKey::Home:
+    case ConnectionListKey::End:
+        // Caret movement in the search box; the list keeps these.
+        if (altDown || searchFocused)
+            return ConnectionListKeyAction::None;
+        return shiftDown ? ConnectionListKeyAction::ExtendSelection
+                         : ConnectionListKeyAction::SingleSelectMove;
+    case ConnectionListKey::PageUp:
+    case ConnectionListKey::PageDown:
+        if (altDown || controlDown)
+            return ConnectionListKeyAction::None;
+        return shiftDown ? ConnectionListKeyAction::ExtendSelection
+                         : ConnectionListKeyAction::SingleSelectMove;
+    case ConnectionListKey::SelectAll:
+        // Ctrl+A selects the search text while typing.
+        if (!controlDown || altDown || shiftDown || searchFocused)
+            return ConnectionListKeyAction::None;
+        return ConnectionListKeyAction::SelectAllVisible;
+    case ConnectionListKey::Other:
+        return ConnectionListKeyAction::None;
+    }
+    return ConnectionListKeyAction::None;
+}
+
+int clampedConnectionListRow(int currentRow, int itemCount, int delta)
+{
+    if (itemCount <= 0)
+        return -1;
+    if (currentRow < 0 || currentRow >= itemCount)
+        return delta < 0 ? itemCount - 1 : 0;
+
+    return std::clamp(currentRow + delta, 0, itemCount - 1);
+}
+
+std::vector<int> connectionListRangeRows(int anchorRow, int targetRow, int itemCount)
+{
+    std::vector<int> rows;
+    if (itemCount <= 0)
+        return rows;
+
+    const int first = std::clamp(std::min(anchorRow, targetRow), 0, itemCount - 1);
+    const int last = std::clamp(std::max(anchorRow, targetRow), 0, itemCount - 1);
+    for (int row = first; row <= last; ++row)
+        rows.push_back(row);
+    return rows;
+}
+
+std::optional<ConnectionListShiftSelectionResult> extendConnectionListSelection(
+    const ConnectionListShiftSelection &state,
+    int currentRow,
+    int itemCount,
+    int targetRow)
+{
+    if (itemCount <= 0 || currentRow < 0 || currentRow >= itemCount)
+        return std::nullopt;
+
+    const bool continuing = state.anchorRow >= 0 && state.anchorRow < itemCount
+        && state.targetRow == currentRow;
+    const int anchorRow = continuing ? state.anchorRow : currentRow;
+    const int clampedTarget = std::clamp(targetRow, 0, itemCount - 1);
+
+    ConnectionListShiftSelectionResult result;
+    result.targetRow = clampedTarget;
+    result.selectedRows = connectionListRangeRows(anchorRow, clampedTarget, itemCount);
+    result.state = {anchorRow, clampedTarget};
+    return result;
 }
 
 std::vector<int> retainedSelectionRowsForProfiles(
