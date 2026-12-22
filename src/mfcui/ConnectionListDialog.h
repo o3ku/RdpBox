@@ -81,6 +81,7 @@ private:
     std::vector<std::wstring> visibleSelectedNames() const;
     void drawDragInsertMarker(CDC &dc, CListCtrl &list) const;
     bool moveCurrentSelectionBy(int delta);
+    void toggleCurrentRowSelection();
 
     ProfileRepository *m_repo = nullptr;
     SessionStatesProvider m_statesProvider;

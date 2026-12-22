@@ -61,6 +61,14 @@ std::vector<std::wstring> connectableProfileNamesForSelection(
 
 bool shouldActivateConnectionListSelection(bool hasKeyboardModifiers, bool isEnterKey);
 
+// Space toggles the current row's selection in the connection list instead
+// of reaching the search box, so search text can no longer contain spaces.
+// Modified Space (Ctrl/Alt/Shift/...) keeps its original meaning, and
+// auto-repeat from holding the key toggles only once.
+bool shouldToggleSelectionOnSpace(bool hasKeyboardModifiers,
+                                  bool isSpaceKey,
+                                  bool isAutoRepeat);
+
 std::optional<int> keyboardMoveDeltaForConnectionList(bool controlDown,
                                                       bool altDown,
                                                       bool shiftDown,

@@ -94,6 +94,13 @@ int main()
     }
 
     {
+        assert(shouldToggleSelectionOnSpace(false, true, false));
+        assert(!shouldToggleSelectionOnSpace(true, true, false));
+        assert(!shouldToggleSelectionOnSpace(false, false, false));
+        assert(!shouldToggleSelectionOnSpace(false, true, true));
+    }
+
+    {
         assert(keyboardMoveDeltaForConnectionList(true, false, false, true, false).value() == -1);
         assert(keyboardMoveDeltaForConnectionList(true, false, false, false, true).value() == 1);
         assert(!keyboardMoveDeltaForConnectionList(false, false, false, true, false).has_value());

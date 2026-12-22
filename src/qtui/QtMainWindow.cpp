@@ -479,6 +479,16 @@ bool monitorInfoForScreen(const QScreen *screen, RECT &monitorRect, RECT &workAr
 }
 #endif
 
+// Space toggles the current row without touching other rows or moving
+// the current row. itemSelectionChanged drives the action refresh.
+void toggleCurrentItemSelection(QListWidget *list)
+{
+    if (!list)
+        return;
+    if (QListWidgetItem *item = list->currentItem())
+        item->setSelected(!item->isSelected());
+}
+
 class ProfileListWidget final : public QListWidget
 {
 public:
@@ -514,6 +524,12 @@ protected:
             if (shouldActivateConnectionListSelection(event->modifiers() != Qt::NoModifier, isEnterKey)
                 && m_activateCallback) {
                 m_activateCallback();
+                event->accept();
+                return;
+            }
+            if (event->key() == Qt::Key_Space && event->modifiers() == Qt::NoModifier) {
+                if (shouldToggleSelectionOnSpace(false, true, event->isAutoRepeat()))
+                    toggleCurrentItemSelection(this);
                 event->accept();
                 return;
             }
@@ -663,6 +679,18 @@ bool QtMainWindow::eventFilter(QObject *object, QEvent *event)
                 closeSessionTab(index);
                 return true;
             }
+        }
+    }
+    // Space toggles the current row even while typing in search, so it
+    // never lands in the search text. Modified Space is left alone.
+    // Scoped to the search box and list only: Space in a session tab
+    // must still reach the remote desktop.
+    if (object == m_searchEdit && event && event->type() == QEvent::KeyPress) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Space && key->modifiers() == Qt::NoModifier) {
+            if (shouldToggleSelectionOnSpace(false, true, key->isAutoRepeat()))
+                toggleCurrentItemSelection(m_profileList);
+            return true;
         }
     }
     // F2 edits, Delete removes, matching the MFC connection list. Only
@@ -932,6 +960,7 @@ void QtMainWindow::buildUi()
 
     m_profileList->setContextMenuPolicy(Qt::CustomContextMenu);
     m_profileList->installEventFilter(this);
+    m_searchEdit->installEventFilter(this);
     connect(m_profileList, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         QListWidgetItem *item = m_profileList->itemAt(pos);
         if (!item)

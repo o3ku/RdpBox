@@ -74,6 +74,22 @@ BOOL ConnectionListDialog::PreTranslateMessage(MSG *msg)
             clearSearchFilter();
             return TRUE;
         }
+        // Space toggles the current row wherever focus is in this dialog
+        // (search box included), so it never lands in the search text.
+        // Modified Space keeps its original meaning. Swallowing the
+        // key-down also keeps WM_CHAR from being generated. Note this
+        // overrides Space-as-button-activation while a button has focus.
+        if (msg->wParam == VK_SPACE) {
+            const bool hasModifiers = (::GetKeyState(VK_CONTROL) & 0x8000) != 0
+                || (::GetKeyState(VK_MENU) & 0x8000) != 0
+                || (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            if (!hasModifiers) {
+                const bool isAutoRepeat = (msg->lParam & (1L << 30)) != 0;
+                if (shouldToggleSelectionOnSpace(hasModifiers, true, isAutoRepeat))
+                    toggleCurrentRowSelection();
+                return TRUE;
+            }
+        }
         if (isListFocused()) {
             if (msg->wParam == VK_DELETE) {
                 OnDeleteClicked();
@@ -888,4 +904,22 @@ bool ConnectionListDialog::moveCurrentSelectionBy(int delta)
     list->EnsureVisible(*targetIndex, FALSE);
     updateButtonStates();
     return true;
+}
+
+void ConnectionListDialog::toggleCurrentRowSelection()
+{
+    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
+    if (!list)
+        return;
+
+    const int currentIndex = list->GetNextItem(-1, LVNI_FOCUSED);
+    if (currentIndex < 0)
+        return;
+
+    const bool selected = (list->GetItemState(currentIndex, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+    // SetItemState sends LVN_ITEMCHANGED, which refreshes button states
+    // via OnItemChanged; update explicitly as well so the state is right
+    // even if the notification is coalesced.
+    list->SetItemState(currentIndex, selected ? 0 : LVIS_SELECTED, LVIS_SELECTED);
+    updateButtonStates();
 }

@@ -96,6 +96,13 @@ bool shouldActivateConnectionListSelection(bool hasKeyboardModifiers, bool isEnt
     return isEnterKey && !hasKeyboardModifiers;
 }
 
+bool shouldToggleSelectionOnSpace(bool hasKeyboardModifiers,
+                                  bool isSpaceKey,
+                                  bool isAutoRepeat)
+{
+    return isSpaceKey && !hasKeyboardModifiers && !isAutoRepeat;
+}
+
 std::optional<int> keyboardMoveDeltaForConnectionList(bool controlDown,
                                                       bool altDown,
                                                       bool shiftDown,
