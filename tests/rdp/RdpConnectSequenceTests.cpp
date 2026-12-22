@@ -32,9 +32,14 @@ int main()
     assert(seq.current()->host == L"10.0.0.8" && seq.current()->port == 3390);
 
     // The overlay lists every candidate, the current one as connecting, and no hint yet.
+    // Non-last candidates get the shorter TCP connect budget.
+    assert(seq.currentConnectTimeoutMs() == 8000);
     seq.markConnecting();
     std::wstring text = seq.overlayText();
     assert(text.find(L"\x25CB  10.0.0.8:3390  connecting") != std::wstring::npos);
+    // With an elapsed readout the wait is visible, not hang-like.
+    assert(seq.overlayText(7).find(L"connecting... 7s") != std::wstring::npos);
+    assert(seq.overlayText(0).find(L"connecting... 0s") != std::wstring::npos);
     assert(text.find(L"\x2022  pc.example.com") != std::wstring::npos);
     assert(text.find(L"\x2022  192.168.1.20") != std::wstring::npos);
     assert(text.find(L"reconnect") == std::wstring::npos);
@@ -56,6 +61,7 @@ int main()
     assert(!seq.exhausted());
     assert(seq.current()->label == L"192.168.1.20");
     assert(seq.current()->host == L"192.168.1.20" && seq.current()->port == 3389);
+    assert(seq.currentConnectTimeoutMs() == 15000); // last candidate: full budget
 
     seq.markConnecting();
     text = seq.overlayText();

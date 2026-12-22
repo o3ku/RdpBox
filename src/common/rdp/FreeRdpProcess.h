@@ -55,7 +55,8 @@ public:
                const std::wstring &username,
                const std::wstring &password,
                int width = 0,
-               int height = 0);
+               int height = 0,
+               int connectTimeoutMs = 15000);
     void stop();
 
     State state() const;

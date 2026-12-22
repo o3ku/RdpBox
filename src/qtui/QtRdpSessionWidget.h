@@ -16,6 +16,7 @@
 #include <QPixmap>
 #include <QWidget>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -128,6 +129,9 @@ private:
     QTimer *m_mouseMoveTimer = nullptr;
     QTimer *m_resizeTimer = nullptr;
     QTimer *m_recoveryTimer = nullptr;
+    // Refreshes the connecting overlay's elapsed-seconds readout.
+    QTimer *m_connectElapsedTimer = nullptr;
+    std::chrono::steady_clock::time_point m_connectStartedAt{};
     bool m_reconnecting = false;
     // A reconnect this widget started before the previous attempt reached
     // Running. It only settles the overlay; whether a resume may start

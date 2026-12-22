@@ -61,6 +61,14 @@ const ConnectCandidate *ConnectSequence::current() const
     return exhausted() ? nullptr : &m_entries[m_index].candidate;
 }
 
+int ConnectSequence::currentConnectTimeoutMs() const
+{
+    constexpr int kFallbackCandidateTimeoutMs = 8000;
+    constexpr int kLastCandidateTimeoutMs = 15000;
+    return (m_index + 1 < m_entries.size()) ? kFallbackCandidateTimeoutMs
+                                            : kLastCandidateTimeoutMs;
+}
+
 void ConnectSequence::markConnecting()
 {
     if (!exhausted())
@@ -90,7 +98,7 @@ void ConnectSequence::noteConnected()
     m_entries[m_index].outcome = CandidateOutcome::Connected;
 }
 
-std::wstring ConnectSequence::overlayText() const
+std::wstring ConnectSequence::overlayText(int elapsedSeconds) const
 {
     std::wstring out;
     for (std::size_t i = 0; i < m_entries.size(); ++i) {
@@ -114,6 +122,11 @@ std::wstring ConnectSequence::overlayText() const
         out += entry.candidate.label;
         if (entry.outcome == CandidateOutcome::Connecting) {
             out += L"  connecting";
+            if (elapsedSeconds >= 0) {
+                out += L"... ";
+                out += std::to_wstring(elapsedSeconds);
+                out += L"s";
+            }
         } else if (entry.outcome == CandidateOutcome::Failed) {
             const std::wstring error = trimmedForOverlay(entry.error);
             out += L"  ";

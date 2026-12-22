@@ -157,6 +157,20 @@ QtRdpSessionWidget::QtRdpSessionWidget(Profile profile, QWidget *parent)
     connect(m_recoveryTimer, &QTimer::timeout, this, [this]() {
         handleRecoveryTimer();
     });
+    m_connectElapsedTimer = new QTimer(this);
+    m_connectElapsedTimer->setInterval(1000);
+    connect(m_connectElapsedTimer, &QTimer::timeout, this, [this]() {
+        if (!m_connectSequenceActive) {
+            m_connectElapsedTimer->stop();
+            return;
+        }
+        const int elapsed = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::steady_clock::now() - m_connectStartedAt)
+                .count());
+        m_overlayText = QString::fromStdWString(m_sequence.overlayText(elapsed));
+        update();
+    });
     bindProcessCallbacks();
 }
 
@@ -201,13 +215,17 @@ void QtRdpSessionWidget::connectToCandidate()
     const SizeI size = viewSize();
     updateState(FreeRdpProcess::State::Starting);
     m_sequence.markConnecting();
-    m_overlayText = QString::fromStdWString(m_sequence.overlayText());
+    m_connectStartedAt = std::chrono::steady_clock::now();
+    m_overlayText = QString::fromStdWString(m_sequence.overlayText(0));
+    if (m_connectElapsedTimer)
+        m_connectElapsedTimer->start();
     m_process->start(candidate->host,
                      candidate->port,
                      m_sequence.settings().username,
                      m_sequence.settings().password,
                      size.width,
-                     size.height);
+                     size.height,
+                     m_sequence.currentConnectTimeoutMs());
 }
 
 void QtRdpSessionWidget::onCandidateFailed()
@@ -219,6 +237,8 @@ void QtRdpSessionWidget::onCandidateFailed()
     }
     // Every candidate failed: keep the per-address errors and the click hint on screen.
     m_connectSequenceActive = false;
+    if (m_connectElapsedTimer)
+        m_connectElapsedTimer->stop();
     m_overlayText = QString::fromStdWString(m_sequence.overlayText());
     update();
 }
@@ -543,6 +563,8 @@ void QtRdpSessionWidget::clearProcessCallbacks()
 void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay)
 {
     m_connectSequenceActive = false;
+    if (m_connectElapsedTimer)
+        m_connectElapsedTimer->stop();
     if (!m_process)
         return;
 
@@ -600,6 +622,8 @@ void QtRdpSessionWidget::updateState(FreeRdpProcess::State state)
     }
     if (state == FreeRdpProcess::State::Running) {
         m_connectSequenceActive = false;
+        if (m_connectElapsedTimer)
+            m_connectElapsedTimer->stop();
         m_sequence.noteConnected();
         if (m_process && m_frameGate.active) {
             const auto info = m_process->connectionInfo();

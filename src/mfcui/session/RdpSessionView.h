@@ -2,6 +2,7 @@
 
 #include <afxwin.h>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -109,6 +110,7 @@ protected:
 private:
     friend struct RdpCursorLifecycleTestAccess;
     static constexpr UINT_PTR kMouseMoveTimerId = 2;
+    static constexpr UINT_PTR kConnectElapsedTimerId = 4;
 
     struct ProcessBinding
     {
@@ -178,6 +180,9 @@ private:
     // True while attempts are still being stepped through; a Finished while
     // this is set means "that address failed", not "the session ended".
     bool m_connectSequenceActive = false;
+    // When the current candidate started connecting; drives the overlay's
+    // elapsed-seconds readout, refreshed by kConnectElapsedTimerId.
+    std::chrono::steady_clock::time_point m_connectStartedAt{};
     rdp::session_view::FrameGateState m_frameGate;
     uint64_t m_cachedFrameGeneration = 0;
     FrameBuffer m_cachedFrame;

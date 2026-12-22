@@ -316,7 +316,9 @@ void CRdpSessionView::startProcess()
     m_reconnecting = false;
 
     m_sequence.markConnecting();
-    showOverlay(m_sequence.overlayText().c_str());
+    m_connectStartedAt = std::chrono::steady_clock::now();
+    showOverlay(m_sequence.overlayText(0).c_str());
+    SetTimer(kConnectElapsedTimerId, 1000, nullptr);
 
     const SizeI viewSize = currentViewSize();
     m_process->start(candidate->host,
@@ -324,7 +326,8 @@ void CRdpSessionView::startProcess()
                      m_sequence.settings().username,
                      m_sequence.settings().password,
                      viewSize.width,
-                     viewSize.height);
+                     viewSize.height,
+                     m_sequence.currentConnectTimeoutMs());
 }
 
 // All candidates failed: the overlay keeps the per-address errors and gains the
@@ -332,6 +335,7 @@ void CRdpSessionView::startProcess()
 void CRdpSessionView::showSequenceFinished()
 {
     m_connectSequenceActive = false;
+    KillTimer(kConnectElapsedTimerId);
     m_lastDisconnectError.clear();
     showOverlay(m_sequence.overlayText().c_str());
     releaseCursorHandle();
@@ -345,6 +349,7 @@ void CRdpSessionView::stopProcess(bool showDisconnectedOverlay)
     if (GetSafeHwnd()) {
         KillTimer(kResizeTimerId);
         KillTimer(kResumeRecoveryTimerId);
+        KillTimer(kConnectElapsedTimerId);
         if (m_mouseState.pointerMoveTimerActive()) {
             KillTimer(kMouseMoveTimerId);
             m_mouseState.setPointerMoveTimerActive(false);
@@ -409,6 +414,7 @@ void CRdpSessionView::onStateChanged(FreeRdpProcess::State state)
         m_reconnectInFlight = false;
         m_connected = true;
         m_connectSequenceActive = false;
+        KillTimer(kConnectElapsedTimerId);
         m_sequence.noteConnected();
         if (m_process && m_frameGate.active) {
             auto info = m_process->connectionInfo();
@@ -712,6 +718,19 @@ void CRdpSessionView::OnTimer(UINT_PTR timerId)
         m_resolutionRecovery.reset();
         m_resumeRecovery.onTimeout();
         syncRecoveryTimer();
+        return;
+    }
+
+    if (timerId == kConnectElapsedTimerId) {
+        if (!m_connectSequenceActive) {
+            KillTimer(kConnectElapsedTimerId);
+            return;
+        }
+        const int elapsed = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::steady_clock::now() - m_connectStartedAt)
+                .count());
+        showOverlay(m_sequence.overlayText(elapsed).c_str());
         return;
     }
 

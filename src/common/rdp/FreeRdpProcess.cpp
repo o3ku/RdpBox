@@ -271,7 +271,8 @@ void FreeRdpProcess::start(const std::wstring &host,
                            const std::wstring &username,
                            const std::wstring &password,
                            int width,
-                           int height)
+                           int height,
+                           int connectTimeoutMs)
 {
     stop();
 
@@ -327,6 +328,11 @@ void FreeRdpProcess::start(const std::wstring &host,
         // Windows client host that must first disconnect the user's other session
         // (mstsc left open) takes longer than that and reports an activation timeout.
         freerdp_settings_set_uint32(settings, FreeRDP_TcpAckTimeout, 20000) &&
+        // Explicit TCP connect budget (FreeRDP default is 15 s): the caller
+        // shortens it for fallback candidates so a dead address does not
+        // stall the chain. Clamp so a bad value cannot disable the timeout.
+        freerdp_settings_set_uint32(settings, FreeRDP_TcpConnectTimeout,
+                                    static_cast<UINT32>(std::clamp(connectTimeoutMs, 1000, 60000))) &&
         freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, TRUE);
 
     if (configured) {
