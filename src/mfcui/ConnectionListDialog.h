@@ -78,9 +78,15 @@ private:
     void clearSearchFilter();
     bool searchHasText() const;
     bool isListFocused() const;
+    bool isSearchFocused() const;
     std::vector<std::wstring> visibleSelectedNames() const;
     void drawDragInsertMarker(CDC &dc, CListCtrl &list) const;
     bool moveCurrentSelectionBy(int delta);
+    void toggleCurrentRowSelection();
+    int currentRowIndex(CListCtrl &list) const;
+    void setCurrentRowOnly(CListCtrl &list, int row);
+    bool handleListKey(ConnectionListKey key, bool controlDown, bool altDown, bool shiftDown);
+    bool moveSelectedProfileBy(int delta);
 
     ProfileRepository *m_repo = nullptr;
     SessionStatesProvider m_statesProvider;
@@ -96,6 +102,7 @@ private:
     FlatButton m_btnDuplicate;
     FlatButton m_btnDelete;
     FlatButton m_btnConnect;
+    ConnectionListShiftSelection m_shiftSelection;
     bool m_draggingList = false;
     int m_dragSourceIndex = -1;
     int m_dragInsertIndex = -1;
