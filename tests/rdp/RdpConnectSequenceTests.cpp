@@ -49,7 +49,8 @@ int main()
     assert(seq.noteFailure("ERRCONNECT_CONNECT_FAILED: no route to host"));
     assert(seq.current()->label == L"pc.example.com");
     text = seq.overlayText();
-    assert(text.find(L"\x2715  10.0.0.8:3390  ERRCONNECT_CONNECT_FAILED: no route to host") != std::wstring::npos);
+    assert(text.find(L"\x2715  10.0.0.8:3390  Connection failed") != std::wstring::npos);
+    assert(text.find(L"(ERRCONNECT_CONNECT_FAILED)") != std::wstring::npos);
     assert(seq.current()->label == L"pc.example.com");
     text = seq.overlayText();
     assert(text.find(L"\x25CB") == std::wstring::npos); // nothing marked connecting until asked
@@ -97,7 +98,7 @@ int main()
         assert(!auth.noteFailure("ERRCONNECT_AUTH_FAILED: Logon failed."));
         assert(auth.exhausted());
         const std::wstring t = auth.overlayText();
-        assert(t.find(L"\x2715  10.0.0.8:3390  ERRCONNECT_AUTH_FAILED: Logon failed.") != std::wstring::npos);
+        assert(t.find(L"\x2715  10.0.0.8:3390  Authentication failed") != std::wstring::npos);
         assert(t.find(L"\x2022  pc.example.com") != std::wstring::npos);   // never tried
         assert(t.find(L"reconnect") != std::wstring::npos);
     }

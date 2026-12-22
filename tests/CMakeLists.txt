@@ -414,6 +414,16 @@ target_include_directories(RdpSessionViewBehaviorTests PRIVATE
 
 add_test(NAME RdpSessionViewBehaviorTests COMMAND RdpSessionViewBehaviorTests)
 
+add_executable(RdpErrorTextTests
+    rdp/RdpErrorTextTests.cpp
+)
+
+target_include_directories(RdpErrorTextTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_test(NAME RdpErrorTextTests COMMAND RdpErrorTextTests)
+
 add_executable(RdpSessionMouseStateTests
     rdp/RdpSessionMouseStateTests.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpSessionMouseState.cpp

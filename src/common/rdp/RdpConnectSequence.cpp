@@ -1,5 +1,7 @@
 #include "RdpConnectSequence.h"
 
+#include "common/rdp/RdpErrorText.h"
+
 #include <algorithm>
 
 namespace rdp
@@ -86,6 +88,8 @@ bool ConnectSequence::noteFailure(const std::string &errorText)
     // refused everywhere; retrying it only risks locking the account.
     // FreeRDP reports it as ERRCONNECT_AUTH_FAILED.
     if (errorText.find("ERRCONNECT_AUTH_FAILED") != std::string::npos
+        || errorText.find("ERRCONNECT_AUTHENTICATION_FAILED") != std::string::npos
+        || errorText.find("ERRCONNECT_LOGON_FAILURE") != std::string::npos
         || errorText.find("Logon failed") != std::string::npos)
         m_index = m_entries.size();
     return !exhausted();
@@ -128,7 +132,7 @@ std::wstring ConnectSequence::overlayText(int elapsedSeconds) const
                 out += L"s";
             }
         } else if (entry.outcome == CandidateOutcome::Failed) {
-            const std::wstring error = trimmedForOverlay(entry.error);
+            const std::wstring error = trimmedForOverlay(humanizeRdpError(entry.error));
             out += L"  ";
             out += error.empty() ? L"failed" : error;
         }

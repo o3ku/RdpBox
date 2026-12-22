@@ -126,6 +126,7 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/RdpReconnectInteraction.h
     common/rdp/RdpConnectSequence.h
     common/rdp/RdpConnectSequence.cpp
+    common/rdp/RdpErrorText.h
     common/rdp/RdpReservedShortcutTracker.h
     common/rdp/RdpReservedShortcutTracker.cpp
     common/rdp/RdpSessionKeyboardState.h
