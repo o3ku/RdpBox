@@ -2157,11 +2157,12 @@ void QtMainWindow::startBackgroundUpdateDownload()
             }, Qt::QueuedConnection);
         };
 
+        // Download + SHA-256 integrity gate in one call: refuse to execute
+        // anything that does not match the release's SHA256SUMS entry, and
+        // let a corrupt mirror copy fall through to the next source.
         const bool success = !targetPath.empty()
-            && updater::downloadReleaseAsset(release, targetPath, error, progressCallback, cancellation.get())
-            // Integrity gate: refuse to execute anything that does not match
-            // the release's published SHA256SUMS entry.
-            && updater::verifyDownloadedAssetSha256(L"o3ku", L"RdpBox", release.assetName, targetPath, error);
+            && updater::downloadAndVerifyReleaseAsset(L"o3ku", L"RdpBox", release, targetPath,
+                                                      error, progressCallback, cancellation.get());
 
         if (!target)
             return;

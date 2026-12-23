@@ -259,8 +259,11 @@ void MainWindow::startBackgroundUpdateDownload()
                            static_cast<WPARAM>(progress),
                            static_cast<LPARAM>(generation));
         };
-        if (!targetPath.empty() && updater::downloadReleaseAsset(release, targetPath, error, progressCallback)
-            && updater::verifyDownloadedAssetSha256(L"o3ku", L"RdpBox", release.assetName, targetPath, error)) {
+        // Download + SHA-256 gate in one call: a corrupt mirror copy falls
+        // through to the next source instead of failing the whole update.
+        if (!targetPath.empty()
+            && updater::downloadAndVerifyReleaseAsset(L"o3ku", L"RdpBox", release, targetPath,
+                                                      error, progressCallback)) {
             result->success = true;
         } else {
             result->success = false;
