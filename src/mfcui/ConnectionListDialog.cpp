@@ -423,8 +423,20 @@ void ConnectionListDialog::OnDuplicateClicked()
 
 void ConnectionListDialog::OnItemChanged(NMHDR *notify, LRESULT *result)
 {
-    UNREFERENCED_PARAMETER(notify);
     UNREFERENCED_PARAMETER(result);
+    // Repaint rows whose focused state flipped so the current-row marker
+    // (drawn in OnCustomDrawList) never lingers on the previous row.
+    if (notify) {
+        const auto *listView = reinterpret_cast<const NMLISTVIEW *>(notify);
+        if (listView->iItem >= 0 && (listView->uChanged & LVIF_STATE)
+            && ((listView->uOldState ^ listView->uNewState) & LVIS_FOCUSED)) {
+            if (CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST))) {
+                CRect itemRect;
+                if (list->GetItemRect(listView->iItem, &itemRect, LVIR_BOUNDS))
+                    list->InvalidateRect(itemRect, FALSE);
+            }
+        }
+    }
     updateButtonStates();
 }
 
@@ -675,19 +687,37 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         return;
     }
 
+    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
+    if (!list)
+        return;
+    const int itemIndex = static_cast<int>(customDraw->nmcd.dwItemSpec);
+    // The current (focused) row gets a permanent marker, focus or not:
+    // Space toggles selection from the search box, and without a visible
+    // current row the toggle looks like it did nothing (the row was
+    // pre-selected, so the first Space silently deselected it).
+    const bool isCurrentRow = itemIndex >= 0
+        && (list->GetItemState(itemIndex, LVIS_FOCUSED) & LVIS_FOCUSED) != 0;
+    const bool isDragSource = m_draggingList && itemIndex == m_dragSourceIndex;
+
     if (customDraw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
-        if (m_draggingList && static_cast<int>(customDraw->nmcd.dwItemSpec) == m_dragSourceIndex) {
+        if (isCurrentRow || isDragSource)
             *result = CDRF_NOTIFYPOSTPAINT;
+        return;
+    }
+
+    if (customDraw->nmcd.dwDrawStage == CDDS_ITEMPOSTPAINT) {
+        if (!isCurrentRow && !isDragSource)
             return;
-        }
+        CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
+        if (!dc)
+            return;
+        CRect itemRect;
+        if (list->GetItemRect(itemIndex, &itemRect, LVIR_BOUNDS))
+            dc->Draw3dRect(itemRect, RGB(0, 120, 215), RGB(0, 120, 215));
         return;
     }
 
     if (customDraw->nmcd.dwDrawStage != CDDS_POSTPAINT || !m_draggingList)
-        return;
-
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
         return;
 
     CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
@@ -695,13 +725,6 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         return;
 
     drawDragInsertMarker(*dc, *list);
-
-    if (static_cast<int>(customDraw->nmcd.dwItemSpec) == m_dragSourceIndex) {
-        CRect itemRect;
-        if (list->GetItemRect(m_dragSourceIndex, &itemRect, LVIR_BOUNDS)) {
-            dc->Draw3dRect(itemRect, RGB(0, 120, 215), RGB(0, 120, 215));
-        }
-    }
 }
 
 int ConnectionListDialog::insertIndexForScreenPoint(CPoint screenPoint) const
@@ -960,6 +983,9 @@ void ConnectionListDialog::toggleCurrentRowSelection()
     // via OnItemChanged; update explicitly as well so the state is right
     // even if the notification is coalesced.
     list->SetItemState(currentIndex, selected ? 0 : LVIS_SELECTED, LVIS_SELECTED);
+    CRect itemRect;
+    if (list->GetItemRect(currentIndex, &itemRect, LVIR_BOUNDS))
+        list->InvalidateRect(itemRect, FALSE);
     updateButtonStates();
 }
 

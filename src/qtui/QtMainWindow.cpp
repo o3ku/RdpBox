@@ -514,6 +514,10 @@ public:
     explicit ProfileListWidget(QWidget *parent = nullptr)
         : QListWidget(parent)
     {
+        // The current-row marker (paintEvent) must move with the current
+        // item even when selection does not change (Ctrl+Up/Down).
+        connect(this, &QListWidget::currentItemChanged, this,
+                [this](QListWidgetItem *, QListWidgetItem *) { viewport()->update(); });
     }
 
     void setDropCallback(DropCallback callback)
@@ -606,6 +610,28 @@ public:
     }
 
 protected:
+    // Permanent current-row marker, focus or not: Space toggles selection
+    // from the search box, and without a visible current row the toggle
+    // looks like it did nothing (the row was pre-selected, so the first
+    // Space silently deselected it). An outline, not a fill, so it cannot
+    // be confused with the selection highlight.
+    void paintEvent(QPaintEvent *event) override
+    {
+        QListWidget::paintEvent(event);
+        QListWidgetItem *item = currentItem();
+        if (!item)
+            return;
+        const QRect rect = visualItemRect(item);
+        if (!rect.isValid())
+            return;
+        QPainter painter(viewport());
+        QPen pen(palette().color(QPalette::Highlight));
+        pen.setWidth(2);
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(rect.adjusted(1, 1, -2, -2));
+    }
+
     void keyPressEvent(QKeyEvent *event) override
     {
         if (event) {
