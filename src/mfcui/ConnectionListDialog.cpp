@@ -1,7 +1,9 @@
 #include "ConnectionListDialog.h"
 
 #include "common/ui/ConnectionListBehavior.h"
+#include "DialogTheme.h"
 #include "ProfileEditDialog.h"
+#include "Win10Theme.h"
 
 #include "common/profiles/ProfileRepository.h"
 
@@ -11,8 +13,67 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <iterator>
 
 IMPLEMENT_DYNAMIC(ConnectionListDialog, CDialogEx)
+
+BEGIN_MESSAGE_MAP(ModernListHeader, CHeaderCtrl)
+    ON_WM_PAINT()
+    ON_WM_ERASEBKGND()
+END_MESSAGE_MAP()
+
+BOOL ModernListHeader::OnEraseBkgnd(CDC *dc)
+{
+    UNREFERENCED_PARAMETER(dc);
+    return TRUE;  // OnPaint fills everything
+}
+
+void ModernListHeader::OnPaint()
+{
+    CPaintDC dc(this);
+    CRect clientRect;
+    GetClientRect(&clientRect);
+    dc.FillSolidRect(clientRect, Win10Theme::kSurface);
+
+    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+    if (CFont *font = GetFont())
+        dc.SelectObject(font);
+    dc.SetBkMode(TRANSPARENT);
+    dc.SetTextColor(Win10Theme::kTextSubtle);
+
+    const int count = GetItemCount();
+    for (int i = 0; i < count; ++i) {
+        CRect itemRect;
+        if (!GetItemRect(i, &itemRect))
+            continue;
+        HDITEM item = {};
+        wchar_t text[128] = {};
+        item.mask = HDI_TEXT | HDI_FORMAT;
+        item.pszText = text;
+        item.cchTextMax = static_cast<int>(std::size(text));
+        if (!GetItem(i, &item))
+            continue;
+        CRect textRect(itemRect);
+        textRect.left += Win10Theme::scale(8, dpi);
+        textRect.right -= Win10Theme::scale(4, dpi);
+        dc.DrawTextW(text, &textRect,
+                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        if (i + 1 < count) {
+            CPen separator(PS_SOLID, 1, Win10Theme::kBorderSubtle);
+            CPen *oldPen = dc.SelectObject(&separator);
+            dc.MoveTo(itemRect.right - 1, itemRect.top + Win10Theme::scale(5, dpi));
+            dc.LineTo(itemRect.right - 1,
+                      itemRect.bottom - Win10Theme::scale(5, dpi));
+            dc.SelectObject(oldPen);
+        }
+    }
+
+    CPen bottom(PS_SOLID, 1, Win10Theme::kBorderSubtle);
+    CPen *oldPen = dc.SelectObject(&bottom);
+    dc.MoveTo(clientRect.left, clientRect.bottom - 1);
+    dc.LineTo(clientRect.right, clientRect.bottom - 1);
+    dc.SelectObject(oldPen);
+}
 
 namespace
 {
@@ -46,6 +107,7 @@ BEGIN_MESSAGE_MAP(ConnectionListDialog, CDialogEx)
     ON_WM_LBUTTONUP()
     ON_WM_TIMER()
     ON_WM_DESTROY()
+    ON_WM_CTLCOLOR()
 END_MESSAGE_MAP()
 
 ConnectionListDialog::ConnectionListDialog(ProfileRepository *repo,
@@ -129,6 +191,7 @@ void ConnectionListDialog::DoDataExchange(CDataExchange *dx)
 {
     CDialogEx::DoDataExchange(dx);
     DDX_Text(dx, IDC_CONNECTION_SEARCH, m_searchText);
+    DDX_Control(dx, IDC_CONNECTION_SEARCH, m_searchEdit);
     DDX_Control(dx, IDC_CONNECTION_NEW, m_btnNew);
     DDX_Control(dx, IDC_CONNECTION_EDIT, m_btnEdit);
     DDX_Control(dx, IDC_CONNECTION_DUPLICATE, m_btnDuplicate);
@@ -150,7 +213,8 @@ BOOL ConnectionListDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
 
-    EnableThemeDialogTexture(GetSafeHwnd(), ETDT_ENABLETAB);
+    DialogTheme::applyModernChrome(GetSafeHwnd());
+    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
 
     makeFlatOwnerDraw(m_btnNew);
     makeFlatOwnerDraw(m_btnEdit);
@@ -158,6 +222,9 @@ BOOL ConnectionListDialog::OnInitDialog()
     makeFlatOwnerDraw(m_btnDelete);
     makeFlatOwnerDraw(m_btnConnect);
     m_btnConnect.setDefault(true);
+    m_btnDelete.setDanger(true);
+
+    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
 
     CListCtrl *list = static_cast<CListCtrl*>(GetDlgItem(IDC_CONNECTION_LIST));
     if (list) {
@@ -167,7 +234,23 @@ BOOL ConnectionListDialog::OnInitDialog()
             | LVS_EX_DOUBLEBUFFER
             | LVS_EX_HEADERINALLVIEWS
             | LVS_EX_INFOTIP);
-        ::SetWindowTheme(list->GetSafeHwnd(), L"Explorer", nullptr);
+        // No Explorer theme: selection/row colors come from custom draw
+        // in Win10Theme colors, matching the main window.
+        ::SetWindowTheme(list->GetSafeHwnd(), L"", L"");
+        list->SetBkColor(Win10Theme::kSurface);
+        list->SetTextBkColor(CLR_NONE);
+        list->SetTextColor(Win10Theme::kText);
+        // Taller rows via a placeholder small image list (the list view
+        // sizes rows to it); no actual icons are shown.
+        if (m_rowHeightImages.Create(Win10Theme::scale(8, dpi), Win10Theme::scale(30, dpi),
+                                     ILC_COLOR32, 1, 0)) {
+            list->SetImageList(&m_rowHeightImages, LVSIL_SMALL);
+        }
+        if (CHeaderCtrl *header = list->GetHeaderCtrl()) {
+            m_listHeader.SubclassWindow(header->GetSafeHwnd());
+            header->SetWindowPos(nullptr, 0, 0, 0, Win10Theme::scale(26, dpi),
+                                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         list->InsertColumn(kColumnName, L"Name", LVCFMT_LEFT, kDefaultColumnWidths[kColumnName]);
         list->InsertColumn(kColumnHost, L"Host", LVCFMT_LEFT, kDefaultColumnWidths[kColumnHost]);
         list->InsertColumn(kColumnUser, L"User", LVCFMT_LEFT, kDefaultColumnWidths[kColumnUser]);
@@ -183,8 +266,8 @@ BOOL ConnectionListDialog::OnInitDialog()
         }
     }
 
-    if (CEdit *search = static_cast<CEdit *>(GetDlgItem(IDC_CONNECTION_SEARCH)))
-        search->SetCueBanner(L"Search profiles...", TRUE);
+    m_searchEdit.SetCueBanner(L"Search connections", TRUE);
+    m_searchEdit.applyIconMargin();
 
     if (m_repo)
         refreshList(m_repo->profiles());
@@ -194,6 +277,22 @@ BOOL ConnectionListDialog::OnInitDialog()
 
     updateButtonStates();
     return TRUE;
+}
+
+HBRUSH ConnectionListDialog::OnCtlColor(CDC *dc, CWnd *window, UINT ctlColor)
+{
+    if (ctlColor == CTLCOLOR_DLG || ctlColor == CTLCOLOR_BTN
+        || ctlColor == CTLCOLOR_STATIC) {
+        if (m_dialogBrush.GetSafeHandle())
+            return static_cast<HBRUSH>(m_dialogBrush.GetSafeHandle());
+    }
+    if (ctlColor == CTLCOLOR_EDIT && window
+        && window->GetSafeHwnd() == m_searchEdit.GetSafeHwnd()) {
+        dc->SetBkColor(Win10Theme::kSurface);
+        dc->SetTextColor(Win10Theme::kText);
+        return static_cast<HBRUSH>(::GetStockObject(WHITE_BRUSH));
+    }
+    return CDialogEx::OnCtlColor(dc, window, ctlColor);
 }
 
 void ConnectionListDialog::OnOK()
@@ -691,29 +790,95 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
     if (!list)
         return;
     const int itemIndex = static_cast<int>(customDraw->nmcd.dwItemSpec);
+    if (itemIndex < 0 || itemIndex >= list->GetItemCount())
+        return;
+    const UINT itemState = list->GetItemState(itemIndex, LVIS_SELECTED | LVIS_FOCUSED);
+    const bool isSelected = (itemState & LVIS_SELECTED) != 0;
     // The current (focused) row gets a permanent marker, focus or not:
     // Space toggles selection from the search box, and without a visible
     // current row the toggle looks like it did nothing (the row was
     // pre-selected, so the first Space silently deselected it).
-    const bool isCurrentRow = itemIndex >= 0
-        && (list->GetItemState(itemIndex, LVIS_FOCUSED) & LVIS_FOCUSED) != 0;
+    const bool isCurrentRow = (itemState & LVIS_FOCUSED) != 0;
     const bool isDragSource = m_draggingList && itemIndex == m_dragSourceIndex;
+    const COLORREF rowBackground =
+        isSelected ? Win10Theme::kAccentLight : Win10Theme::kSurface;
 
     if (customDraw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
-        if (isCurrentRow || isDragSource)
-            *result = CDRF_NOTIFYPOSTPAINT;
+        customDraw->clrText = Win10Theme::kText;
+        customDraw->clrTextBk = rowBackground;
+        *result = CDRF_NOTIFYSUBITEMDRAW | CDRF_NOTIFYPOSTPAINT;
         return;
     }
 
-    if (customDraw->nmcd.dwDrawStage == CDDS_ITEMPOSTPAINT) {
-        if (!isCurrentRow && !isDragSource)
+    if (customDraw->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM)) {
+        const int subItem = customDraw->iSubItem;
+        customDraw->clrText = subItem == kColumnName
+            ? Win10Theme::kText : Win10Theme::kTextSubtle;
+        customDraw->clrTextBk = rowBackground;
+        // Status cell is redrawn in postpaint with its dot; other cells
+        // keep the default text drawing.
+        *result = subItem == kColumnStatus ? CDRF_NOTIFYPOSTPAINT : CDRF_DODEFAULT;
+        return;
+    }
+
+    if (customDraw->nmcd.dwDrawStage == (CDDS_ITEMPOSTPAINT | CDDS_SUBITEM)) {
+        if (customDraw->iSubItem != kColumnStatus)
             return;
         CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
         if (!dc)
             return;
+        CRect cellRect;
+        if (!list->GetSubItemRect(itemIndex, kColumnStatus, LVIR_BOUNDS, cellRect))
+            return;
+        dc->FillSolidRect(cellRect, rowBackground);
+
+        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+        const CString status = list->GetItemText(itemIndex, kColumnStatus);
+        COLORREF dotColor = Win10Theme::kStatusDisconnected;
+        if (status == L"Connected")
+            dotColor = Win10Theme::kStatusConnected;
+        else if (status == L"Connecting...")
+            dotColor = Win10Theme::kStatusConnecting;
+
+        const int dotRadius = Win10Theme::scale(4, dpi);
+        const int dotCx = cellRect.left + Win10Theme::scale(10, dpi);
+        const int dotCy = cellRect.CenterPoint().y;
+        CBrush dotBrush(dotColor);
+        CPen dotPen(PS_SOLID, 1, dotColor);
+        CBrush *oldBrush = dc->SelectObject(&dotBrush);
+        CPen *oldPen = dc->SelectObject(&dotPen);
+        dc->Ellipse(dotCx - dotRadius, dotCy - dotRadius,
+                    dotCx + dotRadius, dotCy + dotRadius);
+        dc->SelectObject(oldPen);
+        dc->SelectObject(oldBrush);
+
+        CRect textRect(cellRect);
+        textRect.left = dotCx + dotRadius + Win10Theme::scale(6, dpi);
+        textRect.right -= Win10Theme::scale(4, dpi);
+        const int oldBkMode = dc->SetBkMode(TRANSPARENT);
+        const COLORREF oldText = dc->SetTextColor(Win10Theme::kTextSubtle);
+        dc->DrawTextW(status.IsEmpty() ? L"\u2014" : status.GetString(), &textRect,
+                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        dc->SetTextColor(oldText);
+        dc->SetBkMode(oldBkMode);
+        return;
+    }
+
+    if (customDraw->nmcd.dwDrawStage == CDDS_ITEMPOSTPAINT) {
+        CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
+        if (!dc)
+            return;
         CRect itemRect;
-        if (list->GetItemRect(itemIndex, &itemRect, LVIR_BOUNDS))
-            dc->Draw3dRect(itemRect, RGB(0, 120, 215), RGB(0, 120, 215));
+        if (!list->GetItemRect(itemIndex, &itemRect, LVIR_BOUNDS))
+            return;
+        // Hairline row separator under every row.
+        CPen separator(PS_SOLID, 1, Win10Theme::kBorderSubtle);
+        CPen *oldPen = dc->SelectObject(&separator);
+        dc->MoveTo(itemRect.left, itemRect.bottom - 1);
+        dc->LineTo(itemRect.right, itemRect.bottom - 1);
+        dc->SelectObject(oldPen);
+        if (isCurrentRow || isDragSource)
+            dc->Draw3dRect(itemRect, Win10Theme::kAccent, Win10Theme::kAccent);
         return;
     }
 

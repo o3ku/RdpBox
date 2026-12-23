@@ -21,6 +21,11 @@ constexpr COLORREF kTextSubtle = RGB(96, 96, 96);
 constexpr COLORREF kTextDisabled = RGB(160, 160, 160);
 constexpr COLORREF kCloseHover = RGB(232, 17, 35);
 constexpr COLORREF kCloseHoverText = RGB(255, 255, 255);
+constexpr COLORREF kDanger = RGB(179, 38, 30);
+constexpr COLORREF kDangerLight = RGB(253, 236, 234);
+constexpr COLORREF kStatusConnected = RGB(46, 158, 79);
+constexpr COLORREF kStatusConnecting = RGB(232, 163, 61);
+constexpr COLORREF kStatusDisconnected = RGB(160, 160, 160);
 
 // Dark titlebar palette
 constexpr COLORREF kCaptionBg = RGB(0, 0, 0);
@@ -31,6 +36,18 @@ constexpr COLORREF kCaptionTextSubtle = RGB(170, 170, 170);
 constexpr COLORREF kCaptionButtonHover = RGB(64, 64, 64);
 constexpr COLORREF kCaptionSeparator = RGB(70, 70, 70);
 constexpr COLORREF kCaptionTabActive80 = RGB(62, 48, 11);
+
+inline UINT dpiForWindow(HWND hwnd)
+{
+    const UINT dpi = hwnd ? ::GetDpiForWindow(hwnd) : 0;
+    return dpi ? dpi : 96;
+}
+
+// Scale a 96-dpi design value to the window's DPI.
+inline int scale(int value, UINT dpi)
+{
+    return ::MulDiv(value, static_cast<int>(dpi), 96);
+}
 
 inline HFONT createUiFont(int pointSize = 9)
 {

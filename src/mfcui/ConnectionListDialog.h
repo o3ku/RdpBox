@@ -7,13 +7,24 @@
 #include "common/profiles/Profile.h"
 #include "common/ui/ConnectionListBehavior.h"
 #include "mfcui/FlatButton.h"
+#include "mfcui/SearchEdit.h"
 
 #include <functional>
 #include <string>
 #include <vector>
 
 class ProfileRepository;
-class CImageList;
+
+// List header in the dialog's flat style: white, secondary-color text,
+// hairline bottom border instead of the themed raised buttons.
+class ModernListHeader : public CHeaderCtrl
+{
+protected:
+    afx_msg void OnPaint();
+    afx_msg BOOL OnEraseBkgnd(CDC *dc);
+
+    DECLARE_MESSAGE_MAP()
+};
 
 class ConnectionListDialog : public CDialogEx
 {
@@ -57,6 +68,7 @@ protected:
     afx_msg void OnLButtonUp(UINT flags, CPoint point);
     afx_msg void OnTimer(UINT_PTR eventId);
     afx_msg void OnDestroy();
+    afx_msg HBRUSH OnCtlColor(CDC *dc, CWnd *window, UINT ctlColor);
 
     DECLARE_MESSAGE_MAP()
 
@@ -97,6 +109,10 @@ private:
     std::vector<std::wstring> m_selectedProfileNames;
     CString m_searchText;
 
+    SearchEdit m_searchEdit;
+    ModernListHeader m_listHeader;
+    CImageList m_rowHeightImages;
+    CBrush m_dialogBrush;
     FlatButton m_btnNew;
     FlatButton m_btnEdit;
     FlatButton m_btnDuplicate;

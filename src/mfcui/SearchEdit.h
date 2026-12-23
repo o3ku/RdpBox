@@ -1,0 +1,27 @@
+#pragma once
+
+#include <afxwin.h>
+
+// Search box with a magnifier glyph in the left margin and an accent
+// underline while focused, matching the main window's flat style.
+class SearchEdit : public CEdit
+{
+    DECLARE_DYNAMIC(SearchEdit)
+
+public:
+    SearchEdit();
+    ~SearchEdit() override;
+
+    // Reserve the icon margin; call once after subclassing.
+    void applyIconMargin();
+
+protected:
+    afx_msg void OnPaint();
+    afx_msg void OnSetFocus(CWnd *oldWindow);
+    afx_msg void OnKillFocus(CWnd *newWindow);
+
+    DECLARE_MESSAGE_MAP()
+
+private:
+    void drawMagnifier(CDC &dc, const CRect &clientRect) const;
+};

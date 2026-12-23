@@ -1,5 +1,7 @@
 #include "mfcui/ShortcutsDialog.h"
 
+#include "mfcui/DialogTheme.h"
+
 #include "resources/resource.h"
 
 IMPLEMENT_DYNAMIC(ShortcutsDialog, CDialogEx)
@@ -130,6 +132,7 @@ BOOL ShortcutsDialog::PreTranslateMessage(MSG *msg)
 BOOL ShortcutsDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
+    DialogTheme::applyModernChrome(GetSafeHwnd());
     refreshEditTexts();
     return TRUE;
 }
