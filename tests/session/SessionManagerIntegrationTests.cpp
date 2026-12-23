@@ -16,6 +16,7 @@ struct FakeViewState
     std::function<void()> reconnectRequestedCallback;
     std::function<void()> connectedCallback;
     Profile connectedProfile;
+    bool connectedConsoleSession = false;
     FreeRdpProcess::ConnectionInfo info;
     bool created = true;
     bool connected = false;
@@ -51,10 +52,16 @@ public:
         m_state->connectedCallback = std::move(callback);
     }
 
-    void connectToHost(const Profile &profile) override
+    void connectToHost(const Profile &profile, bool consoleSession = false) override
     {
         m_state->connectedProfile = profile;
+        m_state->connectedConsoleSession = consoleSession;
         ++m_state->connectCount;
+    }
+
+    const Profile &profile() const override
+    {
+        return m_state->connectedProfile;
     }
 
     void setProfile(const Profile &profile) override
@@ -504,6 +511,39 @@ int main()
         manager.closeSession(id);
         factory.views[0]->connectedCallback();
         assert(factory.views[0]->reconnectCount == 1);
+    }
+
+    {
+        // Console session coexists with the regular tab of the same
+        // profile; re-asking for either kind activates its own tab, and
+        // an edit syncs both snapshots while titles keep the suffix.
+        FakeTabs tabs;
+        FakeHost host;
+        FakeViewFactory factory;
+        SessionManager manager(&tabs, &host, &factory);
+
+        const std::string regular = manager.openSession(profile(L"alpha"));
+        const std::string console = manager.openSession(profile(L"alpha"), true);
+        assert(!regular.empty() && !console.empty() && console != regular);
+        assert(tabs.titles.size() == 2);
+        assert(tabs.titles[0] == L"alpha");
+        assert(tabs.titles[1] == L"alpha (console)");
+        assert(!factory.views[0]->connectedConsoleSession);
+        assert(factory.views[1]->connectedConsoleSession);
+        assert(manager.profileByTabIndex(1).name == L"alpha");
+
+        assert(manager.openSession(profile(L"alpha"), true) == console);
+        assert(manager.openSession(profile(L"alpha")) == regular);
+        assert(tabs.titles.size() == 2);
+        assert(factory.views.size() == 2);
+
+        Profile edited = profile(L"beta");
+        edited.password = L"new-secret";
+        assert(manager.updateSessionProfileByName(L"alpha", edited) == regular);
+        assert(tabs.titles[0] == L"beta");
+        assert(tabs.titles[1] == L"beta (console)");
+        assert(factory.views[0]->connectedProfile.password == L"new-secret");
+        assert(factory.views[1]->connectedProfile.password == L"new-secret");
     }
 
     return 0;

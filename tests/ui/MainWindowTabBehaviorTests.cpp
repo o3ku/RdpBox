@@ -36,6 +36,7 @@ int main()
         assert(state.editEnabled);
         assert(state.duplicateEnabled);
         assert(state.copyAddressEnabled);
+        assert(state.openConsoleEnabled);
         assert(state.copyAddressText == L"Copy Address");
     }
 
@@ -46,6 +47,7 @@ int main()
         assert(!state.editEnabled);
         assert(!state.duplicateEnabled);
         assert(!state.copyAddressEnabled);
+        assert(!state.openConsoleEnabled);
         assert(state.reconnectEnabled);
         assert(state.closeEnabled);
     }
@@ -78,6 +80,10 @@ int main()
            == TabContextCommand::Duplicate);
     assert(ui::tabContextCommandForMenuId(ID_TAB_COPY_ADDRESS, true)
            == TabContextCommand::CopyAddress);
+    assert(ui::tabContextCommandForMenuId(ID_TAB_OPEN_CONSOLE, true)
+           == TabContextCommand::OpenConsole);
+    assert(ui::tabContextCommandForMenuId(ID_TAB_OPEN_CONSOLE, false)
+           == TabContextCommand::None);
     assert(ui::tabContextCommandForMenuId(ID_TAB_RECONNECT, true)
            == TabContextCommand::Reconnect);
     assert(ui::tabContextCommandForMenuId(ID_TAB_CLOSE, true)
@@ -85,6 +91,14 @@ int main()
     assert(ui::tabContextCommandForMenuId(ID_TAB_FULLSCREEN, false)
            == TabContextCommand::None);
     assert(ui::tabContextCommandForMenuId(0, true) == TabContextCommand::None);
+
+    // Console tab titles carry the suffix; regular ones do not, and the
+    // suffix follows the session across a profile rename.
+    assert(ui::sessionTabTitle(L"alpha", false) == L"alpha");
+    assert(ui::sessionTabTitle(L"alpha", true) == L"alpha (console)");
+    assert(ui::sessionTabTitle(L"beta", true) == L"beta (console)");
+    assert(ui::sessionTabTitle(L"", false) == L"(unnamed)");
+    assert(ui::sessionTabTitle(L"", true) == L"(unnamed) (console)");
 
     return 0;
 }

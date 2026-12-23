@@ -27,6 +27,14 @@ int main()
     profile.password = L"changed";
     assert(seq.settings().username == L"alice");
     assert(seq.settings().password == L"secret");
+    assert(!seq.settings().consoleSession);
+
+    // Console is a session-level override snapshotted with the attempt:
+    // every fallback candidate of this sequence carries it.
+    ConnectSequence consoleSeq;
+    consoleSeq.reset(profile, true);
+    assert(consoleSeq.settings().consoleSession);
+    assert(consoleSeq.current()->host == L"10.0.0.8");
     assert(!seq.empty() && !seq.exhausted());
     assert(seq.current()->label == L"10.0.0.8:3390");
     assert(seq.current()->host == L"10.0.0.8" && seq.current()->port == 3390);

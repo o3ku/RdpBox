@@ -98,10 +98,16 @@ public:
             m_view->setConnectedCallback(std::move(callback));
     }
 
-    void connectToHost(const Profile &profile) override
+    void connectToHost(const Profile &profile, bool consoleSession = false) override
     {
         if (m_view)
-            m_view->connectToHost(profile);
+            m_view->connectToHost(profile, consoleSession);
+    }
+
+    const Profile &profile() const override
+    {
+        static const Profile empty;
+        return m_view ? m_view->profile() : empty;
     }
 
     void setProfile(const Profile &profile) override

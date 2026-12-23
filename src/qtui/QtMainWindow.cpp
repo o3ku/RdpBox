@@ -285,12 +285,15 @@ QString sessionStateText(FreeRdpProcess::State state)
     return QObject::tr("Disconnected");
 }
 
-QString sessionTabTitle(const Profile &profile, FreeRdpProcess::State state)
+QString sessionTabTitle(const Profile &profile, FreeRdpProcess::State state,
+                        bool consoleSession = false)
 {
+    const QString title =
+        QString::fromStdWString(ui::sessionTabTitle(profile.name, consoleSession));
     if (state == FreeRdpProcess::State::Running)
-        return profileTitle(profile);
+        return title;
 
-    return QStringLiteral("%1 - %2").arg(profileTitle(profile), sessionStateText(state));
+    return QStringLiteral("%1 - %2").arg(title, sessionStateText(state));
 }
 
 QString sessionTabTooltip(const Profile &profile, FreeRdpProcess::State state)
@@ -1657,23 +1660,33 @@ void QtMainWindow::editProfileByName(const std::wstring &currentName)
     if (currentName != profile.name)
         migrateSessionIdentity(currentName, profile.name);
 
-    // The session reconnects from its own snapshot, not the repository:
-    // hand it the edited profile or Reconnect would use the old fields.
-    const int tabIndex = sessionTabIndexForProfileName(profile.name);
-    QtRdpSessionWidget *sessionWidget =
-        tabIndex >= 0 ? sessionWidgetForTab(tabIndex) : nullptr;
-    if (sessionWidget)
-        sessionWidget->setProfile(profile);
+    // Sessions reconnect from their own snapshot, not the repository:
+    // hand every tab of this profile (regular and console) the edited
+    // profile or Reconnect would use the old fields. The console flag is
+    // session state, not a profile field, so it neither syncs nor counts
+    // as a connection-field change.
+    std::vector<int> tabIndexes;
+    for (int index = 0; index < m_tabs->count(); ++index) {
+        if (!profileNamesEqual(m_tabBar->tabData(index).toString().toStdWString(),
+                               profile.name))
+            continue;
+        if (QtRdpSessionWidget *sessionWidget = sessionWidgetForTab(index)) {
+            sessionWidget->setProfile(profile);
+            tabIndexes.push_back(index);
+        }
+    }
 
     refreshProfileList();
     selectProfileByName(profile.name);
 
-    if (sessionWidget && profileConnectionFieldsChanged(before, profile)) {
+    if (!tabIndexes.empty() && profileConnectionFieldsChanged(before, profile)) {
         const auto answer = QMessageBox::question(
             this, tr("Connection"),
             tr("Connection settings changed. Reconnect now to apply them?"));
-        if (answer == QMessageBox::Yes)
-            reconnectSessionTab(tabIndex);
+        if (answer == QMessageBox::Yes) {
+            for (int tabIndex : tabIndexes)
+                reconnectSessionTab(tabIndex);
+        }
     }
 }
 
@@ -1807,7 +1820,17 @@ void QtMainWindow::closeSessionTab(int index)
         return;
 
     const QString profileName = m_tabBar ? m_tabBar->tabData(index).toString() : QString();
-    m_sessionStates.erase(profileName.toStdWString());
+    bool siblingRemains = false;
+    if (m_tabBar) {
+        for (int other = 0; other < m_tabBar->count(); ++other) {
+            if (other != index
+                && profileNamesEqual(m_tabBar->tabData(other).toString().toStdWString(),
+                                     profileName.toStdWString()))
+                siblingRemains = true;
+        }
+    }
+    if (!siblingRemains)
+        m_sessionStates.erase(profileName.toStdWString());
 
     QWidget *page = m_tabs->widget(index);
     m_tabs->removeTab(index);
@@ -2381,6 +2404,8 @@ void QtMainWindow::showTabContextMenu(const QPoint &tabBarPoint)
     duplicateAction->setEnabled(state.duplicateEnabled);
     QAction *copyAction = menu.addAction(QString::fromStdWString(state.copyAddressText));
     copyAction->setEnabled(state.copyAddressEnabled);
+    QAction *openConsoleAction = menu.addAction(tr("Open console session"));
+    openConsoleAction->setEnabled(state.openConsoleEnabled);
     menu.addSeparator();
     QAction *reconnectAction = menu.addAction(tr("Reconnect"));
     reconnectAction->setEnabled(state.reconnectEnabled);
@@ -2400,6 +2425,11 @@ void QtMainWindow::showTabContextMenu(const QPoint &tabBarPoint)
     } else if (selected == copyAction) {
         QGuiApplication::clipboard()->setText(
             QString::fromStdWString(profileCopyText(profile)));
+    } else if (selected == openConsoleAction) {
+        // New tab from this session's snapshot, console/admin flag set;
+        // the original tab is untouched and both can stay connected.
+        if (QtRdpSessionWidget *sessionWidget = sessionWidgetForTab(index))
+            addSessionTab(sessionWidget->profile(), true);
     } else if (selected == reconnectAction) {
         reconnectSessionTab(index);
     } else if (selected == closeAction) {
@@ -2423,9 +2453,7 @@ void QtMainWindow::refreshSessionTabStatuses()
         if (!sessionWidget)
             continue;
 
-        updateSessionTabState(
-            m_tabBar->tabData(index).toString().toStdWString(),
-            sessionWidget->state());
+        updateSessionTabState(index, sessionWidget->state());
     }
 }
 
@@ -2534,38 +2562,48 @@ void QtMainWindow::selectProfileByName(const std::wstring &profileName)
     }
 }
 
-void QtMainWindow::addSessionTab(const Profile &profile)
+void QtMainWindow::addSessionTab(const Profile &profile, bool consoleSession)
 {
     if (!shouldOpenProfileSession(profile))
         return;
 
-    const int existingIndex = sessionTabIndexForProfileName(profile.name);
-    if (existingIndex >= 0) {
-        m_tabs->setCurrentIndex(existingIndex);
-        return;
+    // One tab per profile and kind: a console tab coexists with the
+    // regular tab; asking for the same kind again activates it.
+    for (int index = 0; index < m_tabs->count(); ++index) {
+        if (!profileNamesEqual(m_tabBar->tabData(index).toString().toStdWString(),
+                               profile.name))
+            continue;
+        const QtRdpSessionWidget *existing = sessionWidgetForTab(index);
+        if (existing && existing->consoleSession() == consoleSession) {
+            m_tabs->setCurrentIndex(index);
+            return;
+        }
     }
 
-    QWidget *page = createSessionPage(profile);
-    const QString title = profileTitle(profile);
+    QWidget *page = createSessionPage(profile, consoleSession);
+    const QString title =
+        QString::fromStdWString(ui::sessionTabTitle(profile.name, consoleSession));
     const int index = m_tabs->addTab(page, title);
     m_tabBar->addTab(title);
     m_tabBar->setTabData(index, QString::fromStdWString(profile.name));
     m_tabBar->setCurrentIndex(index);
     m_tabs->tabBar()->setVisible(false);
-    updateSessionTabState(profile.name, FreeRdpProcess::State::Idle);
+    updateSessionTabState(index, FreeRdpProcess::State::Idle);
     m_tabs->setCurrentIndex(index);
     refreshProfileList();
 }
 
-void QtMainWindow::updateSessionTabState(const std::wstring &profileName, FreeRdpProcess::State state)
+void QtMainWindow::updateSessionTabState(int index, FreeRdpProcess::State state)
 {
-    const int index = sessionTabIndexForProfileName(profileName);
-    if (!m_tabs || index < 0)
+    if (!m_tabs || !m_tabBar || index < 0 || index >= m_tabs->count())
         return; // closed/unknown session: don't (re)create state entries
 
-    // Tab title/tooltip/icon are refreshed every call (the 2s status poll
-    // depends on it for RTT-tinted icons), but the sidebar rebuild and the
-    // state map only change when the state actually changed.
+    // A profile can have a regular and a console tab; the tab is updated
+    // by index so the two never paint over each other. The name-keyed map
+    // only feeds the sidebar phase, where either tab's state is a fair
+    // summary, but it is still refreshed on every change.
+    const std::wstring profileName =
+        m_tabBar->tabData(index).toString().toStdWString();
     const auto known = m_sessionStates.find(profileName);
     const bool stateChanged = known == m_sessionStates.end() || known->second != state;
     if (stateChanged)
@@ -2580,13 +2618,14 @@ void QtMainWindow::updateSessionTabState(const std::wstring &profileName, FreeRd
         sessionWidget ? sessionWidget->connectionInfo() : FreeRdpProcess::ConnectionInfo{};
     const ui::MainWindowConnectionInfo uiInfo = mainWindowConnectionInfo(info);
     const bool connected = sessionWidget && sessionWidget->isConnected();
+    const bool consoleSession = sessionWidget && sessionWidget->consoleSession();
 
     QString tooltip = sessionTabTooltip(profile, state);
     const QString connectionTooltip = QString::fromStdWString(ui::tabTooltipText(uiInfo));
     if (!connectionTooltip.isEmpty())
         tooltip += QStringLiteral("\n") + connectionTooltip;
 
-    m_tabBar->setTabText(index, sessionTabTitle(profile, state));
+    m_tabBar->setTabText(index, sessionTabTitle(profile, state, consoleSession));
     m_tabBar->setTabToolTip(index, tooltip);
     m_tabBar->setTabIcon(index, sessionStatusIcon(ui::tabStatusForConnection(connected, uiInfo)));
     if (stateChanged)
@@ -2595,18 +2634,30 @@ void QtMainWindow::updateSessionTabState(const std::wstring &profileName, FreeRd
 
 void QtMainWindow::migrateSessionIdentity(const std::wstring &oldName, const std::wstring &newName)
 {
-    const int index = sessionTabIndexForProfileName(oldName);
-    if (index < 0)
+    // Regular and console tabs share the profile name; rename both.
+    std::vector<int> indexes;
+    for (int index = 0; index < m_tabBar->count(); ++index) {
+        if (profileNamesEqual(m_tabBar->tabData(index).toString().toStdWString(), oldName))
+            indexes.push_back(index);
+    }
+    if (indexes.empty())
         return;
 
-    m_tabBar->setTabData(index, QString::fromStdWString(newName));
+    for (int index : indexes)
+        m_tabBar->setTabData(index, QString::fromStdWString(newName));
     const auto state = m_sessionStates.find(oldName);
     if (state != m_sessionStates.end()) {
         const FreeRdpProcess::State sessionState = state->second;
         m_sessionStates.erase(state);
         m_sessionStates[newName] = sessionState;
     }
-    updateSessionTabState(newName, sessionStateForProfile(QString::fromStdWString(newName)));
+    for (int index : indexes) {
+        const QtRdpSessionWidget *sessionWidget = sessionWidgetForTab(index);
+        updateSessionTabState(index,
+                              sessionWidget ? sessionWidget->state()
+                                            : sessionStateForProfile(
+                                                  QString::fromStdWString(newName)));
+    }
 }
 
 std::wstring QtMainWindow::sessionProfileNameForWidget(const QtRdpSessionWidget *widget) const
@@ -2668,14 +2719,14 @@ QtRdpSessionWidget *QtMainWindow::sessionWidgetForTab(int index) const
     return page ? page->findChild<QtRdpSessionWidget *>() : nullptr;
 }
 
-QWidget *QtMainWindow::createSessionPage(const Profile &profile)
+QWidget *QtMainWindow::createSessionPage(const Profile &profile, bool consoleSession)
 {
     auto *page = new QWidget;
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    auto *surface = new QtRdpSessionWidget(profile, page);
+    auto *surface = new QtRdpSessionWidget(profile, consoleSession, page);
     surface->setObjectName(QStringLiteral("sessionSurface"));
     surface->setStateChangedCallback([this, surface](FreeRdpProcess::State state) {
         // Identity comes from the tab at fire time so renaming the profile
@@ -2683,7 +2734,12 @@ QWidget *QtMainWindow::createSessionPage(const Profile &profile)
         const std::wstring sessionName = sessionProfileNameForWidget(surface);
         if (sessionName.empty())
             return;
-        updateSessionTabState(sessionName, state);
+        for (int index = 0; index < m_tabs->count(); ++index) {
+            if (sessionWidgetForTab(index) == surface) {
+                updateSessionTabState(index, state);
+                break;
+            }
+        }
         if (state == FreeRdpProcess::State::Running) {
             const Profile profile = m_repository.profileByName(sessionName);
             if (profile.isValid()) {

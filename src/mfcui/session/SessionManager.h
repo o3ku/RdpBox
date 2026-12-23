@@ -27,7 +27,9 @@ public:
                    ProfileRepository *repository = nullptr);
     ~SessionManager();
 
-    std::string openSession(const Profile &profile);
+    // consoleSession opens an additional console/admin tab for the same
+    // profile; it coexists with the regular tab instead of activating it.
+    std::string openSession(const Profile &profile, bool consoleSession = false);
     void closeSession(const std::string &sessionId);
     void reconnectSession(const std::string &sessionId);
     void closeAllSessions();
@@ -42,6 +44,8 @@ public:
 
     std::string sessionIdByTabIndex(int index) const;
     std::wstring profileNameByTabIndex(int index) const;
+    // The tab session's own profile snapshot (what Open console reuses).
+    Profile profileByTabIndex(int index) const;
     // Hands an edited profile to the open session (snapshot + tab title),
     // matched by session id or by the name it was opened with.
     void updateSessionProfile(const std::string &sessionId, const Profile &profile);
@@ -60,6 +64,7 @@ private:
     {
         std::string id;
         std::wstring profileName;
+        bool consoleSession = false;
         std::unique_ptr<ISessionView> view;
     };
 

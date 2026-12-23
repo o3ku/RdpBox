@@ -4,6 +4,7 @@
 #include "common/profiles/ProfileRepository.h"
 #include "mfcui/session/SessionCollectionBehavior.h"
 #include "common/session/SessionResumePolicy.h"
+#include "common/ui/MainWindowTabBehavior.h"
 #include "mfcui/session/SessionTabBehavior.h"
 
 #include <string>
@@ -25,16 +26,19 @@ SessionManager::~SessionManager()
     closeAllSessions();
 }
 
-std::string SessionManager::openSession(const Profile &profile)
+std::string SessionManager::openSession(const Profile &profile, bool consoleSession)
 {
     if (!m_tabs || !m_host || !m_viewFactory)
         return {};
 
-    // One session per profile: a live (connecting/connected) one is activated,
-    // a failed one is closed so the fresh attempt replaces its tab.
+    // One session per profile and kind: a live (connecting/connected) one
+    // is activated, a failed one is closed so the fresh attempt replaces
+    // its tab. A console session is a different kind, so it coexists with
+    // the profile's regular tab.
     for (std::size_t i = 0; i < m_sessions.size();) {
         Session &existing = m_sessions[i];
-        if (existing.profileName != profile.name) {
+        if (existing.profileName != profile.name
+            || existing.consoleSession != consoleSession) {
             ++i;
             continue;
         }
@@ -53,6 +57,7 @@ std::string SessionManager::openSession(const Profile &profile)
     Session session;
     session.id = createGuidString();
     session.profileName = profile.name;
+    session.consoleSession = consoleSession;
     session.view = m_viewFactory->createView(m_host->clientBounds());
     if (!session.view)
         return {};
@@ -70,7 +75,7 @@ std::string SessionManager::openSession(const Profile &profile)
         }
     });
 
-    const std::wstring title = profile.name.empty() ? L"(unnamed)" : profile.name;
+    const std::wstring title = ui::sessionTabTitle(profile.name, consoleSession);
     const int index = m_tabs->insertTab(title);
     if (index < 0) {
         session.view->destroy();
@@ -80,7 +85,7 @@ std::string SessionManager::openSession(const Profile &profile)
     m_sessions.push_back(std::move(session));
     m_tabs->setSelectedIndex(index);
     showSessionAtIndex(index);
-    m_sessions[static_cast<size_t>(index)].view->connectToHost(profile);
+    m_sessions[static_cast<size_t>(index)].view->connectToHost(profile, consoleSession);
     return m_sessions[static_cast<size_t>(index)].id;
 }
 
@@ -134,19 +139,30 @@ void SessionManager::updateSessionProfile(const std::string &sessionId,
     if (session.view)
         session.view->setProfile(profile);
     if (m_tabs)
-        m_tabs->setTabTitle(index, profile.name.empty() ? L"(unnamed)" : profile.name);
+        m_tabs->setTabTitle(index, ui::sessionTabTitle(profile.name, session.consoleSession));
 }
 
 std::string SessionManager::updateSessionProfileByName(const std::wstring &oldName,
                                                        const Profile &profile)
 {
+    // A profile can have a regular and a console tab open; both snapshots
+    // follow the edit. Returns the first matching session id.
+    std::vector<std::string> ids;
     for (const Session &session : m_sessions) {
-        if (session.profileName == oldName) {
-            updateSessionProfile(session.id, profile);
-            return session.id;
-        }
+        if (session.profileName == oldName)
+            ids.push_back(session.id);
     }
-    return {};
+    for (const std::string &id : ids)
+        updateSessionProfile(id, profile);
+    return ids.empty() ? std::string{} : ids.front();
+}
+
+Profile SessionManager::profileByTabIndex(int index) const
+{
+    if (index < 0 || index >= static_cast<int>(m_sessions.size()))
+        return {};
+    const Session &session = m_sessions[static_cast<size_t>(index)];
+    return session.view ? session.view->profile() : Profile{};
 }
 
 void SessionManager::closeAllSessions()

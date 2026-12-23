@@ -274,6 +274,9 @@ void MainWindow::OnContextMenu(CWnd *window, CPoint point)
     menu.AppendMenu(MF_STRING | (menuState.copyAddressEnabled ? MF_ENABLED : MF_GRAYED),
                     ID_TAB_COPY_ADDRESS,
                     menuState.copyAddressText.c_str());
+    menu.AppendMenu(MF_STRING | (menuState.openConsoleEnabled ? MF_ENABLED : MF_GRAYED),
+                    ID_TAB_OPEN_CONSOLE,
+                    L"Open console session");
     menu.AppendMenu(MF_SEPARATOR);
     menu.AppendMenu(MF_STRING | (menuState.reconnectEnabled ? MF_ENABLED : MF_GRAYED),
                     ID_TAB_RECONNECT,
@@ -313,6 +316,14 @@ void MainWindow::OnContextMenu(CWnd *window, CPoint point)
             }
             ::CloseClipboard();
         }
+        break;
+    }
+    case ui::TabContextCommand::OpenConsole: {
+        // New tab from this session's snapshot, console/admin flag set;
+        // the original tab is untouched and both can stay connected.
+        const Profile snapshot = m_sessionManager->profileByTabIndex(index);
+        if (snapshot.isValid())
+            m_sessionManager->openSession(snapshot, true);
         break;
     }
     case ui::TabContextCommand::Reconnect: {

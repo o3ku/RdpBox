@@ -124,12 +124,13 @@ bool CRdpSessionView::create(CWnd *parent, const CRect &rect)
     return m_created;
 }
 
-void CRdpSessionView::connectToHost(const Profile &profile)
+void CRdpSessionView::connectToHost(const Profile &profile, bool consoleSession)
 {
     m_profile = profile;
+    m_consoleSession = consoleSession;
     stopProcess(false);
 
-    m_sequence.reset(profile);
+    m_sequence.reset(profile, consoleSession);
     m_connectSequenceActive = !m_sequence.empty();
     m_process = std::make_shared<FreeRdpProcess>();
     m_inputSuspended = false;
@@ -145,7 +146,7 @@ void CRdpSessionView::reconnect()
         return;
 
     m_reconnecting = true;
-    connectToHost(m_profile);
+    connectToHost(m_profile, m_consoleSession);
 }
 
 void CRdpSessionView::setReconnectRequestedCallback(std::function<void()> callback)
@@ -327,7 +328,8 @@ void CRdpSessionView::startProcess()
                      m_sequence.settings().password,
                      viewSize.width,
                      viewSize.height,
-                     m_sequence.currentConnectTimeoutMs());
+                     m_sequence.currentConnectTimeoutMs(),
+                     m_sequence.settings().consoleSession);
 }
 
 // All candidates failed: the overlay keeps the per-address errors and gains the

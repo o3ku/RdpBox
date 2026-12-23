@@ -39,7 +39,9 @@ public:
     ~CRdpSessionView() override;
 
     bool create(CWnd *parent, const CRect &rect);
-    void connectToHost(const Profile &profile);
+    void connectToHost(const Profile &profile, bool consoleSession = false);
+    const Profile &profile() const { return m_profile; }
+    bool consoleSession() const { return m_consoleSession; }
     void reconnect();
     void setProfile(const Profile &profile) { m_profile = profile; }
     void setReconnectRequestedCallback(std::function<void()> callback);
@@ -164,6 +166,9 @@ private:
     RdpResolutionRecovery m_resolutionRecovery;
     RdpResumeRecovery m_resumeRecovery;
     Profile m_profile;
+    // Session-level console/admin override; survives reconnect and Edit
+    // profile sync (setProfile replaces only the profile snapshot).
+    bool m_consoleSession = false;
     CString m_overlayText;
     CFont m_overlayFont;
     bool m_reconnecting = false;

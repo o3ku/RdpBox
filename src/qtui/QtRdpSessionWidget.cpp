@@ -130,9 +130,10 @@ bool shouldSuppressTextInputMessage(UINT message)
 }
 }
 
-QtRdpSessionWidget::QtRdpSessionWidget(Profile profile, QWidget *parent)
+QtRdpSessionWidget::QtRdpSessionWidget(Profile profile, bool consoleSession, QWidget *parent)
     : QWidget(parent),
       m_profile(std::move(profile)),
+      m_consoleSession(consoleSession),
       m_process(std::make_shared<FreeRdpProcess>()),
       m_overlayText(stateText(FreeRdpProcess::State::Idle, false))
 {
@@ -200,7 +201,7 @@ void QtRdpSessionWidget::connectToHost()
     m_frame = {};
     bindProcessCallbacks();
     m_reconnectInFlight = false;
-    m_sequence.reset(m_profile);
+    m_sequence.reset(m_profile, m_consoleSession);
     m_connectSequenceActive = !m_sequence.empty();
     connectToCandidate();
 }
@@ -225,7 +226,8 @@ void QtRdpSessionWidget::connectToCandidate()
                      m_sequence.settings().password,
                      size.width,
                      size.height,
-                     m_sequence.currentConnectTimeoutMs());
+                     m_sequence.currentConnectTimeoutMs(),
+                     m_sequence.settings().consoleSession);
 }
 
 void QtRdpSessionWidget::onCandidateFailed()

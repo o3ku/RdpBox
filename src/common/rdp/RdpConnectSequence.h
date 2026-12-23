@@ -33,6 +33,9 @@ struct ConnectAttemptSettings
 {
     std::wstring username;
     std::wstring password;
+    // Session-level override (tab menu "Open console session"), not a
+    // profile field: connect to the console/admin session (mstsc /admin).
+    bool consoleSession = false;
 };
 
 class ConnectSequence
@@ -40,7 +43,7 @@ class ConnectSequence
 public:
     // Builds the candidate list from the profile; a profile without a valid
     // first address yields an empty sequence.
-    void reset(const Profile &profile);
+    void reset(const Profile &profile, bool consoleSession = false);
 
     const ConnectAttemptSettings &settings() const;
 
