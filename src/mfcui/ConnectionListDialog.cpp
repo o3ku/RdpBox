@@ -247,7 +247,8 @@ BOOL ConnectionListDialog::OnInitDialog()
             list->SetImageList(&m_rowHeightImages, LVSIL_SMALL);
         }
         if (CHeaderCtrl *header = list->GetHeaderCtrl()) {
-            m_listHeader.SubclassWindow(header->GetSafeHwnd());
+            // Parenthesized: windowsx.h defines a SubclassWindow macro.
+            (m_listHeader.SubclassWindow)(header->GetSafeHwnd());
             header->SetWindowPos(nullptr, 0, 0, 0, Win10Theme::scale(26, dpi),
                                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
