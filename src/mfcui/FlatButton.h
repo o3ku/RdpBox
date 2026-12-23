@@ -11,6 +11,7 @@ public:
     ~FlatButton() override;
 
     void setDefault(bool isDefault);
+    void setDanger(bool isDanger);
     void DrawItem(LPDRAWITEMSTRUCT drawItem) override;
 
 protected:
@@ -21,6 +22,7 @@ protected:
 
 private:
     bool m_default = false;
+    bool m_danger = false;
     bool m_hover = false;
     bool m_trackingMouse = false;
 };

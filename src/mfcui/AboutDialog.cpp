@@ -1,5 +1,7 @@
 #include "AboutDialog.h"
 
+#include "mfcui/DialogTheme.h"
+
 #include "resources/resource.h"
 
 #include <algorithm>
@@ -52,6 +54,7 @@ void AboutDialog::DoDataExchange(CDataExchange *dx)
 BOOL AboutDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
+    DialogTheme::applyModernChrome(GetSafeHwnd());
 
     EnableThemeDialogTexture(GetSafeHwnd(), ETDT_ENABLETAB);
 

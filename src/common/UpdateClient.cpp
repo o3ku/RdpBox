@@ -67,6 +67,44 @@ std::vector<int> parseVersionComponents(const std::wstring &tag)
 }
 }  // anonymous namespace
 
+
+namespace updater::detail
+{
+std::string expectedSha256FromSums(const std::string &sumsText, const std::string &assetName)
+{
+    // Line format: "<hex>  <name>" (sha256sum output, optional '*' marker,
+    // possibly CRLF endings from PowerShell-generated sums files).
+    std::istringstream stream(sumsText);
+    std::string line;
+    while (std::getline(stream, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n'
+                                 || line.back() == ' ' || line.back() == '\t'))
+            line.pop_back();
+        const auto sep = line.find_first_of(" \t*");
+        if (sep == std::string::npos)
+            continue;
+        const auto nameStart = line.find_first_not_of(" \t*", sep);
+        if (nameStart == std::string::npos)
+            continue;
+        if (line.substr(nameStart) == assetName)
+            return line.substr(0, sep);
+    }
+    return {};
+}
+
+std::wstring sha256MismatchMessage(const std::wstring &sourceLabel,
+                                   std::uint64_t byteCount,
+                                   const std::string &expectedHex,
+                                   const std::string &actualHex)
+{
+    const auto prefix = [](const std::string &hex) {
+        return std::wstring(hex.begin(), hex.begin() + std::min<std::size_t>(hex.size(), 12));
+    };
+    return L"SHA-256 mismatch from " + sourceLabel + L" (" + std::to_wstring(byteCount)
+        + L" bytes, expected " + prefix(expectedHex) + L"..., got " + prefix(actualHex) + L"...).";
+}
+}  // namespace updater::detail
+
 #ifdef _WIN32
 namespace winhttp_detail
 {
@@ -164,12 +202,23 @@ bool readResponseBody(HINTERNET request,
                       std::wstring &errorMessage,
                       const updater::DownloadProgressCallback &progressCallback,
                       updater::DownloadCancellation *cancellation = nullptr);
+struct DownloadCandidate
+{
+    std::wstring url;
+    unsigned long accessType;
+    bool mirror;
+    std::wstring label;
+};
+// Ordered download sources for a URL: CN mirrors first (release assets
+// only), then GitHub through the system proxy, then GitHub direct.
+std::vector<DownloadCandidate> downloadCandidatesForUrl(const std::wstring &url, bool includeMirrors);
 bool sendHttpRequest(const std::wstring &url,
                      const wchar_t *acceptTypes[],
                      std::vector<std::uint8_t> &responseBytes,
                      std::wstring &errorMessage,
                      const updater::DownloadProgressCallback &progressCallback = {},
-                     updater::DownloadCancellation *cancellation = nullptr);
+                     updater::DownloadCancellation *cancellation = nullptr,
+                     bool includeMirrors = true);
 bool sendHttpRequestOnce(const std::wstring &url,
                      unsigned long accessType,
                      bool mirror,
@@ -244,12 +293,8 @@ bool winhttp_detail::readResponseBody(HINTERNET request,
 }
 
 
-bool winhttp_detail::sendHttpRequest(const std::wstring &url,
-                     const wchar_t *acceptTypes[],
-                     std::vector<std::uint8_t> &responseBytes,
-                     std::wstring &errorMessage,
-                     const updater::DownloadProgressCallback &progressCallback,
-                     updater::DownloadCancellation *cancellation)
+std::vector<winhttp_detail::DownloadCandidate> winhttp_detail::downloadCandidatesForUrl(
+    const std::wstring &url, bool includeMirrors)
 {
     // CN networks reset GitHub connections at random, and a broken system
     // proxy must not take the mirrors down with it: every candidate is a URL
@@ -258,23 +303,28 @@ bool winhttp_detail::sendHttpRequest(const std::wstring &url,
     // (WinHTTP decides per URL via PAC/WPAD, no proxy configured = direct) and
     // then direct. api.github.com cannot be mirrored, so it only gets the two
     // GitHub attempts.
-    struct Candidate
-    {
-        std::wstring url;
-        unsigned long accessType;
-        bool mirror;
-    };
-    std::vector<Candidate> candidates;
+    std::vector<DownloadCandidate> candidates;
     const bool isGithubRelease = url.rfind(L"https://github.com/", 0) == 0;
-    if (isGithubRelease) {
+    if (includeMirrors && isGithubRelease) {
         // ghfast.top / gh-proxy.com: one gh-proxy service, two domains; hedges
         // domain-level DNS/CDN failure. ghproxy.net/cc/gh.llkk.cc died 2026-10.
-        candidates.push_back({L"https://ghfast.top/" + url, WINHTTP_ACCESS_TYPE_NO_PROXY, true});
-        candidates.push_back({L"https://gh-proxy.com/" + url, WINHTTP_ACCESS_TYPE_NO_PROXY, true});
+        candidates.push_back({L"https://ghfast.top/" + url, WINHTTP_ACCESS_TYPE_NO_PROXY, true, L"ghfast.top"});
+        candidates.push_back({L"https://gh-proxy.com/" + url, WINHTTP_ACCESS_TYPE_NO_PROXY, true, L"gh-proxy.com"});
     }
-    candidates.push_back({url, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, false});
-    candidates.push_back({url, WINHTTP_ACCESS_TYPE_NO_PROXY, false});
+    candidates.push_back({url, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, false, L"GitHub (system proxy)"});
+    candidates.push_back({url, WINHTTP_ACCESS_TYPE_NO_PROXY, false, L"GitHub (direct)"});
+    return candidates;
+}
 
+bool winhttp_detail::sendHttpRequest(const std::wstring &url,
+                     const wchar_t *acceptTypes[],
+                     std::vector<std::uint8_t> &responseBytes,
+                     std::wstring &errorMessage,
+                     const updater::DownloadProgressCallback &progressCallback,
+                     updater::DownloadCancellation *cancellation,
+                     bool includeMirrors)
+{
+    const std::vector<DownloadCandidate> candidates = downloadCandidatesForUrl(url, includeMirrors);
     for (std::size_t i = 0; i < candidates.size(); ++i) {
         if (cancellation && cancellation->cancelled()) {
             errorMessage = L"Update request was cancelled.";
@@ -590,26 +640,6 @@ bool fetchLatestRelease(const std::wstring &owner,
     return false;
 }
 
-bool downloadReleaseAsset(const ReleaseAsset &asset,
-                          const std::wstring &targetPath,
-                          std::wstring &errorMessage,
-                          DownloadProgressCallback progressCallback,
-                          DownloadCancellation *cancellation)
-{
-    const wchar_t *acceptTypes[] = { L"*/*", nullptr };
-    std::vector<std::uint8_t> bytes;
-    if (!winhttp_detail::sendHttpRequest(asset.downloadUrl, acceptTypes, bytes, errorMessage, progressCallback, cancellation))
-        return false;
-
-    if (!AppPaths::writeFileContent(targetPath,
-                                    std::string(reinterpret_cast<const char *>(bytes.data()),
-                                                reinterpret_cast<const char *>(bytes.data()) + bytes.size()))) {
-        errorMessage = L"Failed to write downloaded update file.";
-        return false;
-    }
-    return true;
-}
-
 namespace
 {
 std::string toLowerAscii(std::string value)
@@ -620,7 +650,7 @@ std::string toLowerAscii(std::string value)
     return value;
 }
 
-bool sha256FileHex(const std::wstring &path, std::string &hexOut, std::wstring &errorMessage)
+bool sha256BytesHex(const std::vector<std::uint8_t> &bytes, std::string &hexOut, std::wstring &errorMessage)
 {
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0))) {
@@ -633,34 +663,11 @@ bool sha256FileHex(const std::wstring &path, std::string &hexOut, std::wstring &
         errorMessage = L"Failed to create SHA-256 hash.";
         return false;
     }
-
-    FILE *file = nullptr;
-    if (_wfopen_s(&file, path.c_str(), L"rb") != 0 || !file) {
-        BCryptDestroyHash(hash);
-        BCryptCloseAlgorithmProvider(algorithm, 0);
-        errorMessage = L"Failed to open downloaded update for hashing.";
-        return false;
-    }
-
-    std::vector<std::uint8_t> buffer(1 << 16);
-    bool ok = true;
-    for (;;) {
-        const size_t read = fread(buffer.data(), 1, buffer.size(), file);
-        if (read > 0 && !BCRYPT_SUCCESS(BCryptHashData(hash, buffer.data(), static_cast<ULONG>(read), 0))) {
-            errorMessage = L"Failed to hash downloaded update.";
-            ok = false;
-            break;
-        }
-        if (read < buffer.size()) {
-            if (ferror(file)) {
-                errorMessage = L"Failed to read downloaded update for hashing.";
-                ok = false;
-            }
-            break;
-        }
-    }
-    fclose(file);
-
+    bool ok = bytes.empty()
+        || BCRYPT_SUCCESS(BCryptHashData(hash, const_cast<PUCHAR>(bytes.data()),
+                                         static_cast<ULONG>(bytes.size()), 0));
+    if (!ok)
+        errorMessage = L"Failed to hash downloaded update.";
     std::uint8_t digest[32] = {};
     if (ok && !BCRYPT_SUCCESS(BCryptFinishHash(hash, digest, sizeof(digest), 0))) {
         errorMessage = L"Failed to finish SHA-256 hash.";
@@ -685,13 +692,14 @@ bool findReleaseAssetDownloadUrl(const std::wstring &owner,
                                  const std::wstring &repository,
                                  const std::wstring &assetName,
                                  std::wstring &downloadUrl,
-                                 std::wstring &errorMessage)
+                                 std::wstring &errorMessage,
+                                 updater::DownloadCancellation *cancellation)
 {
     const std::wstring url =
         L"https://api.github.com/repos/" + owner + L"/" + repository + L"/releases/latest";
     const wchar_t *acceptTypes[] = { L"*/*", nullptr };
     std::vector<std::uint8_t> responseBytes;
-    if (!winhttp_detail::sendHttpRequest(url, acceptTypes, responseBytes, errorMessage))
+    if (!winhttp_detail::sendHttpRequest(url, acceptTypes, responseBytes, errorMessage, {}, cancellation))
         return false;
 
     nlohmann::json root = nlohmann::json::parse(responseBytes.begin(), responseBytes.end(), nullptr, false);
@@ -715,59 +723,105 @@ bool findReleaseAssetDownloadUrl(const std::wstring &owner,
     errorMessage = L"Release does not contain the requested asset.";
     return false;
 }
-}
 
-bool verifyDownloadedAssetSha256(const std::wstring &owner,
-                                 const std::wstring &repository,
-                                 const std::wstring &assetName,
-                                 const std::wstring &downloadedPath,
-                                 std::wstring &errorMessage)
+// Expected digest from the release's SHA256SUMS.txt. Sums come from GitHub
+// only (proxy, then direct): a mirror serving a stale sums file would make
+// a good asset look corrupt, and reaching api.github.com is already a
+// prerequisite for knowing an update exists. Only when GitHub cannot serve
+// the sums file at all do mirrors get a chance, so a blocked release CDN
+// does not kill an otherwise downloadable update.
+bool fetchExpectedSha256(const std::wstring &owner,
+                         const std::wstring &repository,
+                         const std::wstring &assetName,
+                         std::string &expectedHex,
+                         std::wstring &errorMessage,
+                         updater::DownloadCancellation *cancellation)
 {
     std::wstring sumsUrl;
-    if (!findReleaseAssetDownloadUrl(owner, repository, L"SHA256SUMS.txt", sumsUrl, errorMessage))
+    if (!findReleaseAssetDownloadUrl(owner, repository, L"SHA256SUMS.txt", sumsUrl, errorMessage, cancellation))
         return false;
 
     const wchar_t *acceptTypes[] = { L"*/*", nullptr };
-    std::vector<std::uint8_t> sumsBytes;
-    if (!winhttp_detail::sendHttpRequest(sumsUrl, acceptTypes, sumsBytes, errorMessage))
-        return false;
-    const std::string sums(sumsBytes.begin(), sumsBytes.end());
-    const std::string asset = utf8FromWide(assetName);
-
-    // Line format: "<hex>  <name>" (sha256sum output, optional '*' marker).
-    std::string expected;
-    std::istringstream stream(sums);
-    std::string line;
-    while (std::getline(stream, line)) {
-        // sha256sum-style line: "<hex>  <name>", an optional '*' marker,
-        // and possibly CRLF endings (PowerShell-generated sums files).
-        while (!line.empty() && (line.back() == '\r' || line.back() == '\n'
-                                 || line.back() == ' ' || line.back() == '\t'))
-            line.pop_back();
-        const auto sep = line.find_first_of(" \t*");
-        if (sep == std::string::npos)
+    for (const bool includeMirrors : {false, true}) {
+        std::vector<std::uint8_t> sumsBytes;
+        std::wstring fetchError;
+        if (!winhttp_detail::sendHttpRequest(sumsUrl, acceptTypes, sumsBytes, fetchError,
+                                             {}, cancellation, includeMirrors)) {
+            errorMessage = fetchError;
+            if (cancellation && cancellation->cancelled())
+                return false;
             continue;
-        const auto nameStart = line.find_first_not_of(" \t*", sep);
-        if (nameStart == std::string::npos)
-            continue;
-        if (line.substr(nameStart) == asset) {
-            expected = line.substr(0, sep);
-            break;
         }
+        expectedHex = detail::expectedSha256FromSums(
+            std::string(sumsBytes.begin(), sumsBytes.end()), utf8FromWide(assetName));
+        if (expectedHex.empty()) {
+            errorMessage = L"SHA256SUMS.txt does not list the downloaded asset.";
+            return false;
+        }
+        return true;
     }
-    if (expected.empty()) {
-        errorMessage = L"SHA256SUMS.txt does not list the downloaded asset.";
-        return false;
-    }
+    return false;
+}
+}  // anonymous namespace
 
-    std::string actual;
-    if (!sha256FileHex(downloadedPath, actual, errorMessage))
+bool downloadAndVerifyReleaseAsset(const std::wstring &owner,
+                                   const std::wstring &repository,
+                                   const ReleaseAsset &asset,
+                                   const std::wstring &targetPath,
+                                   std::wstring &errorMessage,
+                                   DownloadProgressCallback progressCallback,
+                                   DownloadCancellation *cancellation)
+{
+    std::string expectedHex;
+    if (!fetchExpectedSha256(owner, repository, asset.assetName, expectedHex, errorMessage, cancellation))
         return false;
-    if (toLowerAscii(actual) != toLowerAscii(expected)) {
-        errorMessage = L"Downloaded update failed the SHA-256 check.";
-        return false;
+
+    // The digest check lives inside the candidate loop: a mirror can return
+    // corrupt or truncated bytes with a plausible length (chunked bodies
+    // hide truncation entirely), and that must fall through to the next
+    // source instead of failing the whole update after "success".
+    const wchar_t *acceptTypes[] = { L"*/*", nullptr };
+    const auto candidates = winhttp_detail::downloadCandidatesForUrl(asset.downloadUrl, true);
+    std::wstring lastError;
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        if (cancellation && cancellation->cancelled()) {
+            errorMessage = L"Update request was cancelled.";
+            return false;
+        }
+        if (progressCallback)
+            progressCallback(0, 0);
+        std::vector<std::uint8_t> bytes;
+        std::wstring candidateError;
+        if (!winhttp_detail::sendHttpRequestOnce(candidates[i].url, candidates[i].accessType,
+                                                 candidates[i].mirror, acceptTypes, bytes,
+                                                 candidateError, progressCallback, cancellation)) {
+            lastError = candidates[i].label + L": " + candidateError;
+        } else {
+            std::string actualHex;
+            if (!sha256BytesHex(bytes, actualHex, candidateError))
+                return false;  // local crypto failure: retrying sources cannot help
+            if (toLowerAscii(actualHex) == toLowerAscii(expectedHex)) {
+                if (!AppPaths::writeFileContent(
+                        targetPath,
+                        std::string(reinterpret_cast<const char *>(bytes.data()),
+                                    reinterpret_cast<const char *>(bytes.data()) + bytes.size()))) {
+                    errorMessage = L"Failed to write downloaded update file.";
+                    return false;
+                }
+                return true;
+            }
+            lastError = detail::sha256MismatchMessage(candidates[i].label, bytes.size(),
+                                                      expectedHex, actualHex);
+        }
+        if (cancellation && cancellation->cancelled()) {
+            errorMessage = L"Update request was cancelled.";
+            return false;
+        }
+        if (i + 1 < candidates.size())
+            ::Sleep(1000);
     }
-    return true;
+    errorMessage = L"Update download failed from all sources. Last error: " + lastError;
+    return false;
 }
 #else
 bool fetchLatestRelease(const std::wstring &,
@@ -781,21 +835,13 @@ bool fetchLatestRelease(const std::wstring &,
     return false;
 }
 
-bool downloadReleaseAsset(const ReleaseAsset &,
-                          const std::wstring &,
-                          std::wstring &errorMessage,
-                          DownloadProgressCallback,
-                          DownloadCancellation *)
-{
-    errorMessage = L"Updates are not supported on this platform.";
-    return false;
-}
-
-bool verifyDownloadedAssetSha256(const std::wstring &,
-                                 const std::wstring &,
-                                 const std::wstring &,
-                                 const std::wstring &,
-                                 std::wstring &errorMessage)
+bool downloadAndVerifyReleaseAsset(const std::wstring &,
+                                   const std::wstring &,
+                                   const ReleaseAsset &,
+                                   const std::wstring &,
+                                   std::wstring &errorMessage,
+                                   DownloadProgressCallback,
+                                   DownloadCancellation *)
 {
     errorMessage = L"Updates are not supported on this platform.";
     return false;

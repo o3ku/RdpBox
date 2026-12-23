@@ -26,6 +26,7 @@ struct TabContextMenuState
     bool editEnabled = false;
     bool duplicateEnabled = false;
     bool copyAddressEnabled = false;
+    bool openConsoleEnabled = false;
     bool reconnectEnabled = false;
     bool closeEnabled = false;
     std::wstring fullScreenText;
@@ -39,6 +40,7 @@ enum class TabContextCommand
     Edit,
     Duplicate,
     CopyAddress,
+    OpenConsole,
     Reconnect,
     Close,
 };
@@ -57,4 +59,9 @@ TabContextMenuState tabContextMenuState(int tabIndex,
                                         bool hasProfile = true);
 
 TabContextCommand tabContextCommandForMenuId(unsigned int commandId, bool hasTab);
+
+// Tab title for a session: console sessions carry a " (console)" suffix so
+// they cannot be confused with the profile's regular tab. The suffix is a
+// property of the session, so it survives profile renames/Edit sync.
+std::wstring sessionTabTitle(const std::wstring &profileName, bool consoleSession);
 }

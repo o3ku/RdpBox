@@ -493,6 +493,7 @@ add_test(NAME SessionTabBehaviorTests COMMAND SessionTabBehaviorTests)
 add_executable(SessionManagerIntegrationTests
     session/SessionManagerIntegrationTests.cpp
     ${CMAKE_SOURCE_DIR}/src/mfcui/session/SessionManager.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/ui/MainWindowTabBehavior.cpp
 )
 target_link_libraries(SessionManagerIntegrationTests PRIVATE rdpbox_test_support)
 

@@ -1,4 +1,5 @@
 #include <cassert>
+#include <string>
 
 #include "common/UpdateClient.h"
 
@@ -9,5 +10,23 @@ int main()
     assert(!updater::isNewerReleaseTag(L"v1.9.2", L"v1.9.2"));
     assert(!updater::isNewerReleaseTag(L"v1.9.3", L"v1.9.2"));
     assert(!updater::isNewerReleaseTag(L"v1.9.3", L"v1.9"));
+
+    const std::string sums =
+        "aaaa1111  RdpBox.exe\r\n"
+        "bbbb2222 *RdpBoxQt.exe\n"
+        "cccc3333\tSHA256SUMS.txt\n";
+    assert(updater::detail::expectedSha256FromSums(sums, "RdpBox.exe") == "aaaa1111");
+    assert(updater::detail::expectedSha256FromSums(sums, "RdpBoxQt.exe") == "bbbb2222");
+    assert(updater::detail::expectedSha256FromSums(sums, "Missing.exe").empty());
+    assert(updater::detail::expectedSha256FromSums("", "RdpBox.exe").empty());
+    // A name that is only a suffix of a listed asset must not match.
+    assert(updater::detail::expectedSha256FromSums(sums, "Box.exe").empty());
+
+    const std::wstring message = updater::detail::sha256MismatchMessage(
+        L"ghfast.top", 12345, "0123456789abcdef0123", "fedcba9876543210fedc");
+    assert(message.find(L"ghfast.top") != std::wstring::npos);
+    assert(message.find(L"12345") != std::wstring::npos);
+    assert(message.find(L"0123456789ab...") != std::wstring::npos);
+    assert(message.find(L"fedcba987654...") != std::wstring::npos);
     return 0;
 }

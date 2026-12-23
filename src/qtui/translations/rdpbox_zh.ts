@@ -272,6 +272,11 @@
         <translation>启动已下载的更新失败。</translation>
     </message>
     <message>
+        <location filename="../QtMainWindow.cpp" line="2407"/>
+        <source>Open console session</source>
+        <translation>打开控制台会话</translation>
+    </message>
+    <message>
         <location filename="../QtMainWindow.cpp" line="2043"/>
         <source>Reconnect</source>
         <translation>重新连接</translation>

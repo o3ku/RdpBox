@@ -272,7 +272,8 @@ void FreeRdpProcess::start(const std::wstring &host,
                            const std::wstring &password,
                            int width,
                            int height,
-                           int connectTimeoutMs)
+                           int connectTimeoutMs,
+                           bool consoleSession)
 {
     stop();
 
@@ -333,6 +334,10 @@ void FreeRdpProcess::start(const std::wstring &host,
         // stall the chain. Clamp so a bad value cannot disable the timeout.
         freerdp_settings_set_uint32(settings, FreeRDP_TcpConnectTimeout,
                                     static_cast<UINT32>(std::clamp(connectTimeoutMs, 1000, 60000))) &&
+        // Console/admin session (mstsc /admin): FreeRDP_ConsoleSession is
+        // what /admin and /console set, and what .rdp administrative
+        // session maps to. Session-level only; never persisted.
+        freerdp_settings_set_bool(settings, FreeRDP_ConsoleSession, consoleSession ? TRUE : FALSE) &&
         freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, TRUE);
 
     if (configured) {

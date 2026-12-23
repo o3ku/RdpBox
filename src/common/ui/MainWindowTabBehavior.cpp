@@ -54,6 +54,7 @@ TabContextMenuState tabContextMenuState(int tabIndex,
     state.editEnabled = hasTab && hasProfile;
     state.duplicateEnabled = hasTab && hasProfile;
     state.copyAddressEnabled = hasTab && hasProfile;
+    state.openConsoleEnabled = hasTab && hasProfile;
     state.reconnectEnabled = hasTab;
     state.closeEnabled = hasTab;
     state.fullScreenText = fullScreen ? L"Exit Full Screen" : L"Full Screen";
@@ -75,6 +76,8 @@ TabContextCommand tabContextCommandForMenuId(unsigned int commandId, bool hasTab
         return TabContextCommand::Duplicate;
     case ID_TAB_COPY_ADDRESS:
         return TabContextCommand::CopyAddress;
+    case ID_TAB_OPEN_CONSOLE:
+        return TabContextCommand::OpenConsole;
     case ID_TAB_RECONNECT:
         return TabContextCommand::Reconnect;
     case ID_TAB_CLOSE:
@@ -82,5 +85,13 @@ TabContextCommand tabContextCommandForMenuId(unsigned int commandId, bool hasTab
     default:
         return TabContextCommand::None;
     }
+}
+
+std::wstring sessionTabTitle(const std::wstring &profileName, bool consoleSession)
+{
+    std::wstring title = profileName.empty() ? L"(unnamed)" : profileName;
+    if (consoleSession)
+        title += L" (console)";
+    return title;
 }
 }

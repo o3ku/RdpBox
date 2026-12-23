@@ -106,15 +106,17 @@ private:
     std::vector<std::wstring> selectedProfileNames() const;
     std::vector<Profile> currentVisibleProfiles() const;
     void selectProfileByName(const std::wstring &profileName);
-    void addSessionTab(const Profile &profile);
-    void updateSessionTabState(const std::wstring &profileName, FreeRdpProcess::State state);
+    // consoleSession opens an additional console/admin tab for the same
+    // profile; it coexists with the regular tab instead of activating it.
+    void addSessionTab(const Profile &profile, bool consoleSession = false);
+    void updateSessionTabState(int index, FreeRdpProcess::State state);
     void migrateSessionIdentity(const std::wstring &oldName, const std::wstring &newName);
     FreeRdpProcess::State sessionStateForProfile(const QString &profileName) const;
     int sessionTabIndexForProfileName(const std::wstring &profileName) const;
     QtRdpSessionWidget *sessionWidgetForTab(int index) const;
     std::wstring sessionProfileNameForWidget(const QtRdpSessionWidget *widget) const;
     void warnProfilePersistFailed();
-    QWidget *createSessionPage(const Profile &profile);
+    QWidget *createSessionPage(const Profile &profile, bool consoleSession = false);
     std::vector<QRect> captionExclusionRects() const;
 
     ProfileRepository m_repository;

@@ -28,11 +28,11 @@ std::wstring trimmedForOverlay(const std::string &error)
 }
 }
 
-void ConnectSequence::reset(const Profile &profile)
+void ConnectSequence::reset(const Profile &profile, bool consoleSession)
 {
     m_entries.clear();
     m_index = 0;
-    m_settings = { profile.username, profile.password };
+    m_settings = { profile.username, profile.password, consoleSession };
 
     for (const ProfileAddress &address : profileAddresses(profile)) {
         ConnectCandidate candidate;

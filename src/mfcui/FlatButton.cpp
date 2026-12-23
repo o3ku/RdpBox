@@ -24,6 +24,15 @@ void FlatButton::setDefault(bool isDefault)
         Invalidate(FALSE);
 }
 
+void FlatButton::setDanger(bool isDanger)
+{
+    if (m_danger == isDanger)
+        return;
+    m_danger = isDanger;
+    if (GetSafeHwnd())
+        Invalidate(FALSE);
+}
+
 void FlatButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
 {
     if (!drawItem)
@@ -65,23 +74,43 @@ void FlatButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
         }
         textColor = RGB(255, 255, 255);
     } else if (pressed) {
-        background = Win10Theme::kAccentPressed;
-        textColor = Win10Theme::kText;
-        border = Win10Theme::kAccent;
+        background = m_danger ? Win10Theme::kDangerLight : Win10Theme::kAccentPressed;
+        textColor = m_danger ? Win10Theme::kDanger : Win10Theme::kText;
+        border = m_danger ? Win10Theme::kDanger : Win10Theme::kAccent;
     } else if (m_hover) {
-        background = Win10Theme::kAccentLight;
-        textColor = Win10Theme::kText;
-        border = Win10Theme::kAccent;
+        background = m_danger ? Win10Theme::kDangerLight : Win10Theme::kAccentLight;
+        textColor = m_danger ? Win10Theme::kDanger : Win10Theme::kText;
+        border = m_danger ? Win10Theme::kDanger : Win10Theme::kAccent;
     } else {
         background = Win10Theme::kSurface;
-        textColor = Win10Theme::kText;
+        textColor = m_danger ? Win10Theme::kDanger : Win10Theme::kText;
         border = Win10Theme::kBorder;
     }
 
-    dc.FillSolidRect(rect, background);
-
-    CBrush borderBrush(border);
-    dc.FrameRect(rect, &borderBrush);
+    // Rounded corners: clear with the parent background first so the
+    // corner cutouts match the dialog surface.
+    if (CWnd *parent = GetParent()) {
+        if (HBRUSH parentBrush = reinterpret_cast<HBRUSH>(
+                parent->SendMessage(WM_CTLCOLORBTN,
+                                    reinterpret_cast<WPARAM>(dc.GetSafeHdc()),
+                                    reinterpret_cast<LPARAM>(GetSafeHwnd())))) {
+            ::FillRect(dc.GetSafeHdc(), &rect, parentBrush);
+        }
+    }
+    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+    const int radius = Win10Theme::scale(8, dpi);
+    CPen borderPen(PS_SOLID, 1, border);
+    CBrush fillBrush(background);
+    CPen *oldPen = dc.SelectObject(&borderPen);
+    CBrush *oldBrush = dc.SelectObject(&fillBrush);
+    // GDI RoundRect excludes the right/bottom edge; inflate by one so
+    // the border reaches the button bounds.
+    CRect roundRect(rect);
+    roundRect.right += 1;
+    roundRect.bottom += 1;
+    dc.RoundRect(roundRect, CPoint(radius, radius));
+    dc.SelectObject(oldBrush);
+    dc.SelectObject(oldPen);
 
     HFONT font = nullptr;
     if (CFont *inherited = GetFont())

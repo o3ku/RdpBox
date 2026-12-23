@@ -43,7 +43,9 @@ public:
 
     virtual void setReconnectRequestedCallback(std::function<void()> callback) = 0;
     virtual void setConnectedCallback(std::function<void()> callback) = 0;
-    virtual void connectToHost(const Profile &profile) = 0;
+    virtual void connectToHost(const Profile &profile, bool consoleSession = false) = 0;
+    // The snapshot this session connects/reconnects with.
+    virtual const Profile &profile() const = 0;
     // Replaces the snapshot a reconnect will use, without touching the
     // live session.
     virtual void setProfile(const Profile &profile) = 0;

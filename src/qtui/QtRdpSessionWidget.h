@@ -29,7 +29,8 @@ class QtRdpSessionWidget : public QWidget, public rdp::session_view_input::RdpSy
     Q_OBJECT
 
 public:
-    explicit QtRdpSessionWidget(Profile profile, QWidget *parent = nullptr);
+    explicit QtRdpSessionWidget(Profile profile, bool consoleSession = false,
+                                QWidget *parent = nullptr);
     ~QtRdpSessionWidget() override;
 
     void connectToHost();
@@ -41,6 +42,7 @@ public:
     // the live session (Edit from the tab menu / connection list).
     void setProfile(Profile profile) { m_profile = std::move(profile); }
     const Profile &profile() const { return m_profile; }
+    bool consoleSession() const { return m_consoleSession; }
     void handleHostResume(bool autoReconnect);
     void handleBecameVisible();
     bool isConnected() const;
@@ -112,6 +114,9 @@ private:
     void releaseAllPressedKeys();
 
     Profile m_profile;
+    // Session-level console/admin override; survives reconnect and Edit
+    // profile sync (setProfile replaces only the profile snapshot).
+    bool m_consoleSession = false;
     rdp::ConnectSequence m_sequence;
     // Attempts are still being stepped through: Finished means "that address failed".
     bool m_connectSequenceActive = false;

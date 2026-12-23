@@ -56,7 +56,8 @@ public:
                const std::wstring &password,
                int width = 0,
                int height = 0,
-               int connectTimeoutMs = 15000);
+               int connectTimeoutMs = 15000,
+               bool consoleSession = false);
     void stop();
 
     State state() const;
