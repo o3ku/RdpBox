@@ -8,7 +8,7 @@ int main()
 {
     assert(Win10Theme::kCaptionBg == RGB(0, 0, 0));
     assert(Win10Theme::kCloseHover == RGB(232, 17, 35));
-    assert(Win10Theme::kBrandAccent != Win10Theme::kAccent);
+    assert(Win10Theme::kBrandAccentStrong != Win10Theme::kBrandAccent);
 
     HFONT font = Win10Theme::createUiFont();
     assert(font != nullptr);
