@@ -24,14 +24,32 @@ void SearchEdit::applyIconMargin()
 
 void SearchEdit::OnPaint()
 {
-    // Let the edit paint text/cue banner first, then draw over the
-    // reserved left margin (text never reaches it) and the focus line.
+    // Let the edit paint its text first, then draw over the reserved
+    // left margin (text never reaches it) and the focus line. The
+    // placeholder is drawn here instead of using the native cue
+    // banner: cue banner text ignores EM_SETMARGINS, so it starts at
+    // the left edge and collides with the magnifier.
     Default();
 
     CClientDC dc(this);
     CRect clientRect;
     GetClientRect(&clientRect);
     drawMagnifier(dc, clientRect);
+
+    if (GetWindowTextLength() == 0) {
+        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+        CRect textRect(clientRect);
+        textRect.left += Win10Theme::scale(26, dpi);
+        textRect.right -= Win10Theme::scale(6, dpi);
+        CFont *oldFont = dc.SelectObject(GetFont());
+        const int oldBkMode = dc.SetBkMode(TRANSPARENT);
+        const COLORREF oldText = dc.SetTextColor(Win10Theme::kTextDisabled);
+        dc.DrawTextW(L"Search connections", &textRect,
+                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        dc.SetTextColor(oldText);
+        dc.SetBkMode(oldBkMode);
+        dc.SelectObject(oldFont);
+    }
 
     if (GetFocus() == this) {
         const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());

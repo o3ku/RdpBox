@@ -88,7 +88,9 @@ enum
 };
 constexpr UINT_PTR kStatusTimerId = 1;
 constexpr UINT kStatusTimerIntervalMs = 1000;
-const int kDefaultColumnWidths[kColumnCount] = {150, 180, 100, 60, 80};
+// Status needs room for the dot plus "Connecting..." without ellipsis;
+// Host gives up the difference (total width unchanged).
+const int kDefaultColumnWidths[kColumnCount] = {150, 150, 100, 60, 110};
 }
 
 BEGIN_MESSAGE_MAP(ConnectionListDialog, CDialogEx)
@@ -261,13 +263,21 @@ BOOL ConnectionListDialog::OnInitDialog()
             for (int col = 0; col < kColumnCount; ++col) {
                 CString key;
                 key.Format(L"Col%d", col);
-                list->SetColumnWidth(col,
-                    app->GetProfileInt(L"Connections", key, kDefaultColumnWidths[col]));
+                int width = app->GetProfileInt(L"Connections", key,
+                                               kDefaultColumnWidths[col]);
+                // Persisted widths from older versions can leave Status
+                // too narrow for "Connecting..."; clamp only that column
+                // to its minimum instead of resetting the user's layout.
+                if (col == kColumnStatus)
+                    width = std::max(width, Win10Theme::scale(
+                        kDefaultColumnWidths[kColumnStatus], dpi));
+                list->SetColumnWidth(col, width);
             }
         }
     }
 
-    m_searchEdit.SetCueBanner(L"Search connections", TRUE);
+    // No native cue banner: SearchEdit draws its own placeholder so it
+    // respects the icon margin (cue banner text ignores EM_SETMARGINS).
     m_searchEdit.applyIconMargin();
 
     if (m_repo)
@@ -858,8 +868,11 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         textRect.right -= Win10Theme::scale(4, dpi);
         const int oldBkMode = dc->SetBkMode(TRANSPARENT);
         const COLORREF oldText = dc->SetTextColor(Win10Theme::kTextSubtle);
-        dc->DrawTextW(status.IsEmpty() ? L"\u2014" : status.GetString(), &textRect,
-                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        // Disconnected rows show the gray dot alone; an em dash next to
+        // it said the same thing twice.
+        if (!status.IsEmpty())
+            dc->DrawTextW(status.GetString(), &textRect,
+                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         dc->SetTextColor(oldText);
         dc->SetBkMode(oldBkMode);
         return;
