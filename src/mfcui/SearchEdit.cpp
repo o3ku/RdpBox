@@ -6,6 +6,7 @@ IMPLEMENT_DYNAMIC(SearchEdit, CEdit)
 
 BEGIN_MESSAGE_MAP(SearchEdit, CEdit)
     ON_WM_PAINT()
+    ON_WM_NCPAINT()
     ON_WM_SETFOCUS()
     ON_WM_KILLFOCUS()
 END_MESSAGE_MAP()
@@ -58,6 +59,18 @@ void SearchEdit::OnPaint()
                         clientRect.right, clientRect.bottom);
         dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
     }
+}
+
+void SearchEdit::OnNcPaint()
+{
+    // The themed edit border turns Windows-blue on focus; paint our own
+    // neutral border instead (focus is shown by the orange underline).
+    CWindowDC dc(this);
+    CRect rect;
+    GetWindowRect(&rect);
+    rect.OffsetRect(-rect.left, -rect.top);
+    CBrush brush(Win10Theme::kBorder);
+    dc.FrameRect(&rect, &brush);
 }
 
 void SearchEdit::drawMagnifier(CDC &dc, const CRect &clientRect) const

@@ -17,6 +17,7 @@ public:
 
 protected:
     afx_msg void OnPaint();
+    afx_msg void OnNcPaint();
     afx_msg void OnSetFocus(CWnd *oldWindow);
     afx_msg void OnKillFocus(CWnd *newWindow);
 
