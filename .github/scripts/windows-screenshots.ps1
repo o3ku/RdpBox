@@ -145,6 +145,25 @@ try {
     [Win32Shot]::SetForegroundWindow($main) | Out-Null
     Start-Sleep -Milliseconds 500
     Save-Screenshot (Join-Path $OutDir 'main-window.png') $screen
+
+    # Second run with no profiles: empty-list hint + main empty state.
+    Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+    $proc.WaitForExit()
+    $empty = @{ portableMode = $true; profiles = @() } | ConvertTo-Json -Depth 4
+    Set-Content -Path (Join-Path $exeDir 'profiles.json') -Value $empty -Encoding utf8
+    $proc = Start-Process -FilePath $ExePath -ArgumentList '--portable' -WorkingDirectory $exeDir -PassThru
+    $script:proc = $proc
+    $dialog = Wait-Window 'Connections' 30
+    [Win32Shot]::SetForegroundWindow($dialog) | Out-Null
+    Start-Sleep -Seconds 1
+    $rect = New-Object Win32Shot+RECT
+    if ([Win32Shot]::GetWindowRect($dialog, [ref]$rect)) {
+        $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+        Save-Screenshot (Join-Path $OutDir 'connections-empty.png') $bounds
+    }
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Start-Sleep -Seconds 1
+    Save-Screenshot (Join-Path $OutDir 'main-empty.png') $screen
 } catch {
     # Always leave a desktop shot for diagnosis, then rethrow.
     try {
