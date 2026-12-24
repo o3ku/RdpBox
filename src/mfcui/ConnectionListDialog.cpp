@@ -853,102 +853,69 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         isSelected ? Win10Theme::kBrandAccentLight : Win10Theme::kSurface;
 
     if (customDraw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
-        if (CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc)) {
-            CRect itemRect;
-            if (list->GetItemRect(itemIndex, &itemRect, LVIR_BOUNDS))
-                dc->FillSolidRect(itemRect, rowBackground);
-        }
-        customDraw->clrText = Win10Theme::kText;
-        customDraw->clrTextBk = rowBackground;
-        *result = CDRF_NOTIFYSUBITEMDRAW | CDRF_NOTIFYPOSTPAINT;
-        return;
-    }
-
-    if (customDraw->nmcd.dwDrawStage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM)) {
-        const int subItem = customDraw->iSubItem;
-        customDraw->clrText = subItem == kColumnName
-            ? Win10Theme::kText : Win10Theme::kTextSubtle;
-        customDraw->clrTextBk = rowBackground;
-        // Every cell is redrawn in postpaint: the default subitem
-        // drawing paints its own (white/gray) background over the row
-        // fill when the list is unfocused, leaving only the Status
-        // cell tinted.
-        *result = CDRF_NOTIFYPOSTPAINT;
-        return;
-    }
-
-    if (customDraw->nmcd.dwDrawStage == (CDDS_ITEMPOSTPAINT | CDDS_SUBITEM)) {
-        CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
-        if (!dc)
-            return;
-        const int subItem = customDraw->iSubItem;
-        CRect cellRect;
-        if (!list->GetSubItemRect(itemIndex, subItem, LVIR_BOUNDS, cellRect))
-            return;
-        dc->FillSolidRect(cellRect, rowBackground);
-        if (subItem != kColumnStatus) {
-            CRect labelRect;
-            if (!list->GetSubItemRect(itemIndex, subItem, LVIR_LABEL, labelRect))
-                labelRect = cellRect;
-            const CString text = list->GetItemText(itemIndex, subItem);
-            const int oldBkMode = dc->SetBkMode(TRANSPARENT);
-            const COLORREF oldText = dc->SetTextColor(
-                subItem == kColumnName ? Win10Theme::kText : Win10Theme::kTextSubtle);
-            CFont *oldFont = nullptr;
-            if (CFont *font = list->GetFont())
-                oldFont = dc->SelectObject(font);
-            dc->DrawTextW(text.GetString(), &labelRect,
-                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            if (oldFont)
-                dc->SelectObject(oldFont);
-            dc->SetTextColor(oldText);
-            dc->SetBkMode(oldBkMode);
-            return;
-        }
-
-        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-        const CString status = list->GetItemText(itemIndex, kColumnStatus);
-        COLORREF dotColor = Win10Theme::kStatusDisconnected;
-        if (status == L"Connected")
-            dotColor = Win10Theme::kStatusConnected;
-        else if (status == L"Connecting...")
-            dotColor = Win10Theme::kStatusConnecting;
-
-        const int dotRadius = Win10Theme::scale(5, dpi);
-        const int dotCx = cellRect.left + Win10Theme::scale(10, dpi);
-        const int dotCy = cellRect.CenterPoint().y;
-        // Brush-only ellipse: a 1px pen on an ~10px GDI ellipse reads
-        // as a star/asterisk, not a dot.
-        CBrush dotBrush(dotColor);
-        CBrush *oldBrush = dc->SelectObject(&dotBrush);
-        CPen *oldPen = static_cast<CPen *>(dc->SelectStockObject(NULL_PEN));
-        dc->Ellipse(dotCx - dotRadius, dotCy - dotRadius,
-                    dotCx + dotRadius, dotCy + dotRadius);
-        dc->SelectObject(oldPen);
-        dc->SelectObject(oldBrush);
-
-        CRect textRect(cellRect);
-        textRect.left = dotCx + dotRadius + Win10Theme::scale(6, dpi);
-        textRect.right -= Win10Theme::scale(4, dpi);
-        const int oldBkMode = dc->SetBkMode(TRANSPARENT);
-        const COLORREF oldText = dc->SetTextColor(Win10Theme::kTextSubtle);
-        // Disconnected rows show the gray dot alone; an em dash next to
-        // it said the same thing twice.
-        if (!status.IsEmpty())
-            dc->DrawTextW(status.GetString(), &textRect,
-                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        dc->SetTextColor(oldText);
-        dc->SetBkMode(oldBkMode);
-        return;
-    }
-
-    if (customDraw->nmcd.dwDrawStage == CDDS_ITEMPOSTPAINT) {
+        // Draw the whole row ourselves and skip default painting:
+        // with the Explorer theme (kept for its flat scrollbar) the
+        // default hot-row painting erased most cells of the row
+        // under the mouse, and unfocused selection painting fought
+        // the row fill. One owner-drawn pass avoids both.
         CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
         if (!dc)
             return;
         CRect itemRect;
         if (!list->GetItemRect(itemIndex, &itemRect, LVIR_BOUNDS))
             return;
+        dc->FillSolidRect(itemRect, rowBackground);
+        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+        CFont *oldFont = nullptr;
+        if (CFont *font = list->GetFont())
+            oldFont = dc->SelectObject(font);
+        const int oldBkMode = dc->SetBkMode(TRANSPARENT);
+        for (int subItem = 0; subItem < kColumnCount; ++subItem) {
+            CRect cellRect;
+            if (!list->GetSubItemRect(itemIndex, subItem, LVIR_BOUNDS, cellRect))
+                continue;
+            if (subItem != kColumnStatus) {
+                CRect labelRect;
+                if (!list->GetSubItemRect(itemIndex, subItem, LVIR_LABEL, labelRect))
+                    labelRect = cellRect;
+                const CString text = list->GetItemText(itemIndex, subItem);
+                dc->SetTextColor(subItem == kColumnName
+                    ? Win10Theme::kText : Win10Theme::kTextSubtle);
+                dc->DrawTextW(text.GetString(), &labelRect,
+                              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                continue;
+            }
+            const CString status = list->GetItemText(itemIndex, kColumnStatus);
+            COLORREF dotColor = Win10Theme::kStatusDisconnected;
+            if (status == L"Connected")
+                dotColor = Win10Theme::kStatusConnected;
+            else if (status == L"Connecting...")
+                dotColor = Win10Theme::kStatusConnecting;
+            const int dotRadius = Win10Theme::scale(5, dpi);
+            const int dotCx = cellRect.left + Win10Theme::scale(10, dpi);
+            const int dotCy = cellRect.CenterPoint().y;
+            // Brush-only ellipse: a 1px pen on an ~10px GDI ellipse
+            // reads as a star/asterisk, not a dot.
+            CBrush dotBrush(dotColor);
+            CBrush *oldBrush = dc->SelectObject(&dotBrush);
+            CPen *oldPen = static_cast<CPen *>(dc->SelectStockObject(NULL_PEN));
+            dc->Ellipse(dotCx - dotRadius, dotCy - dotRadius,
+                        dotCx + dotRadius, dotCy + dotRadius);
+            dc->SelectObject(oldPen);
+            dc->SelectObject(oldBrush);
+            CRect textRect(cellRect);
+            textRect.left = dotCx + dotRadius + Win10Theme::scale(6, dpi);
+            textRect.right -= Win10Theme::scale(4, dpi);
+            dc->SetTextColor(Win10Theme::kTextSubtle);
+            // Disconnected rows show the gray dot alone; an em dash
+            // next to it said the same thing twice.
+            if (!status.IsEmpty())
+                dc->DrawTextW(status.GetString(), &textRect,
+                              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+        dc->SetBkMode(oldBkMode);
+        if (oldFont)
+            dc->SelectObject(oldFont);
         // Hairline row separator under every row.
         CPen separator(PS_SOLID, 1, Win10Theme::kBorderSubtle);
         CPen *oldPen = dc->SelectObject(&separator);
@@ -964,12 +931,12 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
             // bar at the left edge, visible whether or not the row
             // is selected, so Space toggling still shows which row
             // it acts on.
-            const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
             CRect bar(itemRect.left, itemRect.top,
                       itemRect.left + Win10Theme::scale(3, dpi),
                       itemRect.bottom);
             dc->FillSolidRect(bar, Win10Theme::kBrandAccent);
         }
+        *result = CDRF_SKIPDEFAULT;
         return;
     }
 
