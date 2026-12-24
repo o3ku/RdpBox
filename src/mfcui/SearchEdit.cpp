@@ -19,7 +19,7 @@ void SearchEdit::applyIconMargin()
     if (!GetSafeHwnd())
         return;
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    SetMargins(Win10Theme::scale(26, dpi), Win10Theme::scale(6, dpi));
+    SetMargins(Win10Theme::scale(24, dpi), Win10Theme::scale(6, dpi));
 }
 
 void SearchEdit::OnPaint()
@@ -39,7 +39,7 @@ void SearchEdit::OnPaint()
     if (GetWindowTextLength() == 0) {
         const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
         CRect textRect(clientRect);
-        textRect.left += Win10Theme::scale(26, dpi);
+        textRect.left += Win10Theme::scale(24, dpi);
         textRect.right -= Win10Theme::scale(6, dpi);
         CFont *oldFont = dc.SelectObject(GetFont());
         const int oldBkMode = dc.SetBkMode(TRANSPARENT);
@@ -56,7 +56,7 @@ void SearchEdit::OnPaint()
         const int thickness = Win10Theme::scale(2, dpi);
         CRect underline(clientRect.left, clientRect.bottom - thickness,
                         clientRect.right, clientRect.bottom);
-        dc.FillSolidRect(underline, Win10Theme::kAccent);
+        dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
     }
 }
 

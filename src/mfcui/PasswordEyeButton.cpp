@@ -49,7 +49,7 @@ void PasswordEyeButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
         dc.FillSolidRect(rect, ::GetSysColor(COLOR_BTNFACE));
 
     const COLORREF ink = disabled ? Win10Theme::kTextDisabled
-        : pressed || m_hover || m_visible ? Win10Theme::kAccent
+        : pressed || m_hover || m_visible ? Win10Theme::kBrandAccentStrong
                                           : Win10Theme::kTextSubtle;
     CPen pen(PS_SOLID, 1, ink);
     CBrush irisBrush(ink);

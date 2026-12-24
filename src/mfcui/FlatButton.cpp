@@ -66,21 +66,21 @@ void FlatButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
         border = Win10Theme::kBorderSubtle;
     } else if (m_default) {
         if (pressed || m_hover) {
-            background = Win10Theme::kAccentDark;
-            border = Win10Theme::kAccentDark;
+            background = Win10Theme::kBrandAccentDark;
+            border = Win10Theme::kBrandAccentDark;
         } else {
-            background = Win10Theme::kAccent;
-            border = Win10Theme::kAccent;
+            background = Win10Theme::kBrandAccentStrong;
+            border = Win10Theme::kBrandAccentStrong;
         }
         textColor = RGB(255, 255, 255);
     } else if (pressed) {
-        background = m_danger ? Win10Theme::kDangerLight : Win10Theme::kAccentPressed;
+        background = m_danger ? Win10Theme::kDangerLight : Win10Theme::kBrandAccentPressed;
         textColor = m_danger ? Win10Theme::kDanger : Win10Theme::kText;
-        border = m_danger ? Win10Theme::kDanger : Win10Theme::kAccent;
+        border = m_danger ? Win10Theme::kDanger : Win10Theme::kBrandAccent;
     } else if (m_hover) {
-        background = m_danger ? Win10Theme::kDangerLight : Win10Theme::kAccentLight;
+        background = m_danger ? Win10Theme::kDangerLight : Win10Theme::kBrandAccentLight;
         textColor = m_danger ? Win10Theme::kDanger : Win10Theme::kText;
-        border = m_danger ? Win10Theme::kDanger : Win10Theme::kAccent;
+        border = m_danger ? Win10Theme::kDanger : Win10Theme::kBrandAccent;
     } else {
         background = Win10Theme::kSurface;
         textColor = m_danger ? Win10Theme::kDanger : Win10Theme::kText;

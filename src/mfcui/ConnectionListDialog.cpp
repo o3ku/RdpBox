@@ -13,6 +13,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cwctype>
 #include <iterator>
 
 IMPLEMENT_DYNAMIC(ConnectionListDialog, CDialogEx)
@@ -53,6 +54,10 @@ void ModernListHeader::OnPaint()
         item.cchTextMax = static_cast<int>(std::size(text));
         if (!GetItem(i, &item))
             continue;
+        // Small-caps feel: header labels render uppercase in the
+        // secondary color, quieter than the row text below.
+        for (wchar_t *p = text; *p; ++p)
+            *p = static_cast<wchar_t>(std::towupper(*p));
         CRect textRect(itemRect);
         textRect.left += Win10Theme::scale(8, dpi);
         textRect.right -= Win10Theme::scale(4, dpi);
@@ -244,14 +249,14 @@ BOOL ConnectionListDialog::OnInitDialog()
         list->SetTextColor(Win10Theme::kText);
         // Taller rows via a placeholder small image list (the list view
         // sizes rows to it); no actual icons are shown.
-        if (m_rowHeightImages.Create(Win10Theme::scale(8, dpi), Win10Theme::scale(30, dpi),
+        if (m_rowHeightImages.Create(Win10Theme::scale(8, dpi), Win10Theme::scale(25, dpi),
                                      ILC_COLOR32, 1, 0)) {
             list->SetImageList(&m_rowHeightImages, LVSIL_SMALL);
         }
         if (CHeaderCtrl *header = list->GetHeaderCtrl()) {
             // Parenthesized: windowsx.h defines a SubclassWindow macro.
             (m_listHeader.SubclassWindow)(header->GetSafeHwnd());
-            header->SetWindowPos(nullptr, 0, 0, 0, Win10Theme::scale(26, dpi),
+            header->SetWindowPos(nullptr, 0, 0, 0, Win10Theme::scale(22, dpi),
                                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         list->InsertColumn(kColumnName, L"Name", LVCFMT_LEFT, kDefaultColumnWidths[kColumnName]);
@@ -812,7 +817,7 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
     const bool isCurrentRow = (itemState & LVIS_FOCUSED) != 0;
     const bool isDragSource = m_draggingList && itemIndex == m_dragSourceIndex;
     const COLORREF rowBackground =
-        isSelected ? Win10Theme::kAccentLight : Win10Theme::kSurface;
+        isSelected ? Win10Theme::kBrandAccentLight : Win10Theme::kSurface;
 
     if (customDraw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
         customDraw->clrText = Win10Theme::kText;
@@ -892,7 +897,7 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         dc->LineTo(itemRect.right, itemRect.bottom - 1);
         dc->SelectObject(oldPen);
         if (isCurrentRow || isDragSource)
-            dc->Draw3dRect(itemRect, Win10Theme::kAccent, Win10Theme::kAccent);
+            dc->Draw3dRect(itemRect, Win10Theme::kBrandAccent, Win10Theme::kBrandAccent);
         return;
     }
 
@@ -1099,7 +1104,7 @@ void ConnectionListDialog::drawDragInsertMarker(CDC &dc, CListCtrl &list) const
         }
     }
 
-    const COLORREF markerColor = RGB(0, 120, 215);
+    const COLORREF markerColor = Win10Theme::kBrandAccent;
     CBrush brush(markerColor);
     CRect lineRect(clientRect.left, y - 1, clientRect.right, y + 2);
     dc.FillRect(&lineRect, &brush);
