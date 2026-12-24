@@ -27,6 +27,20 @@ public static class Win32Shot {
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")]
     public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+    [DllImport("user32.dll")]
+    public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    public static string[] TopWindowTitles() {
+        var titles = new System.Collections.Generic.List<string>();
+        EnumWindows((h, l) => {
+            var sb = new System.Text.StringBuilder(256);
+            if (GetWindowText(h, sb, 256) > 0) titles.Add(sb.ToString());
+            return true;
+        }, IntPtr.Zero);
+        return titles.ToArray();
+    }
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }
 }
@@ -65,14 +79,32 @@ function Wait-Window([string]$Title, [int]$TimeoutSec = 30) {
     while ((Get-Date) -lt $deadline) {
         $hwnd = [Win32Shot]::FindWindow($null, $Title)
         if ($hwnd -ne [IntPtr]::Zero) { return $hwnd }
+        if ($script:proc -and $script:proc.HasExited) {
+            throw "process exited with code $($script:proc.ExitCode) before window '$Title' appeared"
+        }
         Start-Sleep -Milliseconds 500
     }
-    throw "window '$Title' did not appear within ${TimeoutSec}s"
+    $titles = [Win32Shot]::TopWindowTitles() -join ' | '
+    throw "window '$Title' did not appear within ${TimeoutSec}s; top windows: $titles"
 }
 
-$proc = Start-Process -FilePath $ExePath -ArgumentList '--portable' -PassThru
+$proc = Start-Process -FilePath $ExePath -ArgumentList '--portable' -WorkingDirectory $exeDir -PassThru
+$script:proc = $proc
 try {
-    $main = Wait-Window 'RdpBox'
+    # Prefer the process's own main window handle; fall back to title search.
+    $main = [IntPtr]::Zero
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline -and $main -eq [IntPtr]::Zero) {
+        if ($proc.HasExited) { throw "process exited with code $($proc.ExitCode) before main window appeared" }
+        $proc.Refresh()
+        $main = $proc.MainWindowHandle
+        if ($main -eq [IntPtr]::Zero) { $main = [Win32Shot]::FindWindow($null, 'RdpBox') }
+        if ($main -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 500 }
+    }
+    if ($main -eq [IntPtr]::Zero) {
+        $titles = [Win32Shot]::TopWindowTitles() -join ' | '
+        throw "main window did not appear within 30s; top windows: $titles"
+    }
     # Runner desktops default to 1024x768; size the window to what fits.
     # (Changing the display mode itself is usually rejected on hosted VMs.)
     $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -95,6 +127,13 @@ try {
         $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
         Save-Screenshot (Join-Path $OutDir 'connections-dialog.png') $bounds
     }
+} catch {
+    # Always leave a desktop shot for diagnosis, then rethrow.
+    try {
+        $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        Save-Screenshot (Join-Path $OutDir 'failure-desktop.png') $screen
+    } catch { Write-Host "failure screenshot also failed: $_" }
+    throw
 } finally {
     if ($proc -and -not $proc.HasExited) {
         Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
