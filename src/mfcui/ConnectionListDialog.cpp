@@ -230,9 +230,12 @@ BOOL ConnectionListDialog::OnInitDialog()
         // Flat: no sunken WS_EX_CLIENTEDGE; WS_BORDER's 1px hairline stays.
         list->ModifyStyleEx(WS_EX_CLIENTEDGE, 0, SWP_FRAMECHANGED);
         list->ModifyStyle(LVS_SINGLESEL, 0);
+        // No LVS_EX_DOUBLEBUFFER: with the Explorer theme and our
+        // per-cell custom-draw repaint it dropped cells on one row
+        // (CI screenshots showed a half-blank row); full-row custom
+        // paint does not flicker noticeably without it.
         list->SetExtendedStyle(list->GetExtendedStyle()
             | LVS_EX_FULLROWSELECT
-            | LVS_EX_DOUBLEBUFFER
             | LVS_EX_HEADERINALLVIEWS
             | LVS_EX_INFOTIP);
         // Explorer theme for the scrollbar: with the theme stripped
