@@ -83,30 +83,15 @@ void FlatButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
         border = Win10Theme::kBorder;
     }
 
-    // Rounded corners: clear with the parent background first so the
-    // corner cutouts match the dialog surface.
-    if (CWnd *parent = GetParent()) {
-        if (HBRUSH parentBrush = reinterpret_cast<HBRUSH>(
-                parent->SendMessage(WM_CTLCOLORBTN,
-                                    reinterpret_cast<WPARAM>(dc.GetSafeHdc()),
-                                    reinterpret_cast<LPARAM>(GetSafeHwnd())))) {
-            ::FillRect(dc.GetSafeHdc(), &rect, parentBrush);
-        }
-    }
-    // Square corners, 1px hairline, solid fill: no raised/shadow look.
-    const int radius = 0;
-    CPen borderPen(PS_SOLID, 1, border);
-    CBrush fillBrush(background);
-    CPen *oldPen = dc.SelectObject(&borderPen);
-    CBrush *oldBrush = dc.SelectObject(&fillBrush);
-    // GDI RoundRect excludes the right/bottom edge; inflate by one so
-    // the border reaches the button bounds.
-    CRect roundRect(rect);
-    roundRect.right += 1;
-    roundRect.bottom += 1;
-    dc.RoundRect(roundRect, CPoint(radius, radius));
-    dc.SelectObject(oldBrush);
-    dc.SelectObject(oldPen);
+    // Square corners, 1px hairline, solid fill: no raised/shadow
+    // look. Fill and frame stay inside rcItem: inflating the rect
+    // (the old RoundRect approach) pushed the right/bottom border
+    // outside the buffered paint area, where it was clipped away,
+    // leaving the white buttons looking like they floated on a
+    // drop shadow.
+    dc.FillSolidRect(rect, background);
+    CBrush borderBrush(border);
+    dc.FrameRect(rect, &borderBrush);
 
     HFONT font = nullptr;
     if (CFont *inherited = GetFont())

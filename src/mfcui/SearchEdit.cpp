@@ -7,6 +7,7 @@ IMPLEMENT_DYNAMIC(SearchEdit, CEdit)
 BEGIN_MESSAGE_MAP(SearchEdit, CEdit)
     ON_WM_PAINT()
     ON_WM_NCPAINT()
+    ON_WM_SIZE()
     ON_WM_SETFOCUS()
     ON_WM_KILLFOCUS()
 END_MESSAGE_MAP()
@@ -21,6 +22,42 @@ void SearchEdit::applyIconMargin()
         return;
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
     SetMargins(Win10Theme::scale(30, dpi), Win10Theme::scale(6, dpi));
+    applyTextRect();
+}
+
+CRect SearchEdit::textRect() const
+{
+    CRect clientRect;
+    GetClientRect(&clientRect);
+    int textHeight = clientRect.Height();
+    if (CFont *font = GetFont()) {
+        CClientDC dc(const_cast<SearchEdit *>(this));
+        CFont *oldFont = dc.SelectObject(font);
+        TEXTMETRICW metrics = {};
+        if (dc.GetTextMetrics(&metrics))
+            textHeight = metrics.tmHeight;
+        dc.SelectObject(oldFont);
+    }
+    const int top = (clientRect.Height() - textHeight) / 2;
+    return CRect(clientRect.left, top, clientRect.right, top + textHeight);
+}
+
+void SearchEdit::applyTextRect()
+{
+    if (!GetSafeHwnd())
+        return;
+    // Single-line edits top-align text and size the caret to the full
+    // line height, so in a taller box the caret floats above the
+    // placeholder baseline. Centering the formatting rect on the font
+    // height aligns caret, typed text and placeholder.
+    CRect rect = textRect();
+    SendMessage(EM_SETRECT, 0, reinterpret_cast<LPARAM>(&rect));
+}
+
+void SearchEdit::OnSize(UINT type, int cx, int cy)
+{
+    CEdit::OnSize(type, cx, cy);
+    applyTextRect();
 }
 
 void SearchEdit::OnPaint()
@@ -39,9 +76,11 @@ void SearchEdit::OnPaint()
 
     if (GetWindowTextLength() == 0) {
         const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-        CRect textRect(clientRect);
-        // +6 past the input margin so the caret (at the margin)
-        // does not strike through the placeholder's first letter.
+        // Same vertical rect the caret/typed text use, so the
+        // placeholder sits on their baseline. +6 past the input
+        // margin so the caret does not strike through its first
+        // letter.
+        CRect textRect = this->textRect();
         textRect.left += Win10Theme::scale(36, dpi);
         textRect.right -= Win10Theme::scale(6, dpi);
         CFont *oldFont = dc.SelectObject(GetFont());

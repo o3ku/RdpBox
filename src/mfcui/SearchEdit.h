@@ -18,6 +18,7 @@ public:
 protected:
     afx_msg void OnPaint();
     afx_msg void OnNcPaint();
+    afx_msg void OnSize(UINT type, int cx, int cy);
     afx_msg void OnSetFocus(CWnd *oldWindow);
     afx_msg void OnKillFocus(CWnd *newWindow);
 
@@ -25,4 +26,8 @@ protected:
 
 private:
     void drawMagnifier(CDC &dc, const CRect &clientRect) const;
+    // Vertically center the text rect so caret, typed text and the
+    // placeholder share one baseline.
+    void applyTextRect();
+    CRect textRect() const;
 };

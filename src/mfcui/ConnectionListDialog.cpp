@@ -235,9 +235,12 @@ BOOL ConnectionListDialog::OnInitDialog()
             | LVS_EX_DOUBLEBUFFER
             | LVS_EX_HEADERINALLVIEWS
             | LVS_EX_INFOTIP);
-        // No Explorer theme: selection/row colors come from custom draw
-        // in Win10Theme colors, matching the main window.
-        ::SetWindowTheme(list->GetSafeHwnd(), L"", L"");
+        // Explorer theme for the scrollbar: with the theme stripped
+        // (SetWindowTheme(L"", L"")) the list fell back to the classic
+        // chunky scrollbar, at odds with the flat dialog. Selection
+        // and row colors still come from custom draw below, which
+        // repaints every cell, so the themed selection never shows.
+        ::SetWindowTheme(list->GetSafeHwnd(), L"Explorer", nullptr);
         list->SetBkColor(Win10Theme::kSurface);
         list->SetTextBkColor(CLR_NONE);
         list->SetTextColor(Win10Theme::kText);
@@ -945,9 +948,20 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         dc->MoveTo(itemRect.left, itemRect.bottom - 1);
         dc->LineTo(itemRect.right, itemRect.bottom - 1);
         dc->SelectObject(oldPen);
-        if (isCurrentRow || isDragSource) {
+        if (isDragSource) {
             CBrush frameBrush(Win10Theme::kBrandAccent);
             dc->FrameRect(itemRect, &frameBrush);
+        } else if (isCurrentRow) {
+            // Current-row marker without a four-sided border (the
+            // selected row is just the light fill): a short brand
+            // bar at the left edge, visible whether or not the row
+            // is selected, so Space toggling still shows which row
+            // it acts on.
+            const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+            CRect bar(itemRect.left, itemRect.top,
+                      itemRect.left + Win10Theme::scale(3, dpi),
+                      itemRect.bottom);
+            dc->FillSolidRect(bar, Win10Theme::kBrandAccent);
         }
         return;
     }
