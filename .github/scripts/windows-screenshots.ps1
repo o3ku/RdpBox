@@ -144,7 +144,7 @@ try {
         $dialog = Wait-Window 'Connections' 15
     }
     [Win32Shot]::SetForegroundWindow($dialog) | Out-Null
-    Start-Sleep -Seconds 1
+    Start-Sleep -Seconds 2
     Save-Screenshot (Join-Path $OutDir 'connections-fullscreen.png') $screen
 
     $rect = New-Object Win32Shot+RECT

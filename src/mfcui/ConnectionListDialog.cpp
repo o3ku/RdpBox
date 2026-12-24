@@ -608,6 +608,10 @@ void ConnectionListDialog::refreshList(const std::vector<Profile> &profiles)
     }
 
     list->SetRedraw(TRUE);
+    // Full repaint: with the Explorer theme + double buffering, a
+    // row that was below the fold during the rebuild can otherwise
+    // keep a stale half-painted cell (seen in CI screenshots).
+    list->Invalidate(FALSE);
     updateButtonStates();
 }
 

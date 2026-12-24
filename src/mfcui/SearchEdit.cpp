@@ -52,6 +52,11 @@ void SearchEdit::applyTextRect()
     // baseline. Centering the formatting rect on the font height
     // aligns caret, typed text and placeholder.
     CRect rect = textRect();
+    // Multiline formatting rect replaces the margins: its left edge
+    // is where the caret sits, so carry the icon margin here too.
+    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+    rect.left += Win10Theme::scale(30, dpi);
+    rect.right -= Win10Theme::scale(6, dpi);
     SendMessage(EM_SETRECT, 0, reinterpret_cast<LPARAM>(&rect));
 }
 
