@@ -40,7 +40,9 @@ void SearchEdit::OnPaint()
     if (GetWindowTextLength() == 0) {
         const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
         CRect textRect(clientRect);
-        textRect.left += Win10Theme::scale(30, dpi);
+        // +6 past the input margin so the caret (at the margin)
+        // does not strike through the placeholder's first letter.
+        textRect.left += Win10Theme::scale(36, dpi);
         textRect.right -= Win10Theme::scale(6, dpi);
         CFont *oldFont = dc.SelectObject(GetFont());
         const int oldBkMode = dc.SetBkMode(TRANSPARENT);

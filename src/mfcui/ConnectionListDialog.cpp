@@ -859,22 +859,42 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         customDraw->clrText = subItem == kColumnName
             ? Win10Theme::kText : Win10Theme::kTextSubtle;
         customDraw->clrTextBk = rowBackground;
-        // Status cell is redrawn in postpaint with its dot; other cells
-        // keep the default text drawing.
-        *result = subItem == kColumnStatus ? CDRF_NOTIFYPOSTPAINT : CDRF_DODEFAULT;
+        // Every cell is redrawn in postpaint: the default subitem
+        // drawing paints its own (white/gray) background over the row
+        // fill when the list is unfocused, leaving only the Status
+        // cell tinted.
+        *result = CDRF_NOTIFYPOSTPAINT;
         return;
     }
 
     if (customDraw->nmcd.dwDrawStage == (CDDS_ITEMPOSTPAINT | CDDS_SUBITEM)) {
-        if (customDraw->iSubItem != kColumnStatus)
-            return;
         CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
         if (!dc)
             return;
+        const int subItem = customDraw->iSubItem;
         CRect cellRect;
-        if (!list->GetSubItemRect(itemIndex, kColumnStatus, LVIR_BOUNDS, cellRect))
+        if (!list->GetSubItemRect(itemIndex, subItem, LVIR_BOUNDS, cellRect))
             return;
         dc->FillSolidRect(cellRect, rowBackground);
+        if (subItem != kColumnStatus) {
+            CRect labelRect;
+            if (!list->GetSubItemRect(itemIndex, subItem, LVIR_LABEL, labelRect))
+                labelRect = cellRect;
+            const CString text = list->GetItemText(itemIndex, subItem);
+            const int oldBkMode = dc->SetBkMode(TRANSPARENT);
+            const COLORREF oldText = dc->SetTextColor(
+                subItem == kColumnName ? Win10Theme::kText : Win10Theme::kTextSubtle);
+            CFont *oldFont = nullptr;
+            if (CFont *font = list->GetFont())
+                oldFont = dc->SelectObject(font);
+            dc->DrawTextW(text.GetString(), &labelRect,
+                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            if (oldFont)
+                dc->SelectObject(oldFont);
+            dc->SetTextColor(oldText);
+            dc->SetBkMode(oldBkMode);
+            return;
+        }
 
         const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
         const CString status = list->GetItemText(itemIndex, kColumnStatus);
