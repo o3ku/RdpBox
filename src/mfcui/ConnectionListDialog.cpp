@@ -63,14 +63,6 @@ void ModernListHeader::OnPaint()
         textRect.right -= Win10Theme::scale(4, dpi);
         dc.DrawTextW(text, &textRect,
                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        if (i + 1 < count) {
-            CPen separator(PS_SOLID, 1, Win10Theme::kBorderSubtle);
-            CPen *oldPen = dc.SelectObject(&separator);
-            dc.MoveTo(itemRect.right - 1, itemRect.top + Win10Theme::scale(5, dpi));
-            dc.LineTo(itemRect.right - 1,
-                      itemRect.bottom - Win10Theme::scale(5, dpi));
-            dc.SelectObject(oldPen);
-        }
     }
 
     CPen bottom(PS_SOLID, 1, Win10Theme::kBorderSubtle);
@@ -235,6 +227,8 @@ BOOL ConnectionListDialog::OnInitDialog()
 
     CListCtrl *list = static_cast<CListCtrl*>(GetDlgItem(IDC_CONNECTION_LIST));
     if (list) {
+        // Flat: no sunken WS_EX_CLIENTEDGE; WS_BORDER's 1px hairline stays.
+        list->ModifyStyleEx(WS_EX_CLIENTEDGE, 0, SWP_FRAMECHANGED);
         list->ModifyStyle(LVS_SINGLESEL, 0);
         list->SetExtendedStyle(list->GetExtendedStyle()
             | LVS_EX_FULLROWSELECT
@@ -283,6 +277,7 @@ BOOL ConnectionListDialog::OnInitDialog()
 
     // No native cue banner: SearchEdit draws its own placeholder so it
     // respects the icon margin (cue banner text ignores EM_SETMARGINS).
+    m_searchEdit.ModifyStyleEx(WS_EX_CLIENTEDGE, 0, SWP_FRAMECHANGED);
     m_searchEdit.applyIconMargin();
 
     if (m_repo)
@@ -805,6 +800,34 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
     CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
     if (!list)
         return;
+    if (customDraw->nmcd.dwDrawStage == CDDS_POSTPAINT) {
+        CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
+        if (!dc)
+            return;
+        if (list->GetItemCount() == 0) {
+            // Empty-state hint in the blank area below the header.
+            CRect clientRect;
+            list->GetClientRect(&clientRect);
+            if (CHeaderCtrl *header = list->GetHeaderCtrl()) {
+                CRect headerRect;
+                header->GetWindowRect(&headerRect);
+                list->ScreenToClient(&headerRect);
+                clientRect.top = headerRect.bottom;
+            }
+            if (CFont *font = list->GetFont())
+                dc->SelectObject(font);
+            dc->SetBkMode(TRANSPARENT);
+            dc->SetTextColor(Win10Theme::kTextDisabled);
+            const bool searching = !m_searchText.IsEmpty();
+            dc->DrawTextW(searching ? L"No connections match the search."
+                                    : L"No connections yet \u2014 click New to add one.",
+                          &clientRect,
+                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+        if (m_draggingList)
+            drawDragInsertMarker(*dc, *list);
+        return;
+    }
     const int itemIndex = static_cast<int>(customDraw->nmcd.dwItemSpec);
     if (itemIndex < 0 || itemIndex >= list->GetItemCount())
         return;
@@ -820,6 +843,11 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         isSelected ? Win10Theme::kBrandAccentLight : Win10Theme::kSurface;
 
     if (customDraw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
+        if (CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc)) {
+            CRect itemRect;
+            if (list->GetItemRect(itemIndex, &itemRect, LVIR_BOUNDS))
+                dc->FillSolidRect(itemRect, rowBackground);
+        }
         customDraw->clrText = Win10Theme::kText;
         customDraw->clrTextBk = rowBackground;
         *result = CDRF_NOTIFYSUBITEMDRAW | CDRF_NOTIFYPOSTPAINT;
@@ -856,13 +884,14 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         else if (status == L"Connecting...")
             dotColor = Win10Theme::kStatusConnecting;
 
-        const int dotRadius = Win10Theme::scale(4, dpi);
+        const int dotRadius = Win10Theme::scale(5, dpi);
         const int dotCx = cellRect.left + Win10Theme::scale(10, dpi);
         const int dotCy = cellRect.CenterPoint().y;
+        // Brush-only ellipse: a 1px pen on an ~10px GDI ellipse reads
+        // as a star/asterisk, not a dot.
         CBrush dotBrush(dotColor);
-        CPen dotPen(PS_SOLID, 1, dotColor);
         CBrush *oldBrush = dc->SelectObject(&dotBrush);
-        CPen *oldPen = dc->SelectObject(&dotPen);
+        CPen *oldPen = static_cast<CPen *>(dc->SelectStockObject(NULL_PEN));
         dc->Ellipse(dotCx - dotRadius, dotCy - dotRadius,
                     dotCx + dotRadius, dotCy + dotRadius);
         dc->SelectObject(oldPen);
@@ -896,19 +925,13 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         dc->MoveTo(itemRect.left, itemRect.bottom - 1);
         dc->LineTo(itemRect.right, itemRect.bottom - 1);
         dc->SelectObject(oldPen);
-        if (isCurrentRow || isDragSource)
-            dc->Draw3dRect(itemRect, Win10Theme::kBrandAccent, Win10Theme::kBrandAccent);
+        if (isCurrentRow || isDragSource) {
+            CBrush frameBrush(Win10Theme::kBrandAccent);
+            dc->FrameRect(itemRect, &frameBrush);
+        }
         return;
     }
 
-    if (customDraw->nmcd.dwDrawStage != CDDS_POSTPAINT || !m_draggingList)
-        return;
-
-    CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
-    if (!dc)
-        return;
-
-    drawDragInsertMarker(*dc, *list);
 }
 
 int ConnectionListDialog::insertIndexForScreenPoint(CPoint screenPoint) const

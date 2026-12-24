@@ -10,6 +10,10 @@ constexpr COLORREF kBrandAccentDark = RGB(112, 70, 0);
 // white text on it stays readable (contrast ~4.6:1 vs 3.1:1 for the raw
 // brand orange); Light/Pressed are selection/hover fills under dark text.
 constexpr COLORREF kBrandAccentStrong = RGB(166, 104, 0);
+// Default-button fill is the raw brand orange with near-black text
+// (contrast ~6.8:1); white text forced a darkened, brownish orange
+// that clashed with the brighter selection border.
+constexpr COLORREF kBrandAccentHover = RGB(186, 120, 5);
 constexpr COLORREF kBrandAccentLight = RGB(247, 236, 212);
 constexpr COLORREF kBrandAccentPressed = RGB(240, 220, 182);
 constexpr COLORREF kSurface = RGB(255, 255, 255);

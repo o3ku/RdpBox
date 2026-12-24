@@ -20,7 +20,7 @@ void SearchEdit::applyIconMargin()
     if (!GetSafeHwnd())
         return;
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    SetMargins(Win10Theme::scale(24, dpi), Win10Theme::scale(6, dpi));
+    SetMargins(Win10Theme::scale(30, dpi), Win10Theme::scale(6, dpi));
 }
 
 void SearchEdit::OnPaint()
@@ -40,7 +40,7 @@ void SearchEdit::OnPaint()
     if (GetWindowTextLength() == 0) {
         const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
         CRect textRect(clientRect);
-        textRect.left += Win10Theme::scale(24, dpi);
+        textRect.left += Win10Theme::scale(30, dpi);
         textRect.right -= Win10Theme::scale(6, dpi);
         CFont *oldFont = dc.SelectObject(GetFont());
         const int oldBkMode = dc.SetBkMode(TRANSPARENT);
@@ -50,14 +50,6 @@ void SearchEdit::OnPaint()
         dc.SetTextColor(oldText);
         dc.SetBkMode(oldBkMode);
         dc.SelectObject(oldFont);
-    }
-
-    if (GetFocus() == this) {
-        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-        const int thickness = Win10Theme::scale(2, dpi);
-        CRect underline(clientRect.left, clientRect.bottom - thickness,
-                        clientRect.right, clientRect.bottom);
-        dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
     }
 }
 
@@ -69,14 +61,24 @@ void SearchEdit::OnNcPaint()
     CRect rect;
     GetWindowRect(&rect);
     rect.OffsetRect(-rect.left, -rect.top);
+    // Flat 1px hairline. Focused: the bottom edge alone turns brand
+    // orange (2px) instead of stacking an underline inside the gray
+    // border, which read as a double line.
     CBrush brush(Win10Theme::kBorder);
     dc.FrameRect(&rect, &brush);
+    if (GetFocus() == this) {
+        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+        const int thickness = Win10Theme::scale(2, dpi);
+        CRect underline(rect.left, rect.bottom - thickness,
+                        rect.right, rect.bottom);
+        dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
+    }
 }
 
 void SearchEdit::drawMagnifier(CDC &dc, const CRect &clientRect) const
 {
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    const int cx = Win10Theme::scale(13, dpi);
+    const int cx = Win10Theme::scale(12, dpi);
     const int cy = clientRect.CenterPoint().y;
     const int radius = Win10Theme::scale(5, dpi);
 
@@ -94,11 +96,11 @@ void SearchEdit::drawMagnifier(CDC &dc, const CRect &clientRect) const
 void SearchEdit::OnSetFocus(CWnd *oldWindow)
 {
     CEdit::OnSetFocus(oldWindow);
-    Invalidate(FALSE);
+    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
 }
 
 void SearchEdit::OnKillFocus(CWnd *newWindow)
 {
     CEdit::OnKillFocus(newWindow);
-    Invalidate(FALSE);
+    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
 }
