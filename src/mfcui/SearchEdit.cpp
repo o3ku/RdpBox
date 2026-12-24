@@ -46,10 +46,11 @@ void SearchEdit::applyTextRect()
 {
     if (!GetSafeHwnd())
         return;
-    // Single-line edits top-align text and size the caret to the full
-    // line height, so in a taller box the caret floats above the
-    // placeholder baseline. Centering the formatting rect on the font
-    // height aligns caret, typed text and placeholder.
+    // The control is ES_MULTILINE in the resource (without
+    // ES_WANTRETURN): single-line edits ignore EM_SETRECT's vertical
+    // placement and top-align the caret above the placeholder
+    // baseline. Centering the formatting rect on the font height
+    // aligns caret, typed text and placeholder.
     CRect rect = textRect();
     SendMessage(EM_SETRECT, 0, reinterpret_cast<LPARAM>(&rect));
 }
