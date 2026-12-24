@@ -1,0 +1,159 @@
+# Visual-regression screenshots for the MFC front end (CI only, not a gate).
+# Launches the freshly built RdpBox.exe in portable mode with seeded fake
+# profiles, screenshots the main window, opens the Connections dialog with
+# Ctrl+P (the default openConnections shortcut; there is no CLI hook for it),
+# and screenshots the full screen plus the dialog itself.
+#
+# Fragile by nature: SendKeys needs the app focused, window titles must stay
+# "RdpBox" / "Connections", and timing sleeps paper over first-paint. That is
+# acceptable for an acceptance aid; the workflow step is continue-on-error.
+param(
+    [Parameter(Mandatory = $true)][string]$ExePath,
+    [Parameter(Mandatory = $true)][string]$OutDir
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Win32Shot {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindow(string className, string windowName);
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")]
+    public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+    [DllImport("user32.dll")]
+    public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    public static IntPtr FindByTitle(string title) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, l) => {
+            var sb = new System.Text.StringBuilder(256);
+            if (GetWindowText(h, sb, 256) > 0 && sb.ToString() == title) { found = h; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+    public static string[] TopWindowTitles() {
+        var titles = new System.Collections.Generic.List<string>();
+        EnumWindows((h, l) => {
+            var sb = new System.Text.StringBuilder(256);
+            if (GetWindowText(h, sb, 256) > 0) titles.Add(sb.ToString());
+            return true;
+        }, IntPtr.Zero);
+        return titles.ToArray();
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left, Top, Right, Bottom; }
+}
+'@
+
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$exeDir = Split-Path -Parent $ExePath
+
+# Portable mode: profiles.json next to the exe with portableMode=true.
+# Fake connections only, no passwords; every row renders disconnected
+# (a Connected state cannot be faked without a live session).
+$profiles = @{
+    portableMode = $true
+    profiles = @(
+        @{ name = 'office-pc';   host = '192.168.1.10';  port = 3389;  username = 'alice' }
+        @{ name = 'build-box';   host = '192.168.1.20';  port = 3389;  username = 'dev' }
+        @{ name = 'nas';         host = 'nas.lan';       port = 3389;  username = 'admin' }
+        @{ name = 'cloud-vm';    host = 'vm.example.com'; port = 13389; username = 'ubuntu' }
+        @{ name = 'lab-server';  host = '10.10.1.189';   port = 3389;  username = 'administrator' }
+    )
+} | ConvertTo-Json -Depth 4
+Set-Content -Path (Join-Path $exeDir 'profiles.json') -Value $profiles -Encoding utf8
+
+function Save-Screenshot([string]$Path, [System.Drawing.Rectangle]$Bounds) {
+    $bitmap = New-Object System.Drawing.Bitmap $Bounds.Width, $Bounds.Height
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($Bounds.Location, [System.Drawing.Point]::Empty, $Bounds.Size)
+    $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $graphics.Dispose()
+    $bitmap.Dispose()
+    Write-Host "saved $Path ($($Bounds.Width)x$($Bounds.Height))"
+}
+
+function Wait-Window([string]$Title, [int]$TimeoutSec = 30) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        $hwnd = [Win32Shot]::FindByTitle($Title)
+        if ($hwnd -ne [IntPtr]::Zero) { return $hwnd }
+        if ($script:proc -and $script:proc.HasExited) {
+            throw "process exited with code $($script:proc.ExitCode) before window '$Title' appeared"
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    $titles = [Win32Shot]::TopWindowTitles() -join ' | '
+    throw "window '$Title' did not appear within ${TimeoutSec}s; top windows: $titles"
+}
+
+$proc = Start-Process -FilePath $ExePath -ArgumentList '--portable' -WorkingDirectory $exeDir -PassThru
+$script:proc = $proc
+try {
+    # Prefer the process's own main window handle; fall back to title search.
+    $main = [IntPtr]::Zero
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline -and $main -eq [IntPtr]::Zero) {
+        if ($proc.HasExited) { throw "process exited with code $($proc.ExitCode) before main window appeared" }
+        $proc.Refresh()
+        $main = $proc.MainWindowHandle
+        if ($main -eq [IntPtr]::Zero) { $main = [Win32Shot]::FindWindow($null, 'RdpBox') }
+        if ($main -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 500 }
+    }
+    if ($main -eq [IntPtr]::Zero) {
+        $titles = [Win32Shot]::TopWindowTitles() -join ' | '
+        throw "main window did not appear within 30s; top windows: $titles"
+    }
+    # Runner desktops default to 1024x768; size the window to what fits.
+    # (Changing the display mode itself is usually rejected on hosted VMs.)
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $w = [Math]::Min(1600, $screen.Width)
+    $h = [Math]::Min(1000, $screen.Height)
+    [Win32Shot]::MoveWindow($main, 0, 0, $w, $h, $true) | Out-Null
+    [Win32Shot]::SetForegroundWindow($main) | Out-Null
+    Start-Sleep -Seconds 2
+    # Startup auto-opens the Connections dialog (WM_APP_OPEN_CONNECTIONS);
+    # only fall back to Ctrl+P if it is not already there.
+    $dialog = [Win32Shot]::FindByTitle('Connections')
+    if ($dialog -eq [IntPtr]::Zero) {
+        [System.Windows.Forms.SendKeys]::SendWait('^p')
+        $dialog = Wait-Window 'Connections' 15
+    }
+    [Win32Shot]::SetForegroundWindow($dialog) | Out-Null
+    Start-Sleep -Seconds 1
+    Save-Screenshot (Join-Path $OutDir 'connections-fullscreen.png') $screen
+
+    $rect = New-Object Win32Shot+RECT
+    if ([Win32Shot]::GetWindowRect($dialog, [ref]$rect)) {
+        $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+        Save-Screenshot (Join-Path $OutDir 'connections-dialog.png') $bounds
+    }
+
+    # Close the dialog and shoot the bare main window.
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Start-Sleep -Seconds 1
+    [Win32Shot]::SetForegroundWindow($main) | Out-Null
+    Start-Sleep -Milliseconds 500
+    Save-Screenshot (Join-Path $OutDir 'main-window.png') $screen
+} catch {
+    # Always leave a desktop shot for diagnosis, then rethrow.
+    try {
+        $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        Save-Screenshot (Join-Path $OutDir 'failure-desktop.png') $screen
+    } catch { Write-Host "failure screenshot also failed: $_" }
+    throw
+} finally {
+    if ($proc -and -not $proc.HasExited) {
+        Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+    }
+}

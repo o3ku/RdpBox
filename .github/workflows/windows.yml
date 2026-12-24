@@ -166,3 +166,25 @@ jobs:
 
       - name: Build release
         run: cmake --build build/msvc-release --target RdpBoxLegacy --parallel
+
+      # Visual acceptance aid, not a gate: launch the MFC build with seeded
+      # fake profiles, screenshot the main window and the Connections
+      # dialog, and keep the PNGs as an artifact for eyeballing UI changes.
+      - name: Screenshot MFC UI
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path build/msvc-release -Recurse -Filter RdpBox.exe |
+            Select-Object -First 1
+          if (-not $exe) { throw "RdpBox.exe not found under build/msvc-release" }
+          .\.github\scripts\windows-screenshots.ps1 `
+            -ExePath $exe.FullName -OutDir screenshots
+
+      - name: Upload UI screenshots
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-ui-screenshots
+          path: screenshots/*.png
+          if-no-files-found: ignore

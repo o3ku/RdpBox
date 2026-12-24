@@ -1,6 +1,7 @@
 #include "AboutDialog.h"
 
 #include "mfcui/DialogTheme.h"
+#include "mfcui/Win10Theme.h"
 
 #include "resources/resource.h"
 
@@ -95,7 +96,7 @@ HBRUSH AboutDialog::OnCtlColor(CDC *dc, CWnd *wnd, UINT ctrlType)
     HBRUSH brush = CDialogEx::OnCtlColor(dc, wnd, ctrlType);
     if (ctrlType == CTLCOLOR_STATIC && wnd->GetDlgCtrlID() == IDC_ABOUT_REPO_VALUE)
     {
-        dc->SetTextColor(RGB(0, 90, 158));
+        dc->SetTextColor(Win10Theme::kBrandAccentStrong);
         dc->SetBkMode(TRANSPARENT);
     }
     return brush;

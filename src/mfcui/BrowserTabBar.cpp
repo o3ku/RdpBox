@@ -321,7 +321,7 @@ void BrowserTabBar::OnPaint()
         if (dragging) {
             memDc.FillSolidRect(item.rect, Win10Theme::kCaptionTabHover);
             CRect dragOutline(item.rect);
-            memDc.Draw3dRect(dragOutline, RGB(0, 120, 215), RGB(0, 120, 215));
+            memDc.Draw3dRect(dragOutline, Win10Theme::kBrandAccent, Win10Theme::kBrandAccent);
         }
 
         if (ui::shouldDrawTabSeparator(static_cast<int>(i),
@@ -405,7 +405,7 @@ void BrowserTabBar::OnPaint()
 
         CRect indicator(x - kDropIndicatorWidth / 2, 5,
                         x + (kDropIndicatorWidth + 1) / 2, clientRect.bottom - 5);
-        memDc.FillSolidRect(indicator, RGB(0, 120, 215));
+        memDc.FillSolidRect(indicator, Win10Theme::kBrandAccent);
     }
 
     ::SelectObject(memDc.GetSafeHdc(), oldFont);

@@ -6,6 +6,7 @@ IMPLEMENT_DYNAMIC(SearchEdit, CEdit)
 
 BEGIN_MESSAGE_MAP(SearchEdit, CEdit)
     ON_WM_PAINT()
+    ON_WM_NCPAINT()
     ON_WM_SETFOCUS()
     ON_WM_KILLFOCUS()
 END_MESSAGE_MAP()
@@ -19,13 +20,16 @@ void SearchEdit::applyIconMargin()
     if (!GetSafeHwnd())
         return;
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    SetMargins(Win10Theme::scale(26, dpi), Win10Theme::scale(6, dpi));
+    SetMargins(Win10Theme::scale(24, dpi), Win10Theme::scale(6, dpi));
 }
 
 void SearchEdit::OnPaint()
 {
-    // Let the edit paint text/cue banner first, then draw over the
-    // reserved left margin (text never reaches it) and the focus line.
+    // Let the edit paint its text first, then draw over the reserved
+    // left margin (text never reaches it) and the focus line. The
+    // placeholder is drawn here instead of using the native cue
+    // banner: cue banner text ignores EM_SETMARGINS, so it starts at
+    // the left edge and collides with the magnifier.
     Default();
 
     CClientDC dc(this);
@@ -33,13 +37,40 @@ void SearchEdit::OnPaint()
     GetClientRect(&clientRect);
     drawMagnifier(dc, clientRect);
 
+    if (GetWindowTextLength() == 0) {
+        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+        CRect textRect(clientRect);
+        textRect.left += Win10Theme::scale(24, dpi);
+        textRect.right -= Win10Theme::scale(6, dpi);
+        CFont *oldFont = dc.SelectObject(GetFont());
+        const int oldBkMode = dc.SetBkMode(TRANSPARENT);
+        const COLORREF oldText = dc.SetTextColor(Win10Theme::kTextDisabled);
+        dc.DrawTextW(L"Search connections", &textRect,
+                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        dc.SetTextColor(oldText);
+        dc.SetBkMode(oldBkMode);
+        dc.SelectObject(oldFont);
+    }
+
     if (GetFocus() == this) {
         const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
         const int thickness = Win10Theme::scale(2, dpi);
         CRect underline(clientRect.left, clientRect.bottom - thickness,
                         clientRect.right, clientRect.bottom);
-        dc.FillSolidRect(underline, Win10Theme::kAccent);
+        dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
     }
+}
+
+void SearchEdit::OnNcPaint()
+{
+    // The themed edit border turns Windows-blue on focus; paint our own
+    // neutral border instead (focus is shown by the orange underline).
+    CWindowDC dc(this);
+    CRect rect;
+    GetWindowRect(&rect);
+    rect.OffsetRect(-rect.left, -rect.top);
+    CBrush brush(Win10Theme::kBorder);
+    dc.FrameRect(&rect, &brush);
 }
 
 void SearchEdit::drawMagnifier(CDC &dc, const CRect &clientRect) const
