@@ -32,6 +32,15 @@ public static class Win32Shot {
     [DllImport("user32.dll")]
     public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    public static IntPtr FindByTitle(string title) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((h, l) => {
+            var sb = new System.Text.StringBuilder(256);
+            if (GetWindowText(h, sb, 256) > 0 && sb.ToString() == title) { found = h; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
     public static string[] TopWindowTitles() {
         var titles = new System.Collections.Generic.List<string>();
         EnumWindows((h, l) => {
@@ -77,7 +86,7 @@ function Save-Screenshot([string]$Path, [System.Drawing.Rectangle]$Bounds) {
 function Wait-Window([string]$Title, [int]$TimeoutSec = 30) {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
-        $hwnd = [Win32Shot]::FindWindow($null, $Title)
+        $hwnd = [Win32Shot]::FindByTitle($Title)
         if ($hwnd -ne [IntPtr]::Zero) { return $hwnd }
         if ($script:proc -and $script:proc.HasExited) {
             throw "process exited with code $($script:proc.ExitCode) before window '$Title' appeared"
@@ -113,11 +122,13 @@ try {
     [Win32Shot]::MoveWindow($main, 0, 0, $w, $h, $true) | Out-Null
     [Win32Shot]::SetForegroundWindow($main) | Out-Null
     Start-Sleep -Seconds 2
-    Save-Screenshot (Join-Path $OutDir 'main-window.png') $screen
-
-    # Ctrl+P is the default "open Connections" shortcut.
-    [System.Windows.Forms.SendKeys]::SendWait('^p')
-    $dialog = Wait-Window 'Connections' 15
+    # Startup auto-opens the Connections dialog (WM_APP_OPEN_CONNECTIONS);
+    # only fall back to Ctrl+P if it is not already there.
+    $dialog = [Win32Shot]::FindByTitle('Connections')
+    if ($dialog -eq [IntPtr]::Zero) {
+        [System.Windows.Forms.SendKeys]::SendWait('^p')
+        $dialog = Wait-Window 'Connections' 15
+    }
     [Win32Shot]::SetForegroundWindow($dialog) | Out-Null
     Start-Sleep -Seconds 1
     Save-Screenshot (Join-Path $OutDir 'connections-fullscreen.png') $screen
@@ -127,6 +138,13 @@ try {
         $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
         Save-Screenshot (Join-Path $OutDir 'connections-dialog.png') $bounds
     }
+
+    # Close the dialog and shoot the bare main window.
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Start-Sleep -Seconds 1
+    [Win32Shot]::SetForegroundWindow($main) | Out-Null
+    Start-Sleep -Milliseconds 500
+    Save-Screenshot (Join-Path $OutDir 'main-window.png') $screen
 } catch {
     # Always leave a desktop shot for diagnosis, then rethrow.
     try {
