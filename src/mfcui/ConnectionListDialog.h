@@ -22,6 +22,7 @@ class ModernListHeader : public CHeaderCtrl
 protected:
     afx_msg void OnPaint();
     afx_msg BOOL OnEraseBkgnd(CDC *dc);
+    afx_msg LRESULT OnLayout(WPARAM wParam, LPARAM lParam);
 
     DECLARE_MESSAGE_MAP()
 };
@@ -68,6 +69,7 @@ protected:
     afx_msg void OnLButtonUp(UINT flags, CPoint point);
     afx_msg void OnTimer(UINT_PTR eventId);
     afx_msg void OnDestroy();
+    afx_msg void OnSize(UINT type, int cx, int cy);
     afx_msg HBRUSH OnCtlColor(CDC *dc, CWnd *window, UINT ctlColor);
 
     DECLARE_MESSAGE_MAP()
@@ -99,6 +101,8 @@ private:
     void setCurrentRowOnly(CListCtrl &list, int row);
     bool handleListKey(ConnectionListKey key, bool controlDown, bool altDown, bool shiftDown);
     bool moveSelectedProfileBy(int delta);
+    void applyInitialColumnWidths();
+    void fitLastColumnToWidth(bool scrollbarToggleOnly);
 
     ProfileRepository *m_repo = nullptr;
     SessionStatesProvider m_statesProvider;
@@ -119,6 +123,7 @@ private:
     FlatButton m_btnDelete;
     FlatButton m_btnConnect;
     ConnectionListShiftSelection m_shiftSelection;
+    bool m_columnsReady = false;
     bool m_draggingList = false;
     int m_dragSourceIndex = -1;
     int m_dragInsertIndex = -1;

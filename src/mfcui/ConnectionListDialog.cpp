@@ -21,7 +21,24 @@ IMPLEMENT_DYNAMIC(ConnectionListDialog, CDialogEx)
 BEGIN_MESSAGE_MAP(ModernListHeader, CHeaderCtrl)
     ON_WM_PAINT()
     ON_WM_ERASEBKGND()
+    ON_MESSAGE(HDM_LAYOUT, &ModernListHeader::OnLayout)
 END_MESSAGE_MAP()
+
+LRESULT ModernListHeader::OnLayout(WPARAM wParam, LPARAM lParam)
+{
+    const LRESULT result = Default();
+    auto *layout = reinterpret_cast<HDLAYOUT *>(lParam);
+    if (layout && layout->pwpos && layout->prc) {
+        // Taller than the themed default so the labels breathe; going
+        // through HDM_LAYOUT (not just SetWindowPos) keeps the list
+        // view's first-row offset in step with the header height.
+        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+        const int height = Win10Theme::scale(28, dpi);
+        layout->prc->top += height - layout->pwpos->cy;
+        layout->pwpos->cy = height;
+    }
+    return result;
+}
 
 BOOL ModernListHeader::OnEraseBkgnd(CDC *dc)
 {
@@ -88,6 +105,27 @@ constexpr UINT kStatusTimerIntervalMs = 1000;
 // Status needs room for the dot plus "Connecting..." without ellipsis;
 // Host gives up the difference (total width unchanged).
 const int kDefaultColumnWidths[kColumnCount] = {150, 150, 100, 60, 110};
+constexpr int kHeaderHeight = 28;   // at 96 dpi
+constexpr int kRowHeight = 25;      // at 96 dpi
+
+// Width the columns may occupy without a horizontal scrollbar or a
+// blank strip on the right: the list window minus its 1px borders,
+// minus the vertical scrollbar when the rows overflow. Computed
+// from the item count rather than the client rect, whose width
+// depends on whether the scrollbar has already appeared.
+int listAvailableWidth(CListCtrl &list, UINT dpi)
+{
+    CRect windowRect;
+    list.GetWindowRect(&windowRect);
+    int width = windowRect.Width() - 2;
+    CRect clientRect;
+    list.GetClientRect(&clientRect);
+    const int contentHeight = Win10Theme::scale(kHeaderHeight, dpi)
+        + list.GetItemCount() * Win10Theme::scale(kRowHeight, dpi);
+    if (contentHeight > clientRect.Height())
+        width -= ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
+    return width;
+}
 }
 
 BEGIN_MESSAGE_MAP(ConnectionListDialog, CDialogEx)
@@ -106,6 +144,7 @@ BEGIN_MESSAGE_MAP(ConnectionListDialog, CDialogEx)
     ON_WM_LBUTTONUP()
     ON_WM_TIMER()
     ON_WM_DESTROY()
+    ON_WM_SIZE()
     ON_WM_CTLCOLOR()
 END_MESSAGE_MAP()
 
@@ -249,14 +288,14 @@ BOOL ConnectionListDialog::OnInitDialog()
         list->SetTextColor(Win10Theme::kText);
         // Taller rows via a placeholder small image list (the list view
         // sizes rows to it); no actual icons are shown.
-        if (m_rowHeightImages.Create(Win10Theme::scale(8, dpi), Win10Theme::scale(25, dpi),
+        if (m_rowHeightImages.Create(Win10Theme::scale(8, dpi), Win10Theme::scale(kRowHeight, dpi),
                                      ILC_COLOR32, 1, 0)) {
             list->SetImageList(&m_rowHeightImages, LVSIL_SMALL);
         }
         if (CHeaderCtrl *header = list->GetHeaderCtrl()) {
             // Parenthesized: windowsx.h defines a SubclassWindow macro.
             (m_listHeader.SubclassWindow)(header->GetSafeHwnd());
-            header->SetWindowPos(nullptr, 0, 0, 0, Win10Theme::scale(22, dpi),
+            header->SetWindowPos(nullptr, 0, 0, 0, Win10Theme::scale(kHeaderHeight, dpi),
                                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         list->InsertColumn(kColumnName, L"Name", LVCFMT_LEFT, kDefaultColumnWidths[kColumnName]);
@@ -264,21 +303,6 @@ BOOL ConnectionListDialog::OnInitDialog()
         list->InsertColumn(kColumnUser, L"User", LVCFMT_LEFT, kDefaultColumnWidths[kColumnUser]);
         list->InsertColumn(kColumnPort, L"Port", LVCFMT_LEFT, kDefaultColumnWidths[kColumnPort]);
         list->InsertColumn(kColumnStatus, L"Status", LVCFMT_LEFT, kDefaultColumnWidths[kColumnStatus]);
-        if (CWinApp *app = AfxGetApp()) {
-            for (int col = 0; col < kColumnCount; ++col) {
-                CString key;
-                key.Format(L"Col%d", col);
-                int width = app->GetProfileInt(L"Connections", key,
-                                               kDefaultColumnWidths[col]);
-                // Persisted widths from older versions can leave Status
-                // too narrow for "Connecting..."; clamp only that column
-                // to its minimum instead of resetting the user's layout.
-                if (col == kColumnStatus)
-                    width = std::max(width, Win10Theme::scale(
-                        kDefaultColumnWidths[kColumnStatus], dpi));
-                list->SetColumnWidth(col, width);
-            }
-        }
     }
 
     // No native cue banner: SearchEdit draws its own placeholder so it
@@ -288,6 +312,9 @@ BOOL ConnectionListDialog::OnInitDialog()
 
     if (m_repo)
         refreshList(m_repo->profiles());
+    // After the first refresh, so the vertical-scrollbar allowance in
+    // the available width matches the actual row count.
+    applyInitialColumnWidths();
 
     if (m_statesProvider)
         SetTimer(kStatusTimerId, kStatusTimerIntervalMs, nullptr);
@@ -615,6 +642,11 @@ void ConnectionListDialog::refreshList(const std::vector<Profile> &profiles)
     // row that was below the fold during the rebuild can otherwise
     // keep a stale half-painted cell (seen in CI screenshots).
     list->Invalidate(FALSE);
+    // Row count changes can toggle the vertical scrollbar, which
+    // would leave a blank strip (or a horizontal scrollbar) unless
+    // the last column absorbs its width.
+    if (m_columnsReady)
+        fitLastColumnToWidth(true);
     updateButtonStates();
 }
 
@@ -1018,6 +1050,102 @@ void ConnectionListDialog::OnTimer(UINT_PTR eventId)
     }
 
     CDialogEx::OnTimer(eventId);
+}
+
+
+void ConnectionListDialog::applyInitialColumnWidths()
+{
+    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
+    if (!list || list->GetHeaderCtrl() == nullptr
+        || list->GetHeaderCtrl()->GetItemCount() < kColumnCount)
+        return;
+    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+    const int available = listAvailableWidth(*list, dpi);
+
+    int persisted[kColumnCount];
+    bool hasPersisted = true;
+    bool persistedAreDefaults = true;
+    CWinApp *app = AfxGetApp();
+    for (int col = 0; col < kColumnCount; ++col) {
+        CString key;
+        key.Format(L"Col%d", col);
+        persisted[col] = app ? app->GetProfileInt(L"Connections", key, -1) : -1;
+        if (persisted[col] < 0)
+            hasPersisted = false;
+        if (persisted[col] != kDefaultColumnWidths[col])
+            persistedAreDefaults = false;
+    }
+
+    if (hasPersisted && !persistedAreDefaults) {
+        // The user sized columns before: keep them, only let the last
+        // column absorb a blank strip so the table still fills the
+        // width. A wider-than-client layout (their choice, horizontal
+        // scrollbar and all) is left alone.
+        int total = 0;
+        for (int col = 0; col < kColumnCount; ++col) {
+            int width = persisted[col];
+            // Persisted widths from older versions can leave Status
+            // too narrow for "Connecting..."; clamp only that column.
+            if (col == kColumnStatus)
+                width = std::max(width, Win10Theme::scale(
+                    kDefaultColumnWidths[kColumnStatus], dpi));
+            list->SetColumnWidth(col, width);
+            total += width;
+        }
+        if (total < available)
+            list->SetColumnWidth(kColumnStatus,
+                list->GetColumnWidth(kColumnStatus) + (available - total));
+    } else {
+        // First run (or widths saved by an older version that never
+        // filled the width): scale the default proportions so the
+        // columns exactly fill the available width.
+        int defaultTotal = 0;
+        for (int width : kDefaultColumnWidths)
+            defaultTotal += width;
+        int assigned = 0;
+        for (int col = 0; col < kColumnCount - 1; ++col) {
+            const int width = ::MulDiv(kDefaultColumnWidths[col],
+                                       available, defaultTotal);
+            list->SetColumnWidth(col, width);
+            assigned += width;
+        }
+        list->SetColumnWidth(kColumnStatus, available - assigned);
+    }
+    m_columnsReady = true;
+}
+
+void ConnectionListDialog::fitLastColumnToWidth(bool scrollbarToggleOnly)
+{
+    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
+    if (!list)
+        return;
+    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+    const int available = listAvailableWidth(*list, dpi);
+    int total = 0;
+    for (int col = 0; col < kColumnCount; ++col)
+        total += list->GetColumnWidth(col);
+    const int delta = available - total;
+    if (delta == 0)
+        return;
+    // On refresh only absorb scrollbar-sized deltas; anything larger
+    // is the user having dragged a column, which stands until the
+    // dialog itself resizes.
+    if (scrollbarToggleOnly
+        && std::abs(delta) > ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) + 2)
+        return;
+    const int statusWidth = list->GetColumnWidth(kColumnStatus) + delta;
+    const int minimum = Win10Theme::scale(kDefaultColumnWidths[kColumnStatus], dpi);
+    if (statusWidth >= minimum)
+        list->SetColumnWidth(kColumnStatus, statusWidth);
+}
+
+void ConnectionListDialog::OnSize(UINT type, int cx, int cy)
+{
+    CDialogEx::OnSize(type, cx, cy);
+    // Fixed-size dialog, so this is the DPI-change path: the last
+    // column absorbs the width change and the table stays filled.
+    if (m_columnsReady)
+        fitLastColumnToWidth(false);
 }
 
 void ConnectionListDialog::OnDestroy()

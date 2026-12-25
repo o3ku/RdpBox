@@ -2,6 +2,8 @@
 
 #include "Win10Theme.h"
 
+#include <algorithm>
+
 IMPLEMENT_DYNAMIC(SearchEdit, CEdit)
 
 BEGIN_MESSAGE_MAP(SearchEdit, CEdit)
@@ -21,7 +23,7 @@ void SearchEdit::applyIconMargin()
     if (!GetSafeHwnd())
         return;
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    SetMargins(Win10Theme::scale(30, dpi), Win10Theme::scale(6, dpi));
+    SetMargins(Win10Theme::scale(26, dpi), Win10Theme::scale(6, dpi));
     applyTextRect();
 }
 
@@ -55,7 +57,7 @@ void SearchEdit::applyTextRect()
     // Multiline formatting rect replaces the margins: its left edge
     // is where the caret sits, so carry the icon margin here too.
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    rect.left += Win10Theme::scale(30, dpi);
+    rect.left += Win10Theme::scale(26, dpi);
     rect.right -= Win10Theme::scale(6, dpi);
     SendMessage(EM_SETRECT, 0, reinterpret_cast<LPARAM>(&rect));
 }
@@ -87,7 +89,7 @@ void SearchEdit::OnPaint()
         // margin so the caret does not strike through its first
         // letter.
         CRect textRect = this->textRect();
-        textRect.left += Win10Theme::scale(36, dpi);
+        textRect.left += Win10Theme::scale(32, dpi);
         textRect.right -= Win10Theme::scale(6, dpi);
         CFont *oldFont = dc.SelectObject(GetFont());
         const int oldBkMode = dc.SetBkMode(TRANSPARENT);
@@ -122,18 +124,22 @@ void SearchEdit::OnNcPaint()
     }
 }
 
-void SearchEdit::drawMagnifier(CDC &dc, const CRect &clientRect) const
+void SearchEdit::drawMagnifier(CDC &dc, const CRect & /*clientRect*/) const
 {
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    const int cx = Win10Theme::scale(12, dpi);
-    const int cy = clientRect.CenterPoint().y;
-    const int radius = Win10Theme::scale(5, dpi);
+    const int cx = Win10Theme::scale(11, dpi);
+    const int radius = Win10Theme::scale(4, dpi);
+    const int handle = Win10Theme::scale(3, dpi);
+    // Center the whole glyph (circle + handle bounding box) on the
+    // text rect the caret/placeholder use, not the circle alone:
+    // centering the circle left the handle hanging below the text.
+    const int cy = textRect().CenterPoint().y - handle / 2;
 
-    CPen pen(PS_SOLID, Win10Theme::scale(2, dpi), Win10Theme::kTextSubtle);
+    CPen pen(PS_SOLID, std::max(1, ::MulDiv(3, static_cast<int>(dpi), 192)),
+             Win10Theme::kTextSubtle);
     CPen *oldPen = dc.SelectObject(&pen);
     CBrush *oldBrush = static_cast<CBrush *>(dc.SelectStockObject(NULL_BRUSH));
     dc.Ellipse(cx - radius, cy - radius, cx + radius, cy + radius);
-    const int handle = Win10Theme::scale(4, dpi);
     dc.MoveTo(cx + radius - 1, cy + radius - 1);
     dc.LineTo(cx + radius + handle, cy + radius + handle);
     dc.SelectObject(oldBrush);
