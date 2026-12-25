@@ -824,15 +824,20 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
                 list->ScreenToClient(&headerRect);
                 clientRect.top = headerRect.bottom;
             }
+            CFont *oldFont = nullptr;
             if (CFont *font = list->GetFont())
-                dc->SelectObject(font);
-            dc->SetBkMode(TRANSPARENT);
-            dc->SetTextColor(Win10Theme::kTextDisabled);
+                oldFont = dc->SelectObject(font);
+            const int oldBkMode = dc->SetBkMode(TRANSPARENT);
+            const COLORREF oldTextColor = dc->SetTextColor(Win10Theme::kTextDisabled);
             const bool searching = !m_searchText.IsEmpty();
             dc->DrawTextW(searching ? L"No connections match the search."
                                     : L"No connections yet \u2014 click New to add one.",
                           &clientRect,
                           DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            dc->SetTextColor(oldTextColor);
+            dc->SetBkMode(oldBkMode);
+            if (oldFont)
+                dc->SelectObject(oldFont);
         }
         if (m_draggingList)
             drawDragInsertMarker(*dc, *list);
@@ -894,15 +899,32 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
             const int dotRadius = Win10Theme::scale(5, dpi);
             const int dotCx = cellRect.left + Win10Theme::scale(10, dpi);
             const int dotCy = cellRect.CenterPoint().y;
-            // Brush-only ellipse: a 1px pen on an ~10px GDI ellipse
-            // reads as a star/asterisk, not a dot.
-            CBrush dotBrush(dotColor);
-            CBrush *oldBrush = dc->SelectObject(&dotBrush);
-            CPen *oldPen = static_cast<CPen *>(dc->SelectStockObject(NULL_PEN));
-            dc->Ellipse(dotCx - dotRadius, dotCy - dotRadius,
-                        dotCx + dotRadius, dotCy + dotRadius);
-            dc->SelectObject(oldPen);
-            dc->SelectObject(oldBrush);
+            // GDI Ellipse at ~10px lands on integer coordinates and
+            // reads as a square with nubs, not a dot. Stamp a
+            // supersampled circle blended over the row fill instead;
+            // at this size that is cheaper than GDI+ startup.
+            for (int y = dotCy - dotRadius; y < dotCy + dotRadius; ++y) {
+                for (int x = dotCx - dotRadius; x < dotCx + dotRadius; ++x) {
+                    int coverage = 0;
+                    for (int sy = 0; sy < 4; ++sy) {
+                        for (int sx = 0; sx < 4; ++sx) {
+                            const double dx = x + (sx + 0.5) / 4.0 - dotCx;
+                            const double dy = y + (sy + 0.5) / 4.0 - dotCy;
+                            if (dx * dx + dy * dy <= dotRadius * dotRadius)
+                                ++coverage;
+                        }
+                    }
+                    if (coverage == 0)
+                        continue;
+                    const auto blend = [coverage](int fg, int bg) {
+                        return (fg * coverage + bg * (16 - coverage)) / 16;
+                    };
+                    dc->FillSolidRect(x, y, 1, 1, RGB(
+                        blend(GetRValue(dotColor), GetRValue(rowBackground)),
+                        blend(GetGValue(dotColor), GetGValue(rowBackground)),
+                        blend(GetBValue(dotColor), GetBValue(rowBackground))));
+                }
+            }
             CRect textRect(cellRect);
             textRect.left = dotCx + dotRadius + Win10Theme::scale(6, dpi);
             textRect.right -= Win10Theme::scale(4, dpi);
