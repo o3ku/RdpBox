@@ -65,14 +65,10 @@ void FlatButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
         textColor = Win10Theme::kTextDisabled;
         border = Win10Theme::kBorderSubtle;
     } else if (m_default) {
-        if (pressed || m_hover) {
-            background = Win10Theme::kBrandAccentDark;
-            border = Win10Theme::kBrandAccentDark;
-        } else {
-            background = Win10Theme::kBrandAccentStrong;
-            border = Win10Theme::kBrandAccentStrong;
-        }
-        textColor = RGB(255, 255, 255);
+        background = (pressed || m_hover) ? Win10Theme::kBrandAccentHover
+                                          : Win10Theme::kBrandAccent;
+        border = background;
+        textColor = Win10Theme::kText;
     } else if (pressed) {
         background = m_danger ? Win10Theme::kDangerLight : Win10Theme::kBrandAccentPressed;
         textColor = m_danger ? Win10Theme::kDanger : Win10Theme::kText;
@@ -87,30 +83,15 @@ void FlatButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
         border = Win10Theme::kBorder;
     }
 
-    // Rounded corners: clear with the parent background first so the
-    // corner cutouts match the dialog surface.
-    if (CWnd *parent = GetParent()) {
-        if (HBRUSH parentBrush = reinterpret_cast<HBRUSH>(
-                parent->SendMessage(WM_CTLCOLORBTN,
-                                    reinterpret_cast<WPARAM>(dc.GetSafeHdc()),
-                                    reinterpret_cast<LPARAM>(GetSafeHwnd())))) {
-            ::FillRect(dc.GetSafeHdc(), &rect, parentBrush);
-        }
-    }
-    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    const int radius = Win10Theme::scale(8, dpi);
-    CPen borderPen(PS_SOLID, 1, border);
-    CBrush fillBrush(background);
-    CPen *oldPen = dc.SelectObject(&borderPen);
-    CBrush *oldBrush = dc.SelectObject(&fillBrush);
-    // GDI RoundRect excludes the right/bottom edge; inflate by one so
-    // the border reaches the button bounds.
-    CRect roundRect(rect);
-    roundRect.right += 1;
-    roundRect.bottom += 1;
-    dc.RoundRect(roundRect, CPoint(radius, radius));
-    dc.SelectObject(oldBrush);
-    dc.SelectObject(oldPen);
+    // Square corners, 1px hairline, solid fill: no raised/shadow
+    // look. Fill and frame stay inside rcItem: inflating the rect
+    // (the old RoundRect approach) pushed the right/bottom border
+    // outside the buffered paint area, where it was clipped away,
+    // leaving the white buttons looking like they floated on a
+    // drop shadow.
+    dc.FillSolidRect(rect, background);
+    CBrush borderBrush(border);
+    dc.FrameRect(rect, &borderBrush);
 
     HFONT font = nullptr;
     if (CFont *inherited = GetFont())
@@ -122,7 +103,11 @@ void FlatButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
 
     const int oldBkMode = dc.SetBkMode(TRANSPARENT);
     const COLORREF oldText = dc.SetTextColor(textColor);
-    dc.DrawTextW(text, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    // ODS_NOACCEL mirrors the system keyboard-cue setting: mnemonic
+    // underlines appear only when the user asks (Alt), not always.
+    const UINT textFlags = DT_CENTER | DT_VCENTER | DT_SINGLELINE
+        | ((drawItem->itemState & ODS_NOACCEL) ? DT_HIDEPREFIX : 0);
+    dc.DrawTextW(text, &rect, textFlags);
     dc.SetTextColor(oldText);
     dc.SetBkMode(oldBkMode);
 

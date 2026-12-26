@@ -321,7 +321,8 @@ void BrowserTabBar::OnPaint()
         if (dragging) {
             memDc.FillSolidRect(item.rect, Win10Theme::kCaptionTabHover);
             CRect dragOutline(item.rect);
-            memDc.Draw3dRect(dragOutline, Win10Theme::kBrandAccent, Win10Theme::kBrandAccent);
+            CBrush dragBrush(Win10Theme::kBrandAccent);
+            memDc.FrameRect(dragOutline, &dragBrush);
         }
 
         if (ui::shouldDrawTabSeparator(static_cast<int>(i),

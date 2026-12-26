@@ -69,6 +69,20 @@ $profiles = @{
         @{ name = 'nas';         host = 'nas.lan';       port = 3389;  username = 'admin' }
         @{ name = 'cloud-vm';    host = 'vm.example.com'; port = 13389; username = 'ubuntu' }
         @{ name = 'lab-server';  host = '10.10.1.189';   port = 3389;  username = 'administrator' }
+        # Extra rows so the vertical scrollbar renders in the shot.
+        @{ name = 'vm-01'; host = '192.168.1.31'; port = 3389; username = 'dev' }
+        @{ name = 'vm-02'; host = '192.168.1.32'; port = 3389; username = 'dev' }
+        @{ name = 'vm-03'; host = '192.168.1.33'; port = 3389; username = 'dev' }
+        @{ name = 'vm-04'; host = '192.168.1.34'; port = 3389; username = 'dev' }
+        @{ name = 'vm-05'; host = '192.168.1.35'; port = 3389; username = 'dev' }
+        @{ name = 'vm-06'; host = '192.168.1.36'; port = 3389; username = 'dev' }
+        @{ name = 'vm-07'; host = '192.168.1.37'; port = 3389; username = 'dev' }
+        @{ name = 'vm-08'; host = '192.168.1.38'; port = 3389; username = 'dev' }
+        @{ name = 'vm-09'; host = '192.168.1.39'; port = 3389; username = 'dev' }
+        @{ name = 'vm-10'; host = '192.168.1.40'; port = 3389; username = 'dev' }
+        @{ name = 'vm-11'; host = '192.168.1.41'; port = 3389; username = 'dev' }
+        @{ name = 'vm-12'; host = '192.168.1.42'; port = 3389; username = 'dev' }
+        @{ name = 'vm-13'; host = '192.168.1.43'; port = 3389; username = 'dev' }
     )
 } | ConvertTo-Json -Depth 4
 Set-Content -Path (Join-Path $exeDir 'profiles.json') -Value $profiles -Encoding utf8
@@ -130,7 +144,7 @@ try {
         $dialog = Wait-Window 'Connections' 15
     }
     [Win32Shot]::SetForegroundWindow($dialog) | Out-Null
-    Start-Sleep -Seconds 1
+    Start-Sleep -Seconds 2
     Save-Screenshot (Join-Path $OutDir 'connections-fullscreen.png') $screen
 
     $rect = New-Object Win32Shot+RECT
@@ -145,6 +159,25 @@ try {
     [Win32Shot]::SetForegroundWindow($main) | Out-Null
     Start-Sleep -Milliseconds 500
     Save-Screenshot (Join-Path $OutDir 'main-window.png') $screen
+
+    # Second run with no profiles: empty-list hint + main empty state.
+    Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+    $proc.WaitForExit()
+    $empty = @{ portableMode = $true; profiles = @() } | ConvertTo-Json -Depth 4
+    Set-Content -Path (Join-Path $exeDir 'profiles.json') -Value $empty -Encoding utf8
+    $proc = Start-Process -FilePath $ExePath -ArgumentList '--portable' -WorkingDirectory $exeDir -PassThru
+    $script:proc = $proc
+    $dialog = Wait-Window 'Connections' 30
+    [Win32Shot]::SetForegroundWindow($dialog) | Out-Null
+    Start-Sleep -Seconds 1
+    $rect = New-Object Win32Shot+RECT
+    if ([Win32Shot]::GetWindowRect($dialog, [ref]$rect)) {
+        $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+        Save-Screenshot (Join-Path $OutDir 'connections-empty.png') $bounds
+    }
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Start-Sleep -Seconds 1
+    Save-Screenshot (Join-Path $OutDir 'main-empty.png') $screen
 } catch {
     # Always leave a desktop shot for diagnosis, then rethrow.
     try {

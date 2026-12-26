@@ -2,11 +2,14 @@
 
 #include "Win10Theme.h"
 
+#include <algorithm>
+
 IMPLEMENT_DYNAMIC(SearchEdit, CEdit)
 
 BEGIN_MESSAGE_MAP(SearchEdit, CEdit)
     ON_WM_PAINT()
     ON_WM_NCPAINT()
+    ON_WM_SIZE()
     ON_WM_SETFOCUS()
     ON_WM_KILLFOCUS()
 END_MESSAGE_MAP()
@@ -20,7 +23,49 @@ void SearchEdit::applyIconMargin()
     if (!GetSafeHwnd())
         return;
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    SetMargins(Win10Theme::scale(24, dpi), Win10Theme::scale(6, dpi));
+    SetMargins(Win10Theme::scale(26, dpi), Win10Theme::scale(6, dpi));
+    applyTextRect();
+}
+
+CRect SearchEdit::textRect() const
+{
+    CRect clientRect;
+    GetClientRect(&clientRect);
+    int textHeight = clientRect.Height();
+    if (CFont *font = GetFont()) {
+        CClientDC dc(const_cast<SearchEdit *>(this));
+        CFont *oldFont = dc.SelectObject(font);
+        TEXTMETRICW metrics = {};
+        if (dc.GetTextMetrics(&metrics))
+            textHeight = metrics.tmHeight;
+        dc.SelectObject(oldFont);
+    }
+    const int top = (clientRect.Height() - textHeight) / 2;
+    return CRect(clientRect.left, top, clientRect.right, top + textHeight);
+}
+
+void SearchEdit::applyTextRect()
+{
+    if (!GetSafeHwnd())
+        return;
+    // The control is ES_MULTILINE in the resource (without
+    // ES_WANTRETURN): single-line edits ignore EM_SETRECT's vertical
+    // placement and top-align the caret above the placeholder
+    // baseline. Centering the formatting rect on the font height
+    // aligns caret, typed text and placeholder.
+    CRect rect = textRect();
+    // Multiline formatting rect replaces the margins: its left edge
+    // is where the caret sits, so carry the icon margin here too.
+    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+    rect.left += Win10Theme::scale(26, dpi);
+    rect.right -= Win10Theme::scale(6, dpi);
+    SendMessage(EM_SETRECT, 0, reinterpret_cast<LPARAM>(&rect));
+}
+
+void SearchEdit::OnSize(UINT type, int cx, int cy)
+{
+    CEdit::OnSize(type, cx, cy);
+    applyTextRect();
 }
 
 void SearchEdit::OnPaint()
@@ -39,8 +84,12 @@ void SearchEdit::OnPaint()
 
     if (GetWindowTextLength() == 0) {
         const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-        CRect textRect(clientRect);
-        textRect.left += Win10Theme::scale(24, dpi);
+        // Same vertical rect the caret/typed text use, so the
+        // placeholder sits on their baseline. +6 past the input
+        // margin so the caret does not strike through its first
+        // letter.
+        CRect textRect = this->textRect();
+        textRect.left += Win10Theme::scale(32, dpi);
         textRect.right -= Win10Theme::scale(6, dpi);
         CFont *oldFont = dc.SelectObject(GetFont());
         const int oldBkMode = dc.SetBkMode(TRANSPARENT);
@@ -50,14 +99,6 @@ void SearchEdit::OnPaint()
         dc.SetTextColor(oldText);
         dc.SetBkMode(oldBkMode);
         dc.SelectObject(oldFont);
-    }
-
-    if (GetFocus() == this) {
-        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-        const int thickness = Win10Theme::scale(2, dpi);
-        CRect underline(clientRect.left, clientRect.bottom - thickness,
-                        clientRect.right, clientRect.bottom);
-        dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
     }
 }
 
@@ -69,22 +110,36 @@ void SearchEdit::OnNcPaint()
     CRect rect;
     GetWindowRect(&rect);
     rect.OffsetRect(-rect.left, -rect.top);
+    // Flat 1px hairline. Focused: the bottom edge alone turns brand
+    // orange (2px) instead of stacking an underline inside the gray
+    // border, which read as a double line.
     CBrush brush(Win10Theme::kBorder);
     dc.FrameRect(&rect, &brush);
+    if (GetFocus() == this) {
+        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+        const int thickness = Win10Theme::scale(2, dpi);
+        CRect underline(rect.left, rect.bottom - thickness,
+                        rect.right, rect.bottom);
+        dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
+    }
 }
 
-void SearchEdit::drawMagnifier(CDC &dc, const CRect &clientRect) const
+void SearchEdit::drawMagnifier(CDC &dc, const CRect & /*clientRect*/) const
 {
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    const int cx = Win10Theme::scale(13, dpi);
-    const int cy = clientRect.CenterPoint().y;
-    const int radius = Win10Theme::scale(5, dpi);
+    const int cx = Win10Theme::scale(11, dpi);
+    const int radius = Win10Theme::scale(4, dpi);
+    const int handle = Win10Theme::scale(3, dpi);
+    // Center the whole glyph (circle + handle bounding box) on the
+    // text rect the caret/placeholder use, not the circle alone:
+    // centering the circle left the handle hanging below the text.
+    const int cy = textRect().CenterPoint().y - handle / 2;
 
-    CPen pen(PS_SOLID, Win10Theme::scale(2, dpi), Win10Theme::kTextSubtle);
+    CPen pen(PS_SOLID, std::max(1, ::MulDiv(3, static_cast<int>(dpi), 192)),
+             Win10Theme::kTextSubtle);
     CPen *oldPen = dc.SelectObject(&pen);
     CBrush *oldBrush = static_cast<CBrush *>(dc.SelectStockObject(NULL_BRUSH));
     dc.Ellipse(cx - radius, cy - radius, cx + radius, cy + radius);
-    const int handle = Win10Theme::scale(4, dpi);
     dc.MoveTo(cx + radius - 1, cy + radius - 1);
     dc.LineTo(cx + radius + handle, cy + radius + handle);
     dc.SelectObject(oldBrush);
@@ -94,11 +149,11 @@ void SearchEdit::drawMagnifier(CDC &dc, const CRect &clientRect) const
 void SearchEdit::OnSetFocus(CWnd *oldWindow)
 {
     CEdit::OnSetFocus(oldWindow);
-    Invalidate(FALSE);
+    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
 }
 
 void SearchEdit::OnKillFocus(CWnd *newWindow)
 {
     CEdit::OnKillFocus(newWindow);
-    Invalidate(FALSE);
+    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
 }
