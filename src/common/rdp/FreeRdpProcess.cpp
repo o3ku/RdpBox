@@ -475,7 +475,7 @@ void FreeRdpProcess::runWorker(std::shared_ptr<FreeRdpBackend> backend)
             // Cleared last: only now may the owner destroy itself, with
             // every path back to the process already closed.
             backend->release();
-            alive->released.store(true);
+            alive->markReleased();
         }
     } guard{backend, aliveFlag};
 
@@ -697,13 +697,11 @@ void FreeRdpProcess::stop()
         using namespace std::chrono_literals;
         constexpr auto kStopGrace = 20s;
         constexpr auto kNoSessionGrace = 100ms;
-        constexpr auto kPollInterval = 10ms;
         const auto grace = backend->everConnected.load() ? kStopGrace : kNoSessionGrace;
-        const auto deadline = std::chrono::steady_clock::now() + grace;
-        while (!backend->alive->released.load() && std::chrono::steady_clock::now() < deadline)
-            std::this_thread::sleep_for(kPollInterval);
+        // One blocking wait on the worker's release signal, no polling.
+        const bool released = backend->alive->waitUntil(std::chrono::steady_clock::now() + grace);
 
-        if (backend->alive->released.load()) {
+        if (released) {
             // It let go and released the context itself, so the thread is on
             // its last few instructions; join it so a start/stop cycle cannot
             // pile threads up.

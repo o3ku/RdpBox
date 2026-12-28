@@ -11,7 +11,10 @@
 
 #include "common/rdp/RdpSessionViewBehavior.h"
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
 #include <thread>
 #include <vector>
 #include <functional>
@@ -37,7 +40,26 @@ public:
     // it a second time).
     struct Abandoned
     {
-        std::atomic_bool released{false};
+        // Marked by the worker once it has let go of everything it holds.
+        void markReleased()
+        {
+            {
+                std::scoped_lock lock(mutex);
+                released = true;
+            }
+            condition.notify_all();
+        }
+
+        // Blocks until markReleased() or the deadline; true when released.
+        bool waitUntil(std::chrono::steady_clock::time_point deadline)
+        {
+            std::unique_lock lock(mutex);
+            return condition.wait_until(lock, deadline, [this] { return released; });
+        }
+
+        std::mutex mutex;
+        std::condition_variable condition;
+        bool released = false;
     };
 
     struct ConnectionInfo

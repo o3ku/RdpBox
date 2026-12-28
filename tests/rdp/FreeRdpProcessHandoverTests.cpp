@@ -1,4 +1,5 @@
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 #include <memory>
 
@@ -37,7 +38,7 @@ struct Terminal
     void workerFinished()
     {
         connection.release();
-        token.released.store(true);
+        token.markReleased();
     }
 
     // stop(), as on the UI thread: wait for the token, and only take the
@@ -57,11 +58,13 @@ struct Terminal
 
 int main()
 {
+    using namespace std::chrono_literals;
     {
         // Worker finished inside the grace period: stop() frees the context.
         Terminal terminal;
         terminal.workerFinished();
-        assert(terminal.token.released.load());
+        assert(terminal.token.released);
+        assert(terminal.token.waitUntil(std::chrono::steady_clock::now())); // already released: no block
         terminal.stopAfterGrace(true);
         terminal.connection.release();
         assert(terminal.connection.frees == 1);
@@ -71,6 +74,9 @@ int main()
     {
         // Worker wedged: stop() gives up, the worker frees the context later.
         Terminal terminal;
+        // No worker report in time: the wait times out and tells stop() to give up.
+        assert(!terminal.token.waitUntil(std::chrono::steady_clock::now() + 20ms));
+        assert(!terminal.token.released);
         terminal.stopAfterGrace(false);
         assert(terminal.abandoned());
         assert(terminal.connection.frees == 0);
