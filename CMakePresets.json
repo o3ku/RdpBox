@@ -38,7 +38,8 @@
       "binaryDir": "${sourceDir}/build/msvc-debug-test",
       "cacheVariables": {
         "BUILD_TEST": "ON",
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "RDPBOX_BUILD_QT": "ON"
       }
     },
     {
