@@ -1218,8 +1218,14 @@ void ConnectionListDialog::selectSingleRow(int row)
 
 void ConnectionListDialog::clearSearchFilter()
 {
-    if (CEdit *search = static_cast<CEdit *>(GetDlgItem(IDC_CONNECTION_SEARCH)))
-        search->SetWindowText(L""); // EN_CHANGE re-filters and restores selection
+    if (CEdit *search = static_cast<CEdit *>(GetDlgItem(IDC_CONNECTION_SEARCH))) {
+        search->SetWindowText(L"");
+        // WM_SETTEXT does not send EN_CHANGE (that notification is for
+        // user edits only), so re-filter explicitly; OnSearchChanged
+        // also syncs m_searchText and restores the visible selection,
+        // exactly like deleting the text by hand.
+        OnSearchChanged();
+    }
 }
 
 bool ConnectionListDialog::searchHasText() const

@@ -845,6 +845,19 @@ bool QtMainWindow::eventFilter(QObject *object, QEvent *event)
     // must still reach the remote desktop. The navigation batch shares
     // this scope; the classifier keeps Ctrl+A and Home/End for the
     // search text itself.
+    // Esc clears a non-empty search filter, matching the MFC dialog;
+    // with an empty filter it falls through (full-screen exit etc.).
+    // QLineEdit::clear() emits textChanged, which re-filters and
+    // restores the selection like deleting the text by hand.
+    if ((object == m_searchEdit || object == m_profileList) && event
+        && event->type() == QEvent::KeyPress) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Escape && key->modifiers() == Qt::NoModifier
+            && m_searchEdit && !m_searchEdit->text().isEmpty()) {
+            m_searchEdit->clear();
+            return true;
+        }
+    }
     if (object == m_searchEdit && event && event->type() == QEvent::KeyPress) {
         auto *key = static_cast<QKeyEvent *>(event);
         if (key->key() == Qt::Key_Space && key->modifiers() == Qt::NoModifier) {
