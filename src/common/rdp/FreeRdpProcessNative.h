@@ -43,6 +43,7 @@ struct NativeRdpContext
     // what changed, so a dropped batch would stay stale on screen until that
     // region repaints; the next delivery copies the whole frame instead.
     std::atomic_bool frameCopyMissed{false};
+    bool restoreFrame = false; // worker only, requested when a hidden tab returns
 };
 
 struct NativePointer : rdpPointer

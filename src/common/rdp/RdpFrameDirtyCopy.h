@@ -27,6 +27,8 @@ namespace rdp::session_view
 inline constexpr std::size_t kMaxDirtyRects = 128;
 
 RECT fullFrameRect(int width, int height);
+// Map a frame rectangle to the stretched view, rounding outwards.
+RECT frameRectInView(const RECT &rect, SizeI frame, SizeI view);
 
 // Clip rects to the frame and drop empties. A null list or count <= 0 yields
 // an empty list.

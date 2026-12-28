@@ -322,6 +322,7 @@ void CRdpSessionView::startProcess()
     SetTimer(kConnectElapsedTimerId, 1000, nullptr);
 
     const SizeI viewSize = currentViewSize();
+    m_process->setFrameVisible((GetStyle() & WS_VISIBLE) != 0);
     m_process->start(candidate->host,
                      candidate->port,
                      m_sequence.settings().username,

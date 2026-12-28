@@ -67,7 +67,10 @@ LRESULT CRdpSessionView::OnRdpFrameUpdated(WPARAM, LPARAM generation)
         // discarded stale frame notification
     }
 
-    Invalidate(FALSE);
+    // Let WM_PAINT coalesce notifications. OnPaint adds the damage for the
+    // generation it actually consumes before BeginPaint fixes the clip.
+    if (!RedrawWindow(nullptr, nullptr, RDW_INTERNALPAINT | RDW_NOCHILDREN))
+        Invalidate(FALSE);
     return 0;
 }
 
@@ -83,6 +86,8 @@ LRESULT CRdpSessionView::OnRdpCursorUpdated(WPARAM, LPARAM generation)
 
 LRESULT CRdpSessionView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (message == WM_SHOWWINDOW && m_process)
+        m_process->setFrameVisible(wParam != FALSE);
     if (message == WM_MOUSEACTIVATE) {
         setFocusToFreeRdp();
         return MA_ACTIVATE;

@@ -100,6 +100,14 @@ int main()
     assert(std::all_of(displayed.pixels.begin(), displayed.pixels.end(),
                        [](std::uint8_t b) { return b == 6; }));
 
+    gate = FrameGateState{true, 5, true, false};
+    assert(consumeFrame(big, 10, seen, displayed, gate, decision, {}));
+    assert(!decision.renderFrame && gate.remaining == 2);
+    assert(!consumeFrame(big, 10, seen, displayed, gate, decision, {}));
+    assert(gate.remaining == 2);
+    assert(consumeFrame(big, 1000, seen, displayed, gate, decision, {}));
+    assert(decision.renderFrame && decision.hideOverlay && !gate.active);
+
     FrameBufferMemory::release(pending);
     assert(pending.pixels.capacity() == 0 && !displayed.empty());
     assert(!consumeFrame(pending, 8, seen, displayed, gate, decision, {}));

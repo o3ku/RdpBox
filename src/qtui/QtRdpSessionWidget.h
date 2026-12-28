@@ -34,9 +34,6 @@ public:
     ~QtRdpSessionWidget() override;
 
     void connectToHost();
-    void connectToCandidate();
-    // Steps to the next candidate after a failure, or ends the sequence.
-    void onCandidateFailed();
     void reconnect();
     // Replaces the profile snapshot a reconnect will use, without touching
     // the live session (Edit from the tab menu / connection list).
@@ -84,7 +81,10 @@ private:
     void bindProcessCallbacks();
     void clearProcessCallbacks();
     void stopProcess(bool showDisconnectedOverlay = false, bool closing = false);
-    void updateState(FreeRdpProcess::State state);
+    const rdp::ConnectCandidate *prepareCandidate();
+    void startCandidate(const rdp::ConnectCandidate &candidate);
+    // Only an intermediate failure returns a prepared candidate for the caller to start.
+    const rdp::ConnectCandidate *updateState(FreeRdpProcess::State state);
     void consumeFrame();
     void updateCursor();
     // Applies the session cursor: pixel-exact QCursor from the duplicated

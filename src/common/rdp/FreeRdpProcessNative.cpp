@@ -761,15 +761,22 @@ void nativefreerdp_retry_missed_frame(rdpContext *context)
         return;
 
     NativeRdpContext *nativeContext = toNativeContext(context);
-    if (!nativeContext || !nativeContext->frameCopyMissed.load(std::memory_order_acquire))
+    if (!nativeContext || (!nativeContext->restoreFrame
+                           && !nativeContext->frameCopyMissed.load(std::memory_order_acquire)))
         return;
 
     // Same lock order as EndPaint (update lock, then the owner route), and
     // the update lock keeps the primary buffer from being drawn or resized
     // while it is copied.
     rdp_update_lock(context->update);
-    if (context->gdi->primary_buffer)
-        deliverFrame(context, nullptr);
+    if (context->gdi->primary_buffer) {
+        const OwnerCall call(nativeContext);
+        if (call.owner()) {
+            const bool missed = nativeContext->frameCopyMissed.exchange(false, std::memory_order_acq_rel);
+            nativeContext->restoreFrame = false;
+            call.owner()->writeFrameFromContext(context, nullptr, 0, /*restore=*/!missed);
+        }
+    }
     rdp_update_unlock(context->update);
 }
 

@@ -36,6 +36,16 @@ int main()
 {
     using namespace rdp::session_view;
 
+    {
+        const RECT same = frameRectInView(rect(-2, 1, 8, 5), {8, 4}, {8, 4});
+        assert(same.left == 0 && same.top == 1 && same.right == 8 && same.bottom == 4);
+        const RECT scaled = frameRectInView(rect(1, 1, 3, 2), {8, 4}, {11, 3});
+        assert(scaled.left == 1 && scaled.top == 0 && scaled.right == 5 && scaled.bottom == 2);
+        const RECT corner = frameRectInView(rect(65534, 65534, 65535, 65535), {65535, 65535}, {40001, 40000});
+        assert(corner.left == 40000 && corner.top == 39999 && corner.right == 40001 && corner.bottom == 40000);
+        assert(frameRectInView(same, {}, {80, 40}).right == 0);
+    }
+
     // clipDirtyRects: clamps to the frame, drops empties and out-of-frame rects.
     {
         const RECT input[] = {rect(-2, -1, 3, 2), rect(6, 3, 12, 9), rect(9, 9, 12, 12),

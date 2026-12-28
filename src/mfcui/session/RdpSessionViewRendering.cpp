@@ -1,13 +1,13 @@
 #include "RdpSessionView.h"
 
-#include "common/rdp/FrameBufferMemory.h"
+#include "common/rdp/RdpFrameDirtyCopy.h"
 #include "common/rdp/RdpSessionViewBehavior.h"
 #include <algorithm>
 #include <utility>
 
 namespace
 {
-void drawFrameBuffer(HDC targetDc, const CRect &targetRect, const FrameBuffer &frame)
+void drawFrameBuffer(HDC targetDc, const CRect &targetRect, const RECT &paint, const FrameBuffer &frame)
 {
     if (!targetDc || frame.empty())
         return;
@@ -21,14 +21,19 @@ void drawFrameBuffer(HDC targetDc, const CRect &targetRect, const FrameBuffer &f
     bmi.bmiHeader.biCompression = BI_RGB;
 
     if (targetRect.Width() == frame.width && targetRect.Height() == frame.height) {
+        // Pass only the affected scanlines. The DC still clips disjoint regions.
+        CRect clip;
+        if (!clip.IntersectRect(&paint, &targetRect))
+            return;
+        bmi.bmiHeader.biHeight = -clip.Height();
         ::SetDIBitsToDevice(targetDc,
-                            0, 0,
-                            static_cast<DWORD>(frame.width),
-                            static_cast<DWORD>(frame.height),
-                            0, 0,
+                            clip.left, clip.top,
+                            static_cast<DWORD>(clip.Width()),
+                            static_cast<DWORD>(clip.Height()),
+                            clip.left, 0,
                             0,
-                            static_cast<UINT>(frame.height),
-                            frame.pixels.data(),
+                            static_cast<UINT>(clip.Height()),
+                            frame.pixels.data() + static_cast<std::size_t>(clip.top) * frame.stride,
                             &bmi,
                             DIB_RGB_COLORS);
         return;
@@ -55,15 +60,15 @@ BOOL CRdpSessionView::OnEraseBkgnd(CDC *dc)
 
 void CRdpSessionView::OnPaint()
 {
-    CPaintDC dc(this);
     CRect rect;
     GetClientRect(&rect);
     bool hideOverlayAfterFramePresent = false;
 
     if (m_process) {
         rdp::session_view::FrameArrivalDecision frameDecision;
+        std::vector<RECT> damage;
         if (m_process->consumeFrameIfNewer(m_cachedFrameGeneration, m_cachedFrame,
-                                         m_frameGate, frameDecision)) {
+                                           m_frameGate, frameDecision, damage)) {
             if (m_resumeRecovery.awaitingFrame()) {
                 m_resumeRecovery.onFrameArrived();
                 if (m_overlayText == L"Resuming session...")
@@ -83,11 +88,24 @@ void CRdpSessionView::OnPaint()
                 m_resolutionRecovery.onFrameProgress(frameDecision.resolutionFrameProgress);
 
             syncRecoveryTimer();
+            if (hideOverlayAfterFramePresent || (frameDecision.renderFrame && damage.empty())) {
+                Invalidate(FALSE);
+            } else if (frameDecision.renderFrame) {
+                const SizeI frame{m_cachedFrame.width, m_cachedFrame.height};
+                const SizeI view{rect.Width(), rect.Height()};
+                for (const RECT &dirty : damage) {
+                    const RECT area = rdp::session_view::frameRectInView(dirty, frame, view);
+                    InvalidateRect(&area, FALSE);
+                }
+            }
         }
     }
 
+    CPaintDC dc(this);
+    if (::IsRectEmpty(&dc.m_ps.rcPaint))
+        return;
     if (!m_cachedFrame.empty()) {
-        drawFrameBuffer(dc.GetSafeHdc(), rect, m_cachedFrame);
+        drawFrameBuffer(dc.GetSafeHdc(), rect, dc.m_ps.rcPaint, m_cachedFrame);
         if (hideOverlayAfterFramePresent)
             m_overlayText.Empty();
     } else {

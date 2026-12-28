@@ -46,6 +46,49 @@ struct RdpCursorLifecycleTestAccess
             view.m_process->writeFrameFromContext(&context);
             view.RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
             assert(view.m_cachedFrame.width == 16);
+            int frameWakes = 0;
+            view.m_process->setFrameUpdatedCallback([&] { ++frameWakes; });
+            view.ShowWindow(SW_HIDE);
+            std::fill(pixels.begin(), pixels.end(), 0x55);
+            view.m_process->writeFrameFromContext(&context);
+            assert(frameWakes == 0 && view.m_cachedFrame.pixels.front() == 0xFF);
+            view.ShowWindow(SW_SHOWNOACTIVATE);
+            // A tiny first delta after showing must also restore the rest of the primary.
+            const RECT dirty = {0, 0, 1, 1};
+            view.m_process->writeFrameFromContext(&context, &dirty, 1);
+            view.m_process->writeFrameFromContext(&context, nullptr, 0, true);
+            assert(frameWakes == 1); // the late restore lost the race to a real paint
+            view.RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+            assert(view.m_cachedFrame.pixels.back() == 0x55);
+
+            view.MoveWindow(0, 0, 16, 16);
+            parent.UpdateWindow();
+            view.RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+            // Mark the gap between the two regions: a full repaint would overwrite it.
+            const COLORREF marker = RGB(33, 66, 99);
+            assert(CClientDC(&view).SetPixel(8, 8, marker) == marker);
+            const RECT first = {2, 3, 4, 5};
+            const RECT late = {12, 10, 14, 11};
+            std::fill(pixels.begin(), pixels.end(), 0xCC);
+            view.m_process->writeFrameFromContext(&context, &first, 1);
+            view.OnRdpFrameUpdated(0, view.m_processGeneration);
+            // The second delta arrived after the wake but before BeginPaint.
+            view.m_process->writeFrameFromContext(&context, &late, 1);
+            MSG paint = {};
+            for (int i = 0; i < 10 && ::PeekMessageW(&paint, nullptr, WM_PAINT, WM_PAINT, PM_REMOVE); ++i) {
+                ::DispatchMessageW(&paint);
+                if (paint.hwnd == view.GetSafeHwnd())
+                    break;
+            }
+            assert(paint.hwnd == view.GetSafeHwnd());
+            assert(view.m_cachedFrameGeneration == 5);
+            {
+                CClientDC dc(&view);
+                assert(dc.GetPixel(2, 3) == RGB(204, 204, 204));
+                assert(dc.GetPixel(13, 10) == RGB(204, 204, 204));
+                assert(dc.GetPixel(8, 8) == marker);
+            }
+            view.MoveWindow(0, 0, 250, 150);
             const auto displayed = view.m_cachedFrame.pixels;
             const auto* storage = view.m_cachedFrame.pixels.data();
             std::fill(pixels.begin(), pixels.end(), 0);

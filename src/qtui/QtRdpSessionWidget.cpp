@@ -3,6 +3,7 @@
 #include "qtui/QtRdpKeyboardInput.h"
 #include "common/rdp/FreeRdpProcessNative.h"
 #include "common/rdp/RdpCursorClassifier.h"
+#include "common/rdp/RdpFrameDirtyCopy.h"
 #include "common/rdp/RdpInputEventUtil.h"
 #include "common/rdp/RdpInputModifiers.h"
 #include "common/rdp/RdpKeyboardPhysicalProbing.h"
@@ -16,6 +17,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QRegion>
 #include <QResizeEvent>
 #include <QTimer>
 #include <QSharedPointer>
@@ -186,42 +188,42 @@ void QtRdpSessionWidget::connectToHost()
     if (!m_process)
         return;
 
-    // Retire the previous attempt before installing callbacks for this start.
-    stopProcess();
-    m_inputSuspended = false;
+    m_sequence.reset(m_profile, m_consoleSession);
+    if (const auto *candidate = prepareCandidate())
+        startCandidate(*candidate);
+}
 
-    m_keyboardRouter.reset();
-    m_mouseState.reset();
-    m_resolutionRecovery.reset();
-    m_frameGate.resolutionUpdatePending = false;
+const rdp::ConnectCandidate *QtRdpSessionWidget::prepareCandidate()
+{
+    // Retire the old callbacks and worker before binding the next address.
+    // Keep the sequence snapshot, but not the failed process's state or error.
+    stopProcess();
+    m_process = std::make_shared<FreeRdpProcess>();
+    m_connectSequenceActive = m_sequence.current() != nullptr;
+    m_reconnectInFlight = false;
     m_frameGate.waitingForFirstContentFrame = true;
     m_frameGate.active = true;
-    m_frameGate.remaining = 0;
     m_frameGeneration = 0;
     m_frame = {};
     bindProcessCallbacks();
-    m_reconnectInFlight = false;
-    m_sequence.reset(m_profile, m_consoleSession);
-    m_connectSequenceActive = !m_sequence.empty();
-    connectToCandidate();
-}
+    if (!m_connectSequenceActive)
+        return nullptr;
 
-void QtRdpSessionWidget::connectToCandidate()
-{
-    if (!m_process)
-        return;
-    const rdp::ConnectCandidate *candidate = m_sequence.current();
-    if (!candidate)
-        return;
-    const SizeI size = viewSize();
-    updateState(FreeRdpProcess::State::Starting);
     m_sequence.markConnecting();
+    updateState(FreeRdpProcess::State::Starting);
     m_connectStartedAt = std::chrono::steady_clock::now();
     m_overlayText = QString::fromStdWString(m_sequence.overlayText(0));
     if (m_connectElapsedTimer)
         m_connectElapsedTimer->start();
-    m_process->start(candidate->host,
-                     candidate->port,
+    return m_sequence.current();
+}
+
+void QtRdpSessionWidget::startCandidate(const rdp::ConnectCandidate &candidate)
+{
+    const SizeI size = viewSize();
+    m_process->setFrameVisible(isVisible());
+    m_process->start(candidate.host,
+                     candidate.port,
                      m_sequence.settings().username,
                      m_sequence.settings().password,
                      size.width,
@@ -230,27 +232,11 @@ void QtRdpSessionWidget::connectToCandidate()
                      m_sequence.settings().consoleSession);
 }
 
-void QtRdpSessionWidget::onCandidateFailed()
-{
-    if (m_connectSequenceActive && m_sequence.noteFailure(m_process ? m_process->lastDisconnectError() : std::string())
-        && !m_sequence.exhausted()) {
-        connectToCandidate();
-        return;
-    }
-    // Every candidate failed: keep the per-address errors and the click hint on screen.
-    m_connectSequenceActive = false;
-    if (m_connectElapsedTimer)
-        m_connectElapsedTimer->stop();
-    m_overlayText = QString::fromStdWString(m_sequence.overlayText());
-    update();
-}
 void QtRdpSessionWidget::reconnect()
 {
     // Nothing reconnects on its own any more (see RdpSessionAutoReconnect.h):
     // every attempt that gets here was driven by the user - a click, or a resume.
     m_reconnecting = true;
-    stopProcess();
-    m_process = std::make_shared<FreeRdpProcess>();
     connectToHost();
 }
 
@@ -308,6 +294,8 @@ bool QtRdpSessionWidget::event(QEvent *event)
     // release, but a deactivated or hidden window is never told about it, and
     // the remote button would stay pressed.
     if (event) {
+        if (m_process && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
+            m_process->setFrameVisible(event->type() == QEvent::Show);
         switch (event->type()) {
         case QEvent::UngrabMouse:
         case QEvent::WindowDeactivate:
@@ -523,7 +511,8 @@ void QtRdpSessionWidget::bindProcessCallbacks()
         QMetaObject::invokeMethod(this, [this, weakProcess, wakeup, state]() {
             if (!wakeup->isOpen() || wakeup != m_frameWakeup || weakProcess.lock() != m_process)
                 return;
-            updateState(state);
+            if (const auto *next = updateState(state))
+                startCandidate(*next);
         }, Qt::QueuedConnection);
     });
     m_process->setFrameUpdatedCallback([this, weakProcess, wakeup]() {
@@ -610,16 +599,23 @@ void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay, bool closing)
     // stop() has returned: the session is swapped out and submit()
     // drops input on its own from here, so input forwarding reopens.
     m_inputSuspended = false;
+    // A background address switch does not give the focused tab another FocusIn.
+    auto *focused = qobject_cast<QtRdpSessionWidget *>(QApplication::focusWidget());
+    if (focused && rdp::session_view_input::isKeyboardTarget(focused))
+        rdp::session_view_input::setKeyboardTarget(focused);
     if (showDisconnectedOverlay)
         updateState(FreeRdpProcess::State::Finished);
 }
 
-void QtRdpSessionWidget::updateState(FreeRdpProcess::State state)
+const rdp::ConnectCandidate *QtRdpSessionWidget::updateState(FreeRdpProcess::State state)
 {
+    // A failed address is not a disconnected session. Record its error before
+    // retiring the process, and never publish its Finished over the new Starting.
+    if (state == FreeRdpProcess::State::Finished && m_connectSequenceActive && m_process
+        && m_sequence.noteFailure(m_process->lastDisconnectError()))
+        return prepareCandidate();
+
     m_state = state;
-    if (state == FreeRdpProcess::State::Running
-        || state == FreeRdpProcess::State::Finished)
-        m_reconnectInFlight = false;
     m_overlayText = stateText(state, m_reconnecting);
     if (m_connectSequenceActive && (state == FreeRdpProcess::State::Starting || state == FreeRdpProcess::State::Finished))
         m_overlayText = QString::fromStdWString(m_sequence.overlayText());
@@ -630,10 +626,14 @@ void QtRdpSessionWidget::updateState(FreeRdpProcess::State state)
         if (!error.empty())
             m_overlayText = QString::fromStdWString(rdp::session_view::finishedOverlayText(error));
     }
-    if (state == FreeRdpProcess::State::Running) {
+    if (state == FreeRdpProcess::State::Running || state == FreeRdpProcess::State::Finished) {
+        m_reconnectInFlight = false;
+        m_reconnecting = false;
         m_connectSequenceActive = false;
         if (m_connectElapsedTimer)
             m_connectElapsedTimer->stop();
+    }
+    if (state == FreeRdpProcess::State::Running) {
         m_sequence.noteConnected();
         if (m_process && m_frameGate.active) {
             const auto info = m_process->connectionInfo();
@@ -668,13 +668,10 @@ void QtRdpSessionWidget::updateState(FreeRdpProcess::State state)
         m_frameGate.active = false;
         m_frameGate.remaining = 0;
     }
-    if (state == FreeRdpProcess::State::Running || state == FreeRdpProcess::State::Finished)
-        m_reconnecting = false;
-    if (state == FreeRdpProcess::State::Finished && m_connectSequenceActive)
-        onCandidateFailed();
     if (m_stateChanged)
         m_stateChanged(state);
     update();
+    return nullptr;
 }
 
 void QtRdpSessionWidget::consumeFrame()
@@ -683,7 +680,9 @@ void QtRdpSessionWidget::consumeFrame()
         return;
 
     rdp::session_view::FrameArrivalDecision frameDecision;
-    if (m_process->consumeFrameIfNewer(m_frameGeneration, m_frame, m_frameGate, frameDecision)) {
+    std::vector<RECT> damage;
+    if (m_process->consumeFrameIfNewer(m_frameGeneration, m_frame, m_frameGate, frameDecision, damage)) {
+        const bool hadOverlay = !m_overlayText.isEmpty();
         if (m_reconnectInFlight) {
             // The re-established session is alive and what is on screen is
             // real again. A pane hidden in a background tab reaches Running
@@ -698,7 +697,20 @@ void QtRdpSessionWidget::consumeFrame()
         if (m_resolutionRecovery.active())
             m_resolutionRecovery.onFrameProgress(frameDecision.resolutionFrameProgress);
         syncRecoveryTimer();
-        update();
+        if (hadOverlay && m_overlayText.isEmpty()) {
+            update();
+        } else if (frameDecision.renderFrame) {
+            QRegion region;
+            const SizeI view = viewSize();
+            for (const RECT &rect : damage) {
+                const auto area = rdp::session_view::frameRectInView(rect, {m_frame.width, m_frame.height}, view);
+                region += QRect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+            }
+            if (region.isEmpty())
+                update();
+            else
+                update(region);
+        }
     }
 }
 

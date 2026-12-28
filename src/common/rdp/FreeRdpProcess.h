@@ -66,14 +66,15 @@ public:
     static void waitForPendingCloses();
 
     State state() const;
-    void writeFrameFromContext(void *rdpContext);
-    // Dirty-rect form: only the given rectangles are copied out of the
-    // FreeRDP primary buffer. A null list, an empty list, or rects that clip
-    // away to nothing all fall back to a whole-frame copy.
-    void writeFrameFromContext(void *rdpContext, const RECT *dirtyRects, int dirtyRectCount);
+    void setFrameVisible(bool visible);
+    // No usable dirty rectangles means a full copy. A visibility restore
+    // snapshots the existing generation, never a new server paint.
+    void writeFrameFromContext(void *rdpContext, const RECT *dirtyRects = nullptr,
+                               int dirtyRectCount = 0, bool restore = false);
     bool consumeFrameIfNewer(uint64_t &lastSeenGeneration, FrameBuffer &target,
                              rdp::session_view::FrameGateState &gate,
-                             rdp::session_view::FrameArrivalDecision &decision);
+                             rdp::session_view::FrameArrivalDecision &decision,
+                             std::vector<RECT> &damage);
     SizeI desktopSize() const;
     CursorInfo cursor() const;
 

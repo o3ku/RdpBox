@@ -553,13 +553,13 @@ void FreeRdpProcess::runWorker(std::shared_ptr<FreeRdpBackend> backend)
             }
 
             const auto *native = toNativeContext(context);
-            const bool retryFrame = native->frameCopyMissed.load(std::memory_order_acquire);
+            const bool retryFrame = native->restoreFrame || native->frameCopyMissed.load(std::memory_order_acquire);
             const auto result = backend->wakeup.wait(handles, handleCount, retryFrame);
             if (result == RdpWorkerWakeup::Result::Failed) {
                 breakReason = "wait-failed";
                 break;
             }
-            if (!freerdp_check_event_handles(context)) {
+            if (result == RdpWorkerWakeup::Result::Network && !freerdp_check_event_handles(context)) {
                 breakReason = "check-event-handles-false";
                 break;
             }
@@ -819,7 +819,8 @@ std::string FreeRdpProcess::lastDisconnectError() const
 
 bool FreeRdpProcess::consumeFrameIfNewer(uint64_t &lastSeenGeneration, FrameBuffer &target,
                                        rdp::session_view::FrameGateState &gate,
-                                       rdp::session_view::FrameArrivalDecision &decision)
+                                       rdp::session_view::FrameArrivalDecision &decision,
+                                       std::vector<RECT> &damage)
 {
     std::scoped_lock lock(m_d->mutex);
     if (m_d->framesClosed)
@@ -827,8 +828,10 @@ bool FreeRdpProcess::consumeFrameIfNewer(uint64_t &lastSeenGeneration, FrameBuff
     const bool newer = rdp::session_view::consumeFrame(m_d->frame, m_d->frameGeneration,
                                                        lastSeenGeneration, target, gate, decision,
                                                        m_d->frameDirtyRects);
-    if (newer && decision.renderFrame)
+    if (newer && decision.renderFrame) {
         m_d->frameDisplayedGeneration = m_d->frameGeneration;
+        damage = std::move(m_d->frameDirtyRects);
+    }
     return newer;
 }
 
@@ -889,11 +892,11 @@ void FreeRdpProcess::submit(std::function<void(void *, FreeRdpBackend &)> apply)
         if (!context || backend->stopRequested)
             return;
         backend->appliers.push_back({context, std::move(apply)});
+        if (backend->appliers.size() == 1)
+            backend->wakeup.signal();
     } catch (const std::system_error &) {
         // The session is being torn down behind this call (stop() frees the
         // backend while an input event still reaches it through a nested
-        if (backend->appliers.size() == 1)
-            backend->wakeup.signal();
         // message pump). Dropping one input beat beats crashing the process.
     }
 }
@@ -1094,13 +1097,32 @@ void FreeRdpProcess::requestRefresh()
     });
 }
 
-void FreeRdpProcess::writeFrameFromContext(void *rawContext)
+void FreeRdpProcess::setFrameVisible(bool visible)
 {
-    writeFrameFromContext(rawContext, nullptr, 0);
+    {
+        std::scoped_lock lock(m_d->mutex);
+        if (m_d->frameVisible == visible)
+            return;
+        m_d->frameVisible = visible;
+        if (!visible) {
+            // Keep the last presented frame in the view, not a second full-size copy.
+            FrameBufferMemory::release(m_d->frame);
+            m_d->frameDirtyRects.clear();
+            return;
+        }
+        if (m_d->framesClosed || m_d->frameGeneration == m_d->frameDisplayedGeneration)
+            return;
+    }
+
+    // A static desktop may never send another paint. Read the local primary
+    // on its worker, under the same update lock as missed-frame recovery.
+    submit([](void *context, FreeRdpBackend &) {
+        toNativeContext(static_cast<rdpContext *>(context))->restoreFrame = true;
+    });
 }
 
 void FreeRdpProcess::writeFrameFromContext(void *rawContext, const RECT *dirtyRects,
-                                           int dirtyRectCount)
+                                           int dirtyRectCount, bool restore)
 {
     const rdpContext *context = static_cast<rdpContext *>(rawContext);
     if (!context || !context->gdi || !context->gdi->primary_buffer)
@@ -1121,16 +1143,21 @@ void FreeRdpProcess::writeFrameFromContext(void *rawContext, const RECT *dirtyRe
     bool desktopSizeChanged = false;
     SizeI desktopSize{width, height};
 
-    std::shared_ptr<FreeRdpBackend> session;
     {
         std::scoped_lock lock(m_d->mutex);
-
-        // The session this frame belongs to: the worker's own copy of the
-        // desktop size only follows a frame from a session still in use.
-        session = m_d->backend;
         if (m_d->framesClosed)
             return;
+        if (restore && (!m_d->frameVisible || !m_d->frame.empty()
+                        || m_d->frameGeneration == m_d->frameDisplayedGeneration))
+            return;
 
+        // Input mapping follows the decoded size even when pixels stay in FreeRDP.
+        if (m_d->backend)
+            m_d->backend->desktopSize = desktopSize;
+        if (!m_d->frameVisible) {
+            ++m_d->frameGeneration;
+            return;
+        }
         const bool sizeChanged = m_d->frame.pixels.size() != requiredBytes
             || m_d->frame.width != width
             || m_d->frame.height != height
@@ -1143,20 +1170,13 @@ void FreeRdpProcess::writeFrameFromContext(void *rawContext, const RECT *dirtyRe
         // matter what the batch reported. An empty clipped batch means the
         // caller had no usable rectangles: fall back to a whole-frame copy
         // rather than publishing a frame the display cannot catch up to.
-        const std::vector<RECT> batch =
-            sizeChanged ? std::vector<RECT>{rdp::session_view::fullFrameRect(width, height)}
-                        : rdp::session_view::clipDirtyRects(dirtyRects, dirtyRectCount, width,
-                                                            height);
-        const bool fullFrame = batch.empty();
-        if (fullFrame) {
+        std::vector<RECT> batch;
+        if (!sizeChanged && dirtyRectCount <= static_cast<int>(rdp::session_view::kMaxDirtyRects))
+            batch = rdp::session_view::clipDirtyRects(dirtyRects, dirtyRectCount, width, height);
+        const bool fullFrame = batch.empty() || !rdp::session_view::copyDirtyRectsFromRaw(
+            m_d->frame, context->gdi->primary_buffer, stride, batch);
+        if (fullFrame)
             std::memcpy(m_d->frame.pixels.data(), context->gdi->primary_buffer, requiredBytes);
-        } else if (!rdp::session_view::copyDirtyRectsFromRaw(
-                       m_d->frame,
-                       static_cast<const std::uint8_t *>(context->gdi->primary_buffer), stride,
-                       batch)) {
-            // A short buffer must never leave a half-copied frame on screen.
-            std::memcpy(m_d->frame.pixels.data(), context->gdi->primary_buffer, requiredBytes);
-        }
 
         // Track what the display is still missing: if it already holds the
         // previous generation this batch alone is the delta, otherwise the
@@ -1172,13 +1192,8 @@ void FreeRdpProcess::writeFrameFromContext(void *rawContext, const RECT *dirtyRe
 
         desktopSizeChanged = (m_d->desktopSize.width != width || m_d->desktopSize.height != height);
         m_d->desktopSize = desktopSize;
-        // Input mapping runs on this thread and must use the size the frame it
-        // is clicking on came from, so the worker's own copy follows the frame.
-        // Only this thread writes it while it still holds the session, so no
-        // further lock is needed to publish it.
-        if (session && m_d->backend == session)
-            session->desktopSize = desktopSize;
-        ++m_d->frameGeneration;
+        if (!restore)
+            ++m_d->frameGeneration;
         firstFrameArrived = !m_d->hasFirstFrame;
         m_d->hasFirstFrame = true;
         if (desktopSizeChanged)
@@ -1187,12 +1202,10 @@ void FreeRdpProcess::writeFrameFromContext(void *rawContext, const RECT *dirtyRe
         cursorCallback = m_d->cursorUpdated;
     }
 
-    if (desktopCallback)
-        desktopCallback(desktopSize);
-    if (frameCallback)
-        frameCallback();
-    if (firstFrameArrived && cursorCallback)
-        cursorCallback();
+    m_d->post(desktopCallback, desktopSize);
+    m_d->post(frameCallback);
+    if (firstFrameArrived)
+        m_d->post(cursorCallback);
 }
 
 void FreeRdpProcess::updateStateFromBackend(State state)

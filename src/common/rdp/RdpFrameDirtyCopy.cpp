@@ -39,6 +39,25 @@ RECT fullFrameRect(int width, int height)
     return rect;
 }
 
+RECT frameRectInView(const RECT &rect, SizeI frame, SizeI view)
+{
+    RECT clipped = {};
+    if (view.width <= 0 || view.height <= 0 || frame.width <= 0 || frame.height <= 0
+        || !clippedRect(rect, frame.width, frame.height, clipped))
+        return {};
+    if (frame == view)
+        return clipped;
+
+    const auto lower = [](std::int64_t edge, int source, int target) {
+        return static_cast<long>(edge * target / source);
+    };
+    const auto upper = [](std::int64_t edge, int source, int target) {
+        return static_cast<long>((edge * target + source - 1) / source);
+    };
+    return {lower(clipped.left, frame.width, view.width), lower(clipped.top, frame.height, view.height),
+            upper(clipped.right, frame.width, view.width), upper(clipped.bottom, frame.height, view.height)};
+}
+
 std::vector<RECT> clipDirtyRects(const RECT *rects, int count, int width, int height)
 {
     std::vector<RECT> clipped;
@@ -133,29 +152,21 @@ void presentFrame(FrameBuffer &target, const FrameBuffer &source,
         return;
     }
 
-    // An empty list means "everything changed"; normalize it before the row
-    // copy so a stride mismatch cannot turn it into "nothing changed".
-    std::vector<RECT> effective = rects;
-    if (effective.empty())
-        effective.push_back(fullFrameRect(target.width, target.height));
-
     // A flat memcpy is only valid when the rows line up.
-    const bool singleFullRect =
-        effective.size() == 1 && effective.front().left <= 0 && effective.front().top <= 0
-        && effective.front().right >= target.width && effective.front().bottom >= target.height;
-    if (target.stride == source.stride && singleFullRect) {
+    const bool full = rects.empty() || (rects.size() == 1 && rects.front().left <= 0
+        && rects.front().top <= 0 && rects.front().right >= target.width
+        && rects.front().bottom >= target.height);
+    if (target.stride == source.stride && full) {
         const std::size_t bytes = std::min(target.pixels.size(), source.pixels.size());
         if (bytes > 0)
             std::memcpy(target.pixels.data(), source.pixels.data(), bytes);
         return;
     }
 
-    if (!copyDirtyRects(target, source, effective)) {
-        // Dimensions match but a buffer is short; the row copy is the only
-        // safe fallback and it re-checks the bounds, so a second failure
-        // leaves the previous frame on screen instead of overrunning.
-        const std::vector<RECT> full{fullFrameRect(target.width, target.height)};
-        static_cast<void>(copyDirtyRects(target, source, full));
+    if (rects.empty() || !copyDirtyRects(target, source, rects)) {
+        // Different strides need a bounded row copy even for the whole frame.
+        const std::vector<RECT> fullRows{fullFrameRect(target.width, target.height)};
+        static_cast<void>(copyDirtyRects(target, source, fullRows));
     }
 }
 }

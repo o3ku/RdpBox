@@ -3,6 +3,7 @@
 #include "common/rdp/RdpFrameDirtyCopy.h"
 #include "common/rdp/RdpSessionViewBehavior.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -25,6 +26,12 @@ inline bool consumeFrame(FrameBuffer &pending,
     if (generation == lastSeenGeneration || pending.empty())
         return false;
 
+    // Coalesced paints (including a hidden tab) still count as real generations.
+    // Only the latest can be presented; a replay of the same generation never counts.
+    if (gate.active && gate.remaining > 1 && generation > lastSeenGeneration) {
+        const auto skipped = generation - lastSeenGeneration - 1;
+        gate.remaining -= static_cast<int>((std::min<std::uint64_t>)(skipped, gate.remaining - 1));
+    }
     lastSeenGeneration = generation;
     decision = frameArrivalDecision(gate);
     gate = decision.state;
