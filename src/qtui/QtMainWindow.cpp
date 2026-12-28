@@ -322,7 +322,7 @@ public:
             return;
         m_phase = phase;
         m_textLabel->setText(phase == ConnectionSessionPhase::Connected
-                                 ? m_baseText + QStringLiteral("  Connected") : m_baseText);
+                                 ? m_baseText + QStringLiteral("  ") + QObject::tr("Connected") : m_baseText);
         m_dot->setStyleSheet(connectionDotStyleSheet(phase));
     }
 
