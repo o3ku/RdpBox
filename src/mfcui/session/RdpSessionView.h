@@ -125,7 +125,7 @@ private:
     void disableLocalIme() const;
     void startProcess();
     void showSequenceFinished();
-    void stopProcess(bool showDisconnectedOverlay = true);
+    void stopProcess(bool showDisconnectedOverlay = true, bool closing = false);
     void onStateChanged(FreeRdpProcess::State state);
     void updateCursorFromProcess();
     void applyRemoteCursor();

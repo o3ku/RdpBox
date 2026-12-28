@@ -97,6 +97,7 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/RdpFrameDirtyCopy.h
     common/rdp/RdpFrameDirtyCopy.cpp
     common/rdp/RdpFrameWakeup.h
+    common/rdp/RdpWorkerWakeup.h
     common/rdp/FreeRdpProcess.h
     common/rdp/FreeRdpProcess.cpp
     common/rdp/FreeRdpProcessNative.h

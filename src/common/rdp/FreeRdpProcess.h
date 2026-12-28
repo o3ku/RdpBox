@@ -60,6 +60,11 @@ public:
                bool consoleSession = false);
     void stop();
 
+    // UI thread only. Retire a closed tab after disconnecting its callbacks;
+    // reconnect still uses stop() so two attempts cannot overlap.
+    static void closeAsync(std::shared_ptr<FreeRdpProcess> process);
+    static void waitForPendingCloses();
+
     State state() const;
     void writeFrameFromContext(void *rdpContext);
     // Dirty-rect form: only the given rectangles are copied out of the

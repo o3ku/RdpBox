@@ -3,6 +3,7 @@
 #include "common/Win32String.h"
 #include "common/rdp/FrameBufferMemory.h"
 #include "common/rdp/RdpFrameDelivery.h"
+#include "common/rdp/RdpWorkerWakeup.h"
 #include "common/rdp/RdpFrameDirtyCopy.h"
 #include "common/rdp/FreeRdpProcessNative.h"
 #include "common/rdp/RdpInputEventUtil.h"
@@ -15,8 +16,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -46,7 +49,7 @@
 
 namespace
 {
-constexpr DWORD kEventWaitTimeoutMs = 10;
+std::vector<std::future<void>> pendingCloses;
 
 // One line per session lifecycle event, machine-local so a synced portable
 // folder never conflicts on it. Silent on failure: diagnostics must not be
@@ -76,6 +79,23 @@ void sessionLog(const std::string &message)
     AppPaths::appendFileContent(logPath, line);
 }
 
+constexpr bool missingHostName(std::string_view host, int error)
+{
+    // A negative DNS answer is final for a name, not for a literal IP during resume.
+    if (host.find(':') != host.npos || host.find_first_not_of("0123456789.") == host.npos)
+        return false;
+#ifdef EAI_NODATA
+    if (error == EAI_NODATA)
+        return true;
+#endif
+    return error == EAI_NONAME;
+}
+
+static_assert(missingHostName("no-host.invalid", EAI_NONAME));
+static_assert(!missingHostName("rdp.local", EAI_AGAIN));
+static_assert(!missingHostName("192.0.2.1", EAI_NONAME));
+static_assert(!missingHostName("fe80::1%3", EAI_NONAME));
+
 // FreeRDP resolves the host twice before connecting (a resolvability pre-check
 // plus the real resolve) and aborts the whole connection on a single
 // getaddrinfo failure, reporting "DNS host name was not found" even for
@@ -96,11 +116,9 @@ int resolveWithRetry(const char *host, UINT32 port)
             ::freeaddrinfo(result);
             return 0;
         }
-#ifdef _WIN32
-        lastError = ::WSAGetLastError();
-#else
-        lastError = rc;  // getaddrinfo error code (no Winsock layer off Windows)
-#endif
+        lastError = rc;
+        if (missingHostName(host, rc))
+            break;
         if (attempt + 1 < 8)
             ::Sleep(300);
     }
@@ -128,6 +146,7 @@ public:
     // worker publishes nothing and never reaches back into the process.
     void abandon()
     {
+        std::scoped_lock lock(publishMutex);
         m_owner.store(nullptr);
     }
 
@@ -181,6 +200,8 @@ public:
         freerdp_client_context_free(owned);
     }
 
+    // Serializes the worker's owner lookup and use against a timed-out stop.
+    std::mutex publishMutex;
     // Guarded by `mutex`: read and set together with the context while the
     // worker is still applying queued requests through it.
     bool stopRequested = false;
@@ -210,6 +231,7 @@ public:
     };
     mutable std::mutex mutex;
     std::vector<Applier> appliers;
+    RdpWorkerWakeup wakeup;
 
 private:
     std::atomic<FreeRdpProcess *> m_owner;
@@ -230,10 +252,11 @@ struct FreeRdpProcess::Private
     mutable std::mutex mutex;
     FrameBuffer frame;
     bool framesClosed = false;
+    bool frameVisible = true;
     uint64_t frameGeneration = 0;
     // Regions where frame differs from what the UI last presented, as of
     // frameDisplayedGeneration. The writer resets the list whenever the UI
-    // has caught up and appends otherwise; the UI never clears it.
+    // has caught up; the UI takes the list only on a successful presentation.
     std::vector<RECT> frameDirtyRects;
     std::uint64_t frameDisplayedGeneration = 0;
     SizeI desktopSize;
@@ -250,6 +273,21 @@ struct FreeRdpProcess::Private
     std::function<void()> frameUpdated;
     std::function<void(const SizeI &)> desktopResized;
     std::function<void()> cursorUpdated;
+
+    // The worker copies callbacks before posting. Closing a tab waits only for
+    // an in-flight post, not for network teardown. Never hold mutex here.
+    std::mutex postMutex;
+    bool retired = false;
+
+    template<typename Callback, typename... Args>
+    void post(const Callback &callback, const Args &...args)
+    {
+        if (!callback)
+            return;
+        std::scoped_lock lock(postMutex);
+        if (!retired)
+            callback(args...);
+    }
 };
 
 FreeRdpProcess::FreeRdpProcess()
@@ -469,12 +507,17 @@ void FreeRdpProcess::runWorker(std::shared_ptr<FreeRdpBackend> backend)
     const int resolveError = host ? resolveWithRetry(host, port) : 0;
     if (resolveError != 0) {
         char message[160] = {};
-        std::snprintf(message, sizeof(message), "Could not resolve %.64s after retries (resolver error %d).",
+        std::snprintf(message, sizeof(message), "Could not resolve %.64s (resolver error %d).",
                       host, resolveError);
         FreeRdpProcess::publishFromWorkerBackend(*backend, FreeRdpProcess::State::Finished, message);
         return;
     }
 
+    {
+        std::scoped_lock lock(backend->mutex);
+        if (backend->stopRequested)
+            return; // the tab closed while the resolver was blocked
+    }
     const BOOL connected = freerdp_connect(instance);
     // A handshake that got this far has a session worth waiting for, whether or
     // not it ever publishes a frame: stop() uses this to tell a session that has
@@ -509,13 +552,10 @@ void FreeRdpProcess::runWorker(std::shared_ptr<FreeRdpBackend> backend)
                 break;
             }
 
-            const DWORD waitResult = WaitForMultipleObjects(handleCount, handles, FALSE, kEventWaitTimeoutMs);
-            if (waitResult == WAIT_TIMEOUT) {
-                applyPendingRequests(backend);
-                nativefreerdp_retry_missed_frame(context);
-                continue;
-            }
-            if (waitResult == WAIT_FAILED) {
+            const auto *native = toNativeContext(context);
+            const bool retryFrame = native->frameCopyMissed.load(std::memory_order_acquire);
+            const auto result = backend->wakeup.wait(handles, handleCount, retryFrame);
+            if (result == RdpWorkerWakeup::Result::Failed) {
                 breakReason = "wait-failed";
                 break;
             }
@@ -571,9 +611,10 @@ void FreeRdpProcess::applyPendingRequests(const std::shared_ptr<FreeRdpBackend> 
     std::vector<FreeRdpBackend::Applier> pending;
     {
         std::scoped_lock lock(backend->mutex);
-        if (backend->appliers.empty())
+        if (backend->stopRequested || backend->appliers.empty())
             return;
         pending.swap(backend->appliers);
+        backend->wakeup.reset();
     }
 
     for (auto &request : pending) {
@@ -581,6 +622,39 @@ void FreeRdpProcess::applyPendingRequests(const std::shared_ptr<FreeRdpBackend> 
             continue;
         request.apply(request.context, *backend);
     }
+}
+
+void FreeRdpProcess::closeAsync(std::shared_ptr<FreeRdpProcess> process)
+{
+    if (!process)
+        return;
+
+    {
+        std::scoped_lock lock(process->m_d->postMutex);
+        process->m_d->retired = true;
+    }
+
+    if (!process->m_d->worker.joinable())
+        return;
+    std::erase_if(pendingCloses, [](const std::future<void> &close) {
+        return close.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    });
+    try {
+        pendingCloses.push_back(std::async(std::launch::async, [process]() mutable {
+            process->stop();
+            process.reset();
+        }));
+    } catch (const std::system_error &) {
+        // Out of threads: keep the normal synchronous cleanup guarantee.
+        process->stop();
+    }
+}
+
+void FreeRdpProcess::waitForPendingCloses()
+{
+    for (auto &close : pendingCloses)
+        close.wait();
+    pendingCloses.clear();
 }
 
 void FreeRdpProcess::stop()
@@ -601,24 +675,19 @@ void FreeRdpProcess::stop()
             // Order the abort against the worker's own use of the context:
             // the same lock guards the pointer freeContext() clears.
             std::unique_lock<std::mutex> lock;
-            if (rdpContext *context = backend->lockedContext(lock)) {
-                // Set before aborting, so the worker sees it as soon as
-                // freerdp_connect() returns.
-                backend->stopRequested = true;
-                // freerdp_abort_connect_context() writes to the transport; once
-                // the worker armed its own teardown it owns that path, and a
-                // second abort from here races its transport_free().
-                if (!backend->teardownArmed)
-                    freerdp_abort_connect_context(context);
-            } else {
-                backend->stopRequested = true;
-            }
+            rdpContext *context = backend->lockedContext(lock);
+            backend->stopRequested = true;
+            backend->wakeup.signal();
+            // Abort writes to the transport. Once teardown is armed a second
+            // abort from here would race the worker's transport_free().
+            if (context && !backend->teardownArmed)
+                freerdp_abort_connect_context(context);
         }
 
         // The worker honours stopRequested within one event wait, unless
-        // freerdp_disconnect() itself wedges (hung server, half-open TCP):
-        // stop() runs on the UI thread (destructors, tab switches, resume
-        // handling) and waiting for it there would freeze the whole window.
+        // freerdp_disconnect() itself wedges (hung server, half-open TCP).
+        // Closing tabs wait off the UI thread; reconnect and resume still
+        // need this attempt to finish before the next one starts.
         //
         // A session that came up gets the full grace: it holds a connection
         // that has to be given back properly, and abandoning it leaks the
@@ -709,18 +778,9 @@ void FreeRdpProcess::publishFromWorkerBackend(FreeRdpBackend &backend,
                                              State state,
                                              const std::string &lastError)
 {
-    // Read the owner exactly once: it can turn null under us, and a stale read
-    // is the difference between publishing a state change and writing into a
-    // destroyed object.
-    FreeRdpProcess *owner = backend.owner();
-    if (!owner)
-        return;
-
-    // No lifetime dance here: `owner` is only non-null while the process still
-    // knows this session. A process destroyed mid-publish is a bug in the
-    // caller (stop() clears the owner before it lets go), not something to
-    // paper over with a self-reference.
-    owner->publishFromWorker(backend, state, lastError);
+    std::scoped_lock lock(backend.publishMutex);
+    if (FreeRdpProcess *owner = backend.owner())
+        owner->publishFromWorker(backend, state, lastError);
 }
 
 void FreeRdpProcess::publishFromWorker(FreeRdpBackend &backend, State state, const std::string &lastError)
@@ -742,8 +802,7 @@ void FreeRdpProcess::publishFromWorker(FreeRdpBackend &backend, State state, con
         callback = m_d->stateChanged;
     }
 
-    if (callback)
-        callback(state);
+    m_d->post(callback, state);
 }
 
 FreeRdpProcess::State FreeRdpProcess::state() const
@@ -833,6 +892,8 @@ void FreeRdpProcess::submit(std::function<void(void *, FreeRdpBackend &)> apply)
     } catch (const std::system_error &) {
         // The session is being torn down behind this call (stop() frees the
         // backend while an input event still reaches it through a nested
+        if (backend->appliers.size() == 1)
+            backend->wakeup.signal();
         // message pump). Dropping one input beat beats crashing the process.
     }
 }
@@ -1104,7 +1165,7 @@ void FreeRdpProcess::writeFrameFromContext(void *rawContext, const RECT *dirtyRe
         if (m_d->frameDisplayedGeneration == m_d->frameGeneration || fullFrame) {
             m_d->frameDirtyRects =
                 fullFrame ? std::vector<RECT>{rdp::session_view::fullFrameRect(width, height)}
-                          : batch;
+                          : std::move(batch);
         } else {
             rdp::session_view::accumulateDirtyRects(m_d->frameDirtyRects, batch, width, height);
         }
@@ -1151,8 +1212,7 @@ void FreeRdpProcess::updateStateFromBackend(State state)
         callback = m_d->stateChanged;
     }
 
-    if (callback)
-        callback(state);
+    m_d->post(callback, state);
 }
 
 void FreeRdpProcess::updateCursorFromBackend(const CursorInfo &cursor)
@@ -1169,8 +1229,8 @@ void FreeRdpProcess::updateCursorFromBackend(const CursorInfo &cursor)
     }
 
     destroyCursorInfo(oldCursor);
-    if (emitNow && callback)
-        callback();
+    if (emitNow)
+        m_d->post(callback);
 }
 
 void FreeRdpProcess::resetCursorFromBackend()
@@ -1187,8 +1247,8 @@ void FreeRdpProcess::resetCursorFromBackend()
     }
 
     destroyCursorInfo(oldCursor);
-    if (emitNow && callback)
-        callback();
+    if (emitNow)
+        m_d->post(callback);
 }
 
 void FreeRdpProcess::attachClipboardChannel(void *channelContext)

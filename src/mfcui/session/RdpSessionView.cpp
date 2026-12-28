@@ -98,7 +98,7 @@ CRdpSessionView::CRdpSessionView() = default;
 CRdpSessionView::~CRdpSessionView()
 {
     rdp::session_view_input::clearKeyboardTarget(this);
-    stopProcess(false);
+    stopProcess(false, /*closing=*/true);
     releaseCursorHandle();
 }
 
@@ -343,7 +343,7 @@ void CRdpSessionView::showSequenceFinished()
     releaseCursorHandle();
     Invalidate(FALSE);
 }
-void CRdpSessionView::stopProcess(bool showDisconnectedOverlay)
+void CRdpSessionView::stopProcess(bool showDisconnectedOverlay, bool closing)
 {
     // SessionManager destroys the HWND before the view object goes away, so
     // the destructor lands here with no window. The timers died with it, and
@@ -369,21 +369,13 @@ void CRdpSessionView::stopProcess(bool showDisconnectedOverlay)
 
     ++m_processGeneration;
 
-    if (m_process) {
-        // Close input forwarding before the teardown that can pump messages:
-        // an input message delivered through that pump must not reach the
-        // session behind this point.
+    if (closing) {
+        FreeRdpProcess::closeAsync(std::move(m_process));
+    } else if (m_process) {
         m_inputSuspended = true;
-        // stop() may block for the worker's grace without pumping messages;
-        // a WH_KEYBOARD_LL on this thread would stall every key on the
-        // desktop while it waits, so the hook comes down first.
         rdp::session_view_input::suspendKeyboardHookForBlockingCall();
         m_process->stop();
-        // stop() has returned: the session is swapped out and submit()
-        // drops input on its own from here, so input forwarding reopens.
         m_inputSuspended = false;
-        // Read it before the process goes: the overlay that follows a give-up
-        // has to name the error the session actually ended with.
         m_lastDisconnectError = m_process->lastDisconnectError();
         m_process.reset();
     }

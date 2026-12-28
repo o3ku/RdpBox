@@ -1,6 +1,8 @@
 #include "RdpBoxApp.h"
 
 #include "common/AppPaths.h"
+#include "common/rdp/FreeRdpProcess.h"
+#include "common/rdp/RdpSessionKeyboardHook.h"
 #include "common/PasswordProtectionStartup.h"
 #include "MainWindow.h"
 
@@ -105,6 +107,8 @@ int CRdpBoxApp::ExitInstance()
 void CRdpBoxApp::cleanupSubsystems()
 {
     if (m_wsaInitialized) {
+        rdp::session_view_input::suspendKeyboardHookForBlockingCall();
+        FreeRdpProcess::waitForPendingCloses();
         WSACleanup();
         m_wsaInitialized = false;
     }

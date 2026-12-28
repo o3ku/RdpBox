@@ -3,6 +3,8 @@
 #include "common/AppPaths.h"
 #include "common/ConnectionLaunchArgs.h"
 #include "common/PasswordProtectionStartup.h"
+#include "common/rdp/FreeRdpProcess.h"
+#include "common/rdp/RdpSessionKeyboardHook.h"
 #include "qtui/FramelessWin.h"
 
 #include <QApplication>
@@ -453,25 +455,32 @@ int main(int argc, char *argv[])
     // return is not fatal; ProfileRepository reports dropped passwords on save.
     PasswordProtectionStartup::initialize();
 
-    QtMainWindow window(startupConnections);
-    window.show();
+    int exitCode;
+    {
+        QtMainWindow window(startupConnections);
+        window.show();
 
-    // Accurate only now: the flag really could not be persisted, so settings
-    // and profiles fall back to APPDATA with the DPAPI password mode.
-    if (AppPaths::portableModeEnableFailed()) {
-        QMessageBox::warning(
-            &window, QCoreApplication::translate("RdpBox", "Portable mode"),
-            QCoreApplication::translate("RdpBox",
-                                        "Portable mode is unavailable: %1 is not writable. "
-                                        "Settings and profiles fall back to your user profile directory.")
-                .arg(QDir::toNativeSeparators(
-                    QString::fromStdWString(AppPaths::executableDirectory()))));
+        // Accurate only now: the flag really could not be persisted, so settings
+        // and profiles fall back to APPDATA with the DPAPI password mode.
+        if (AppPaths::portableModeEnableFailed()) {
+            QMessageBox::warning(
+                &window, QCoreApplication::translate("RdpBox", "Portable mode"),
+                QCoreApplication::translate("RdpBox",
+                                            "Portable mode is unavailable: %1 is not writable. "
+                                            "Settings and profiles fall back to your user profile directory.")
+                    .arg(QDir::toNativeSeparators(
+                        QString::fromStdWString(AppPaths::executableDirectory()))));
+        }
+
+        exitCode = application.exec();
+        rdp::session_view_input::suspendKeyboardHookForBlockingCall();
     }
-
-    const int exitCode = application.exec();
 #ifdef _WIN32
     if (mutex)
         ::CloseHandle(mutex);
+#endif
+    FreeRdpProcess::waitForPendingCloses();
+#ifdef _WIN32
     if (wsaInitialized)
         ::WSACleanup();
 #endif

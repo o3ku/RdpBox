@@ -83,7 +83,7 @@ private:
     bool shouldForwardMouseMove() const;
     void bindProcessCallbacks();
     void clearProcessCallbacks();
-    void stopProcess(bool showDisconnectedOverlay = false);
+    void stopProcess(bool showDisconnectedOverlay = false, bool closing = false);
     void updateState(FreeRdpProcess::State state);
     void consumeFrame();
     void updateCursor();

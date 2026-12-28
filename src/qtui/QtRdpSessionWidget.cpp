@@ -178,7 +178,7 @@ QtRdpSessionWidget::QtRdpSessionWidget(Profile profile, bool consoleSession, QWi
 QtRdpSessionWidget::~QtRdpSessionWidget()
 {
     rdp::session_view_input::clearKeyboardTarget(this);
-    stopProcess();
+    stopProcess(false, /*closing=*/true);
 }
 
 void QtRdpSessionWidget::connectToHost()
@@ -566,7 +566,7 @@ void QtRdpSessionWidget::clearProcessCallbacks()
     m_process->setCursorUpdatedCallback({});
 }
 
-void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay)
+void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay, bool closing)
 {
     m_connectSequenceActive = false;
     if (m_connectElapsedTimer)
@@ -594,6 +594,10 @@ void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay)
     m_keyboardRouter.reset();
     m_remoteCursor.reset();
     unsetCursor();
+    if (closing) {
+        FreeRdpProcess::closeAsync(std::move(m_process));
+        return;
+    }
     // Close input forwarding before the teardown that can pump messages:
     // an input event delivered through that pump must not reach the session
     // behind this point.
