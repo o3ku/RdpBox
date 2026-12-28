@@ -28,6 +28,7 @@ This file provides guidance to the AI agent when working with code in this repos
 - C++20, 4-space indentation, Allman braces for functions; PascalCase types, lowerCamelCase methods, `m_` member prefix.
 - Define `WIN32_LEAN_AND_MEAN` and `NOMINMAX` before Windows headers.
 - Conventional Commits (`feat:`, `fix:`), one logical change per commit.
+- MFC main window frame stays brand orange (`kBrandAccent`, restored in 8c51875 after 0ea0cb3 flattened it). Owner decision 2026-12-28; do not flatten it again.
 
 ## Persistence & security
 - Profiles live in `%AppData%/RdpBox/profiles.json`; passwords use DPAPI/portable `PasswordProtection`. Do not add plaintext persistence or log secrets.
