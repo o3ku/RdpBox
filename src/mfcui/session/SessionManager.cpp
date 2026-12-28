@@ -344,12 +344,7 @@ void SessionManager::touchLastConnectedAt(const std::string &sessionId)
     if (index < 0)
         return;
 
-    Profile profile = m_repository->profileByName(m_sessions[static_cast<size_t>(index)].profileName);
-    if (!profile.isValid())
-        return;
-
-    profile.lastConnectedAt = currentUtcIso8601();
-    m_repository->updateProfile(profile.name, profile);
+    m_repository->touchLastConnectedAt(m_sessions[static_cast<size_t>(index)].profileName);
 }
 
 void SessionManager::setSessionConnectedCallback(SessionConnectedCallback callback)

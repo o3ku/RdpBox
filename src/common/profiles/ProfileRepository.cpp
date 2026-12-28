@@ -428,6 +428,20 @@ bool ProfileRepository::updateProfile(const std::wstring &currentName, const Pro
     return false;
 }
 
+void ProfileRepository::touchLastConnectedAt(const std::wstring &name)
+{
+    for (auto &profile : m_profiles) {
+        if (profileNamesEqual(profile.name, name) && profile.isValid()) {
+            profile.lastConnectedAt = currentUtcIso8601();
+            // A connection alone must not overwrite edits synced from another device.
+            // Only retry a save if a previous edit is still outstanding.
+            if (m_unpersistedChange)
+                save();
+            return;
+        }
+    }
+}
+
 bool ProfileRepository::removeProfile(const std::wstring &name)
 {
     const auto before = m_profiles.size();

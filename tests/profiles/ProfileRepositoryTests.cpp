@@ -308,20 +308,52 @@ int main()
         assert(repository.updateProfile(L"churn", connected));
         assert(readTextFile(churnPath) == afterAdd); // volatile-only change: no rewrite
 
+        // Connecting must not overwrite a change synced while the app was open.
+        ProfileRepository otherDevice(churnPath.wstring());
+        Profile synced = otherDevice.profileByName(L"churn");
+        synced.port = 3391;
+        assert(otherDevice.updateProfile(synced.name, synced));
+        const std::string afterSync = readTextFile(churnPath);
+        assert(afterSync != afterAdd);
+        repository.touchLastConnectedAt(L"CHURN");
+        const auto connectedAt = repository.profileByName(L"churn").lastConnectedAt;
+        assert(!connectedAt.empty() && connectedAt != connected.lastConnectedAt);
+        assert(readTextFile(churnPath) == afterSync);
+
         Profile edited = repository.profileByName(L"churn");
         edited.port = 3390;
         assert(repository.updateProfile(L"churn", edited));
         const std::string afterEdit = readTextFile(churnPath);
-        assert(afterEdit != afterAdd); // a real edit still lands
+        assert(afterEdit != afterSync); // a real edit still lands
 
         cJSON *root = parseJsonFile(churnPath);
         cJSON *stored = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(root, "profiles"), 0);
         const cJSON *port = cJSON_GetObjectItemCaseSensitive(stored, "port");
         assert(port && cJSON_IsNumber(port) && port->valueint == 3390);
+        const cJSON *timestamp = cJSON_GetObjectItemCaseSensitive(stored, "lastConnectedAt");
+        assert(cJSON_IsString(timestamp) && connectedAt == timestamp->valuestring);
         cJSON_Delete(root);
 
         std::filesystem::remove(churnPath);
         PasswordProtection::setMode(PasswordProtection::Mode::Dpapi);
+    }
+
+    {
+        const auto dir = std::filesystem::temp_directory_path()
+            / wideFromUtf8("RdpBox-Retry-" + createGuidString());
+        const auto path = dir / "profiles.json";
+        ProfileRepository repository(path.wstring());
+        Profile profile = Profile::create();
+        profile.name = L"retry";
+        profile.host = L"10.0.0.31";
+        assert(repository.addProfile(profile));
+        assert(repository.saveFailed() && repository.persistWarningNeeded());
+        std::filesystem::create_directory(dir);
+        repository.touchLastConnectedAt(profile.name);
+        assert(!repository.saveFailed() && !repository.persistWarningNeeded());
+        assert(ProfileRepository(path.wstring()).profileByName(profile.name).host == profile.host);
+        std::filesystem::remove(path);
+        std::filesystem::remove(dir);
     }
 
     {

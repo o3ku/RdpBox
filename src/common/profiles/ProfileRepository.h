@@ -25,6 +25,7 @@ public:
     Profile profileByName(const std::wstring &name) const;
     bool addProfile(const Profile &profile);
     bool updateProfile(const std::wstring &currentName, const Profile &profile);
+    void touchLastConnectedAt(const std::wstring &name);
     bool removeProfile(const std::wstring &name);
     bool moveProfile(const std::wstring &name, std::size_t targetIndex);
     std::vector<Profile> search(const std::wstring &query) const;
