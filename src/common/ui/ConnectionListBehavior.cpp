@@ -3,6 +3,22 @@
 #include <algorithm>
 #include <cwctype>
 
+ConnectionSessionPhase connectionListPhaseForProfile(
+    const std::wstring &profileName,
+    const std::vector<ConnectionSessionState> &sessionStates)
+{
+    ConnectionSessionPhase phase = ConnectionSessionPhase::Disconnected;
+    for (const ConnectionSessionState &state : sessionStates) {
+        if (!profileNamesEqual(state.profileName, profileName))
+            continue;
+        if (state.phase == ConnectionSessionPhase::Connected)
+            return state.phase;
+        if (state.phase == ConnectionSessionPhase::Connecting)
+            phase = state.phase;
+    }
+    return phase;
+}
+
 std::vector<std::wstring> connectedProfileNamesForStates(
     const std::vector<ConnectionSessionState> &sessionStates)
 {
@@ -28,13 +44,6 @@ std::wstring connectionListStatusText(
         }
     }
     return L"";
-}
-
-std::wstring connectionListStatusText(
-    const std::wstring &profileName,
-    const std::vector<std::wstring> &connectedProfileNames)
-{
-    return isProfileConnected(profileName, connectedProfileNames) ? L"Connected" : L"";
 }
 
 bool isProfileConnected(const std::wstring &profileName,

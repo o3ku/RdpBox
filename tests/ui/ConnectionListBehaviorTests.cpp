@@ -44,6 +44,24 @@ int main()
     }
 
     {
+        using Phase = ConnectionSessionPhase;
+        std::vector<ConnectionSessionState> tabs = {
+            {L"other", Phase::Connected},
+            {L"Alpha", Phase::Connecting},
+            {L"alpha", Phase::Connected},
+        };
+        assert(connectionListPhaseForProfile(L"alpha", tabs) == Phase::Connected);
+        std::swap(tabs[1], tabs[2]);
+        assert(connectionListPhaseForProfile(L"alpha", tabs) == Phase::Connected);
+        tabs[1].phase = Phase::Disconnected;
+        assert(connectionListPhaseForProfile(L"alpha", tabs) == Phase::Connecting);
+        tabs.pop_back();
+        assert(connectionListPhaseForProfile(L"alpha", tabs) == Phase::Disconnected);
+        tabs.pop_back();
+        assert(connectionListPhaseForProfile(L"alpha", tabs) == Phase::Disconnected);
+    }
+
+    {
         const ConnectionListButtonState state =
             connectionListButtonState(visibleProfiles, {}, connectedNames);
         assert(!state.editEnabled);

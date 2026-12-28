@@ -88,7 +88,7 @@ private:
     std::size_t repositoryTargetIndexForVisibleInsertIndex(int insertIndex) const;
     void selectProfilesByName(const std::vector<std::wstring> &names);
     void selectSingleRow(int row);
-    void refreshStatusTexts();
+    void refreshStatusTexts(const std::vector<ConnectionSessionState> &previous);
     void clearSearchFilter();
     bool searchHasText() const;
     bool isListFocused() const;

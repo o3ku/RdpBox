@@ -5,13 +5,11 @@ QColor activeThemeOutlineColor();                    // QtMain.cpp (global)
 
 #include "common/AppPaths.h"
 #include "common/ConnectionLaunchArgs.h"
-#include "common/Win32String.h"
 #include "qtui/QtProfileDialog.h"
 #include "qtui/QtRdpSessionWidget.h"
 #include "qtui/QtShortcutSettings.h"
 #include "qtui/QtWindowChromeBehavior.h"
 #include "common/session/SessionResumePolicy.h"
-#include "common/ui/ConnectionListBehavior.h"
 #include "common/ui/MainWindowActivation.h"
 #include "common/ui/MainWindowSessionBehavior.h"
 #include "common/ui/MainWindowTabBehavior.h"
@@ -262,15 +260,6 @@ QString profileSubtitle(const Profile &profile)
     return subtitle;
 }
 
-QString profileListSubtitle(const Profile &profile, const std::vector<std::wstring> &connectedProfileNames)
-{
-    QString subtitle = profileSubtitle(profile);
-    const QString status = QString::fromStdWString(connectionListStatusText(profile.name, connectedProfileNames));
-    if (!status.isEmpty())
-        subtitle += QStringLiteral("  %1").arg(status);
-    return subtitle;
-}
-
 QString sessionStateText(FreeRdpProcess::State state)
 {
     switch (state) {
@@ -302,18 +291,47 @@ QString sessionTabTooltip(const Profile &profile, FreeRdpProcess::State state)
         .arg(profileSubtitle(profile), sessionStateText(state));
 }
 
-QString connectionDotStyleSheet(FreeRdpProcess::State state)
+QString connectionDotStyleSheet(ConnectionSessionPhase phase)
 {
-    switch (state) {
-    case FreeRdpProcess::State::Running:
+    if (phase == ConnectionSessionPhase::Connected)
         return QStringLiteral("background: #22c55e; border-radius: 5px;");
-    case FreeRdpProcess::State::Starting:
+    if (phase == ConnectionSessionPhase::Connecting)
         return QStringLiteral("background: #f59e0b; border-radius: 5px;");
-    case FreeRdpProcess::State::Idle:
-    case FreeRdpProcess::State::Finished:
-        return QStringLiteral("background: #9aa3ad; border-radius: 5px;");
-    }
+    return QStringLiteral("background: #9aa3ad; border-radius: 5px;");
 }
+
+class ProfileListRow final : public QWidget
+{
+public:
+    ProfileListRow(const Profile &profile, ConnectionSessionPhase phase)
+        : m_baseText(profileTitle(profile) + QStringLiteral("\n") + profileSubtitle(profile))
+    {
+        setObjectName(QStringLiteral("connectionRow"));
+        auto *layout = new QHBoxLayout(this);
+        layout->setContentsMargins(10, 4, 10, 4);
+        m_dot->setFixedSize(10, 10);
+        layout->addWidget(m_textLabel, 1);
+        layout->addStretch();
+        layout->addWidget(m_dot, 0, Qt::AlignVCenter);
+        setSessionPhase(phase);
+    }
+
+    void setSessionPhase(ConnectionSessionPhase phase)
+    {
+        if (m_phase == phase)
+            return;
+        m_phase = phase;
+        m_textLabel->setText(phase == ConnectionSessionPhase::Connected
+                                 ? m_baseText + QStringLiteral("  Connected") : m_baseText);
+        m_dot->setStyleSheet(connectionDotStyleSheet(phase));
+    }
+
+private:
+    const QString m_baseText;
+    QLabel *m_textLabel = new QLabel(this);
+    QLabel *m_dot = new QLabel(this);
+    std::optional<ConnectionSessionPhase> m_phase = std::nullopt;
+};
 
 ui::MainWindowConnectionInfo mainWindowConnectionInfo(const FreeRdpProcess::ConnectionInfo &info)
 {
@@ -1385,13 +1403,12 @@ void QtMainWindow::applyShortcutSettings()
 }
 
 
-void QtMainWindow::refreshProfileList(bool allowSelectionFallback)
+void QtMainWindow::refreshProfileList()
 {
     const std::vector<std::wstring> previousSelection = selectedProfileNames();
     const std::vector<Profile> profiles = currentVisibleProfiles();
-    const std::vector<std::wstring> connectedNames = connectedProfileNames();
-    const std::vector<int> retainedRows =
-        retainedSelectionRowsForProfiles(profiles, previousSelection, allowSelectionFallback);
+    const auto sessionStates = profileSessionStates();
+    const std::vector<int> retainedRows = retainedSelectionRowsForProfiles(profiles, previousSelection);
 
     if (auto *profileList = static_cast<ProfileListWidget *>(m_profileList))
         profileList->resetShiftSelection();
@@ -1401,22 +1418,8 @@ void QtMainWindow::refreshProfileList(bool allowSelectionFallback)
         item->setData(Qt::UserRole, QString::fromStdWString(profile.name));
         item->setSizeHint(QSize(0, 54));
 
-        auto *row = new QWidget;
-        row->setObjectName(QStringLiteral("connectionRow"));
-        auto *rowLayout = new QHBoxLayout(row);
-        rowLayout->setContentsMargins(10, 4, 10, 4);
-        auto *textLabel = new QLabel(profileTitle(profile)
-                                     + QStringLiteral("\n")
-                                     + profileListSubtitle(profile, connectedNames), row);
-        auto *dot = new QLabel(row);
-        dot->setFixedSize(10, 10);
-        dot->setStyleSheet(
-            connectionDotStyleSheet(
-                sessionStateForProfile(QString::fromStdWString(profile.name))));
-        rowLayout->addWidget(textLabel, 1);
-        rowLayout->addStretch();
-        rowLayout->addWidget(dot, 0, Qt::AlignVCenter);
-        m_profileList->setItemWidget(item, row);
+        const auto phase = connectionListPhaseForProfile(profile.name, sessionStates);
+        m_profileList->setItemWidget(item, new ProfileListRow(profile, phase));
     }
 
     if (!retainedRows.empty()) {
@@ -1427,7 +1430,7 @@ void QtMainWindow::refreshProfileList(bool allowSelectionFallback)
         }
     }
 
-    warnProfilePersistFailed(); // choke point: every mutator flow refreshes here
+    warnProfilePersistFailed();
     refreshActions();
 }
 
@@ -1820,17 +1823,6 @@ void QtMainWindow::closeSessionTab(int index)
         return;
 
     const QString profileName = m_tabBar ? m_tabBar->tabData(index).toString() : QString();
-    bool siblingRemains = false;
-    if (m_tabBar) {
-        for (int other = 0; other < m_tabBar->count(); ++other) {
-            if (other != index
-                && profileNamesEqual(m_tabBar->tabData(other).toString().toStdWString(),
-                                     profileName.toStdWString()))
-                siblingRemains = true;
-        }
-    }
-    if (!siblingRemains)
-        m_sessionStates.erase(profileName.toStdWString());
 
     QWidget *page = m_tabs->widget(index);
     m_tabs->removeTab(index);
@@ -1838,23 +1830,11 @@ void QtMainWindow::closeSessionTab(int index)
         m_tabBar->removeTab(index);
     if (page)
         page->deleteLater();
-    refreshProfileList();
+    refreshProfileSessionStatus(profileName.toStdWString());
 
     // No sessions left: bring the connections panel back.
     if (m_tabBar && m_tabBar->count() == 0 && m_logoButton && !m_logoButton->isChecked())
         m_logoButton->setChecked(true);
-}
-
-void QtMainWindow::touchLastConnectedAt(const Profile &profile)
-{
-    Profile stored = m_repository.profileByName(profile.name);
-    if (!stored.isValid())
-        return;
-
-    stored.lastConnectedAt = currentUtcIso8601();
-    m_repository.updateProfile(stored.name, stored);
-    // No refreshProfileList() here: the caller's state change already
-    // refreshed, and the sidebar does not display lastConnectedAt.
 }
 
 void QtMainWindow::toggleFullScreen()
@@ -2242,7 +2222,7 @@ void QtMainWindow::handleUpdateCheckCompleted(std::uint64_t generation,
                                      ? std::wstring(L"Failed to check for updates.")
                                      : errorMessage));
         }
-        refreshProfileList();
+        warnProfilePersistFailed();
         return;
     }
 
@@ -2253,7 +2233,7 @@ void QtMainWindow::handleUpdateCheckCompleted(std::uint64_t generation,
         refreshUpdateButton();
         if (userInitiated)
             QMessageBox::information(this, tr("RdpBox"), tr("RdpBox is up to date."));
-        refreshProfileList();
+        warnProfilePersistFailed();
         return;
     }
 
@@ -2324,22 +2304,25 @@ std::vector<std::wstring> QtMainWindow::openProfileNames() const
     return names;
 }
 
-std::vector<std::wstring> QtMainWindow::connectedProfileNames() const
+std::vector<ConnectionSessionState> QtMainWindow::profileSessionStates() const
 {
-    std::vector<std::wstring> names;
+    std::vector<ConnectionSessionState> states;
     if (!m_tabBar)
-        return names;
+        return states;
 
     for (int index = 0; index < m_tabs->count(); ++index) {
         const QtRdpSessionWidget *sessionWidget = sessionWidgetForTab(index);
-        if (!sessionWidget || !sessionWidget->isConnected())
+        if (!sessionWidget)
             continue;
 
-        const QString name = m_tabBar->tabData(index).toString();
-        if (!name.isEmpty())
-            names.push_back(name.toStdWString());
+        ConnectionSessionPhase phase = ConnectionSessionPhase::Disconnected;
+        if (sessionWidget->state() == FreeRdpProcess::State::Running)
+            phase = ConnectionSessionPhase::Connected;
+        else if (sessionWidget->state() == FreeRdpProcess::State::Starting)
+            phase = ConnectionSessionPhase::Connecting;
+        states.push_back({m_tabBar->tabData(index).toString().toStdWString(), phase});
     }
-    return names;
+    return states;
 }
 
 bool QtMainWindow::confirmLaunchDownloadedUpdate()
@@ -2541,25 +2524,37 @@ std::vector<Profile> QtMainWindow::currentVisibleProfiles() const
         : m_repository.search(query);
 }
 
-void QtMainWindow::selectProfileByName(const std::wstring &profileName)
+QListWidgetItem *QtMainWindow::profileListItem(const std::wstring &profileName) const
 {
     if (!m_profileList || profileName.empty())
-        return;
+        return nullptr;
 
-    const QString name = QString::fromStdWString(profileName);
     for (int row = 0; row < m_profileList->count(); ++row) {
         QListWidgetItem *item = m_profileList->item(row);
-        if (!item)
-            continue;
-
-        if (profileNamesEqual(item->data(Qt::UserRole).toString().toStdWString(),
-                              name.toStdWString())) {
-            m_profileList->clearSelection();
-            m_profileList->setCurrentRow(row);
-            m_profileList->scrollToItem(item);
-            return;
-        }
+        if (item && profileNamesEqual(item->data(Qt::UserRole).toString().toStdWString(), profileName))
+            return item;
     }
+    return nullptr;
+}
+
+void QtMainWindow::selectProfileByName(const std::wstring &profileName)
+{
+    if (QListWidgetItem *item = profileListItem(profileName)) {
+        m_profileList->clearSelection();
+        m_profileList->setCurrentItem(item);
+        m_profileList->scrollToItem(item);
+    }
+}
+
+void QtMainWindow::refreshProfileSessionStatus(const std::wstring &profileName)
+{
+    QListWidgetItem *item = profileListItem(profileName);
+    if (!item)
+        return; // Filtered out or deleted; a later rebuild reads the live tabs.
+
+    auto *row = static_cast<ProfileListRow *>(m_profileList->itemWidget(item));
+    if (row)
+        row->setSessionPhase(connectionListPhaseForProfile(profileName, profileSessionStates()));
 }
 
 void QtMainWindow::addSessionTab(const Profile &profile, bool consoleSession)
@@ -2590,24 +2585,17 @@ void QtMainWindow::addSessionTab(const Profile &profile, bool consoleSession)
     m_tabs->tabBar()->setVisible(false);
     updateSessionTabState(index, FreeRdpProcess::State::Idle);
     m_tabs->setCurrentIndex(index);
-    refreshProfileList();
+    refreshProfileSessionStatus(profile.name);
 }
 
 void QtMainWindow::updateSessionTabState(int index, FreeRdpProcess::State state)
 {
     if (!m_tabs || !m_tabBar || index < 0 || index >= m_tabs->count())
-        return; // closed/unknown session: don't (re)create state entries
+        return;
 
-    // A profile can have a regular and a console tab; the tab is updated
-    // by index so the two never paint over each other. The name-keyed map
-    // only feeds the sidebar phase, where either tab's state is a fair
-    // summary, but it is still refreshed on every change.
+    // The timer refreshes per-tab metrics. Only session events update the shared sidebar row.
     const std::wstring profileName =
         m_tabBar->tabData(index).toString().toStdWString();
-    const auto known = m_sessionStates.find(profileName);
-    const bool stateChanged = known == m_sessionStates.end() || known->second != state;
-    if (stateChanged)
-        m_sessionStates[profileName] = state;
 
     const Profile profile = m_repository.profileByName(profileName);
     if (!profile.isValid())
@@ -2628,35 +2616,17 @@ void QtMainWindow::updateSessionTabState(int index, FreeRdpProcess::State state)
     m_tabBar->setTabText(index, sessionTabTitle(profile, state, consoleSession));
     m_tabBar->setTabToolTip(index, tooltip);
     m_tabBar->setTabIcon(index, sessionStatusIcon(ui::tabStatusForConnection(connected, uiInfo)));
-    if (stateChanged)
-        refreshProfileList(false); // background refresh: never steal selection
 }
 
 void QtMainWindow::migrateSessionIdentity(const std::wstring &oldName, const std::wstring &newName)
 {
     // Regular and console tabs share the profile name; rename both.
-    std::vector<int> indexes;
     for (int index = 0; index < m_tabBar->count(); ++index) {
-        if (profileNamesEqual(m_tabBar->tabData(index).toString().toStdWString(), oldName))
-            indexes.push_back(index);
-    }
-    if (indexes.empty())
-        return;
-
-    for (int index : indexes)
+        if (!profileNamesEqual(m_tabBar->tabData(index).toString().toStdWString(), oldName))
+            continue;
         m_tabBar->setTabData(index, QString::fromStdWString(newName));
-    const auto state = m_sessionStates.find(oldName);
-    if (state != m_sessionStates.end()) {
-        const FreeRdpProcess::State sessionState = state->second;
-        m_sessionStates.erase(state);
-        m_sessionStates[newName] = sessionState;
-    }
-    for (int index : indexes) {
-        const QtRdpSessionWidget *sessionWidget = sessionWidgetForTab(index);
-        updateSessionTabState(index,
-                              sessionWidget ? sessionWidget->state()
-                                            : sessionStateForProfile(
-                                                  QString::fromStdWString(newName)));
+        if (const QtRdpSessionWidget *sessionWidget = sessionWidgetForTab(index))
+            updateSessionTabState(index, sessionWidget->state());
     }
 }
 
@@ -2685,12 +2655,6 @@ void QtMainWindow::warnProfilePersistFailed()
     messageBox->setStandardButtons(QMessageBox::Ok);
     messageBox->setAttribute(Qt::WA_DeleteOnClose);
     messageBox->show();
-}
-
-FreeRdpProcess::State QtMainWindow::sessionStateForProfile(const QString &profileName) const
-{
-    const auto it = m_sessionStates.find(profileName.toStdWString());
-    return it != m_sessionStates.end() ? it->second : FreeRdpProcess::State::Idle;
 }
 
 int QtMainWindow::sessionTabIndexForProfileName(const std::wstring &profileName) const
@@ -2740,10 +2704,12 @@ QWidget *QtMainWindow::createSessionPage(const Profile &profile, bool consoleSes
                 break;
             }
         }
+        refreshProfileSessionStatus(sessionName);
         if (state == FreeRdpProcess::State::Running) {
             const Profile profile = m_repository.profileByName(sessionName);
             if (profile.isValid()) {
-                touchLastConnectedAt(profile);
+                m_repository.touchLastConnectedAt(sessionName);
+                warnProfilePersistFailed();
                 if (ui::connectionCompletedPlan(profile, m_isFullScreen).enterFullScreen)
                     setFullScreen(true);
             }

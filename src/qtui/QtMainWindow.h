@@ -3,8 +3,7 @@
 #include "common/profiles/Profile.h"
 #include "common/profiles/ProfileRepository.h"
 #include "common/UpdateClient.h"
-#include <map>
-
+#include "common/ui/ConnectionListBehavior.h"
 #include "common/rdp/FreeRdpProcess.h"
 #include "common/ui/MainWindowUpdateBehavior.h"
 
@@ -52,7 +51,8 @@ private:
     void buildTitleBar(QVBoxLayout *rootLayout);
     void installShortcuts();
     void applyShortcutSettings();
-    void refreshProfileList(bool allowSelectionFallback = true);
+    void refreshProfileList();
+    void refreshProfileSessionStatus(const std::wstring &profileName);
     void refreshActions();
     void refreshUpdateButton();
     void refreshWindowControls();
@@ -69,7 +69,6 @@ private:
     bool moveSelectedProfileBy(int delta);
     void moveProfileByDrop(int sourceRow, int insertIndex);
     void closeSessionTab(int index);
-    void touchLastConnectedAt(const Profile &profile);
     void toggleFullScreen();
     void setFullScreen(bool enabled);
     void updateTabBarOffset();
@@ -92,7 +91,7 @@ private:
                                        const std::wstring &errorMessage);
     std::wstring downloadedUpdatePath() const;
     std::vector<std::wstring> openProfileNames() const;
-    std::vector<std::wstring> connectedProfileNames() const;
+    std::vector<ConnectionSessionState> profileSessionStates() const;
     bool confirmLaunchDownloadedUpdate();
     bool launchDownloadedUpdate() const;
     void showTabContextMenu(const QPoint &tabBarPoint);
@@ -105,13 +104,13 @@ private:
     std::vector<int> selectedProfileRows() const;
     std::vector<std::wstring> selectedProfileNames() const;
     std::vector<Profile> currentVisibleProfiles() const;
+    QListWidgetItem *profileListItem(const std::wstring &profileName) const;
     void selectProfileByName(const std::wstring &profileName);
     // consoleSession opens an additional console/admin tab for the same
     // profile; it coexists with the regular tab instead of activating it.
     void addSessionTab(const Profile &profile, bool consoleSession = false);
     void updateSessionTabState(int index, FreeRdpProcess::State state);
     void migrateSessionIdentity(const std::wstring &oldName, const std::wstring &newName);
-    FreeRdpProcess::State sessionStateForProfile(const QString &profileName) const;
     int sessionTabIndexForProfileName(const std::wstring &profileName) const;
     QtRdpSessionWidget *sessionWidgetForTab(int index) const;
     std::wstring sessionProfileNameForWidget(const QtRdpSessionWidget *widget) const;
@@ -142,7 +141,6 @@ private:
     QShortcut *m_openConnectionsShortcut = nullptr;
     QShortcut *m_fullScreenShortcut = nullptr;
     QShortcut *m_exitFullScreenShortcut = nullptr;
-    std::map<std::wstring, FreeRdpProcess::State> m_sessionStates;
     QTimer *m_updateCheckTimer = nullptr;
     QTimer *m_tabStatusTimer = nullptr;
     updater::ReleaseAsset m_updateRelease;

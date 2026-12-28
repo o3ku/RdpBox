@@ -1042,9 +1042,9 @@ void ConnectionListDialog::OnTimer(UINT_PTR eventId)
     if (eventId == kStatusTimerId && m_statesProvider) {
         std::vector<ConnectionSessionState> states = m_statesProvider();
         if (states != m_sessionStates) {
-            m_sessionStates = std::move(states);
+            m_sessionStates.swap(states);
             m_connectedProfileNames = connectedProfileNamesForStates(m_sessionStates);
-            refreshStatusTexts();
+            refreshStatusTexts(states);
         }
         return;
     }
@@ -1163,7 +1163,7 @@ void ConnectionListDialog::OnDestroy()
     CDialogEx::OnDestroy();
 }
 
-void ConnectionListDialog::refreshStatusTexts()
+void ConnectionListDialog::refreshStatusTexts(const std::vector<ConnectionSessionState> &previous)
 {
     CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
     if (!list)
@@ -1172,9 +1172,10 @@ void ConnectionListDialog::refreshStatusTexts()
     const int count = std::min(list->GetItemCount(),
                                static_cast<int>(m_currentProfiles.size()));
     for (int i = 0; i < count; ++i) {
-        list->SetItemText(i, kColumnStatus,
-            connectionListStatusText(m_currentProfiles[static_cast<std::size_t>(i)].name,
-                                     m_sessionStates).c_str());
+        const auto &name = m_currentProfiles[static_cast<std::size_t>(i)].name;
+        const auto status = connectionListStatusText(name, m_sessionStates);
+        if (status != connectionListStatusText(name, previous))
+            list->SetItemText(i, kColumnStatus, status.c_str());
     }
     updateButtonStates();
 }

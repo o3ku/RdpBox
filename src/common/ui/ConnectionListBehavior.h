@@ -33,17 +33,18 @@ inline bool operator==(const ConnectionSessionState &left, const ConnectionSessi
     return left.profileName == right.profileName && left.phase == right.phase;
 }
 
+// The regular and console tabs share one sidebar row. A live connection
+// wins over a pending one; an absent session uses the inactive dot.
+ConnectionSessionPhase connectionListPhaseForProfile(
+    const std::wstring &profileName,
+    const std::vector<ConnectionSessionState> &sessionStates);
+
 std::vector<std::wstring> connectedProfileNamesForStates(
     const std::vector<ConnectionSessionState> &sessionStates);
 
 std::wstring connectionListStatusText(
     const std::wstring &profileName,
     const std::vector<ConnectionSessionState> &sessionStates);
-
-// Names-only legacy view (connected or nothing) used by the Qt subtitle path.
-std::wstring connectionListStatusText(
-    const std::wstring &profileName,
-    const std::vector<std::wstring> &connectedProfileNames);
 
 // Kept for button-state logic that only needs the connected subset.
 bool isProfileConnected(const std::wstring &profileName,
