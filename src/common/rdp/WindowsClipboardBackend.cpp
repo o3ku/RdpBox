@@ -1,4 +1,5 @@
 #include "WindowsClipboardBackend.h"
+#include "ClipboardImage.h"
 #include "ClipboardWindowReady.h"
 #include "WindowsClipboardBackendInternal.h"
 #include "WindowsClipboardBehavior.h"
@@ -116,6 +117,72 @@ static SSIZE_T copyCachedUnicodeText(ClipboardContext *clipboard, BYTE **data)
     return static_cast<SSIZE_T>(clipboard->cachedUnicodeText.size());
 }
 
+struct LocalImageState
+{
+    bool dibUsable = false;
+    bool pngUsable = false;
+};
+
+// Inspect the image formats on the open local clipboard. CF_DIB is read
+// through GetClipboardData, which makes Windows synthesize it from
+// CF_BITMAP/CF_DIBV5 when the source application only put those. An image
+// that is oversize, structurally invalid, or byte-identical to the one we
+// last placed here for the remote side (echo) is not usable for advertising.
+static LocalImageState inspectLocalImage(ClipboardContext *clipboard, UINT32 pngFormatId)
+{
+    LocalImageState state;
+    bool echo = false;
+
+    const bool dibAvailable = IsClipboardFormatAvailable(CF_DIB) != FALSE
+        || IsClipboardFormatAvailable(CF_DIBV5) != FALSE
+        || IsClipboardFormatAvailable(CF_BITMAP) != FALSE;
+    if (dibAvailable) {
+        HANDLE handle = GetClipboardData(CF_DIB);
+        const SIZE_T size = handle ? GlobalSize(handle) : 0;
+        const auto *memory = handle ? static_cast<const BYTE*>(GlobalLock(handle)) : nullptr;
+        if (memory && rdp::clipboard::fitsClipboardImageLimit(size)
+            && rdp::clipboard::isValidDibImage(memory, size)) {
+            state.dibUsable = true;
+            const std::uint64_t recorded =
+                clipboard->lastPlacedDibFingerprint.load(std::memory_order_acquire);
+            if (recorded != 0) {
+                echo = rdp::clipboard::shouldSuppressImageEcho(
+                    recorded, rdp::clipboard::clipboardImageFingerprint(memory, size));
+            }
+        }
+        if (memory)
+            GlobalUnlock(handle);
+    }
+
+    if (pngFormatId != 0 && IsClipboardFormatAvailable(pngFormatId) != FALSE) {
+        HANDLE handle = GetClipboardData(pngFormatId);
+        const SIZE_T size = handle ? GlobalSize(handle) : 0;
+        if (handle && rdp::clipboard::fitsClipboardImageLimit(size)) {
+            state.pngUsable = true;
+            const std::uint64_t recorded =
+                clipboard->lastPlacedPngFingerprint.load(std::memory_order_acquire);
+            if (recorded != 0 && !echo) {
+                const auto *memory = static_cast<const BYTE*>(GlobalLock(handle));
+                if (memory) {
+                    echo = rdp::clipboard::shouldSuppressImageEcho(
+                        recorded, rdp::clipboard::clipboardImageFingerprint(memory, size));
+                    GlobalUnlock(handle);
+                }
+            }
+        }
+    }
+
+    if (echo) {
+        // Suppress this advertisement only, then forget the fingerprints so
+        // a later deliberate copy of the same picture goes through.
+        state.dibUsable = false;
+        state.pngUsable = false;
+        clipboard->lastPlacedDibFingerprint.store(0, std::memory_order_release);
+        clipboard->lastPlacedPngFingerprint.store(0, std::memory_order_release);
+    }
+    return state;
+}
+
 static BOOL fileTransferring(ClipboardContext *clipboard)
 {
     return clipboardGetLocalFormatIdByName(clipboard, CFSTR_FILEDESCRIPTORW) ? TRUE : FALSE;
@@ -176,8 +243,15 @@ UINT clipboardSendFormatList(ClipboardContext *clipboard)
         const bool hasFileDrop = IsClipboardFormatAvailable(CF_HDROP) != FALSE;
         const bool unicodeTextAvailable = IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE;
         const UINT32 htmlFormatId = clipboardHtmlFormatId();
+        const UINT32 pngFormatId = clipboardPngFormatId();
+        // File drops advertise only the file formats; skip image inspection
+        // (and its echo-fingerprint side effect) for them.
+        const LocalImageState image = hasFileDrop ? LocalImageState{}
+                                                  : inspectLocalImage(clipboard, pngFormatId);
         updateCachedUnicodeText(clipboard, unicodeTextAvailable);
-        numFormats = hasFileDrop ? 2u : static_cast<UINT32>(count);
+        // +2: CF_DIB/CF_DIBV5 may have to be appended when the source only
+        // put CF_BITMAP and enumeration does not list the synthesized DIBs.
+        numFormats = hasFileDrop ? 2u : static_cast<UINT32>(count) + 2u;
         formats = static_cast<CLIPRDR_FORMAT*>(calloc(numFormats ? numFormats : 1, sizeof(CLIPRDR_FORMAT)));
         if (!formats) {
             CloseClipboard();
@@ -189,6 +263,8 @@ UINT clipboardSendFormatList(ClipboardContext *clipboard)
             formats[index++].formatId = RegisterClipboardFormat(CFSTR_FILEDESCRIPTORW);
             formats[index++].formatId = RegisterClipboardFormat(CFSTR_FILECONTENTS);
         } else {
+            bool advertisedDib = false;
+            bool advertisedDibV5 = false;
             UINT32 formatId = 0;
             while ((formatId = EnumClipboardFormats(formatId)) != 0) {
                 if (!rdp::clipboard::shouldAdvertiseClipboardFormat(formatId,
@@ -196,8 +272,18 @@ UINT clipboardSendFormatList(ClipboardContext *clipboard)
                                                                      htmlFormatId)) {
                     continue;
                 }
+                if (rdp::clipboard::isImageClipboardFormat(formatId) && !image.dibUsable)
+                    continue;
+                if (formatId == pngFormatId && !image.pngUsable)
+                    continue;
+                advertisedDib = advertisedDib || formatId == CF_DIB;
+                advertisedDibV5 = advertisedDibV5 || formatId == CF_DIBV5;
                 formats[index++].formatId = formatId;
             }
+            if (image.dibUsable && !advertisedDib)
+                formats[index++].formatId = CF_DIB;
+            if (image.dibUsable && !advertisedDibV5)
+                formats[index++].formatId = CF_DIBV5;
         }
 
         numFormats = index;
@@ -422,6 +508,8 @@ static UINT CALLBACK onServerFormatList(CliprdrClientContext *context, const CLI
         }
     }
 
+    bool remoteHasImage = false;
+    const UINT32 pngFormatId = clipboardPngFormatId();
     for (UINT32 i = 0; i < formatList->numFormats; ++i) {
         const auto &format = formatList->formats[i];
         const UINT32 localFormatId = clipboardLocalFormatIdForRemoteFormat(format);
@@ -430,6 +518,9 @@ static UINT CALLBACK onServerFormatList(CliprdrClientContext *context, const CLI
                                                                htmlFormatId)) {
             continue;
         }
+        remoteHasImage = remoteHasImage
+            || rdp::clipboard::isImageClipboardFormat(localFormatId)
+            || localFormatId == pngFormatId;
 
         clipboardEnsureMapCapacity(clipboard);
         auto &mapping = clipboard->formatMappings[clipboard->mapSize];
@@ -443,6 +534,13 @@ static UINT CALLBACK onServerFormatList(CliprdrClientContext *context, const CLI
             mapping.localFormatId = localFormatId;
         }
         ++clipboard->mapSize;
+    }
+
+    if (!remoteHasImage) {
+        // The remote clipboard no longer holds the picture we placed here;
+        // forget its fingerprints so copying it locally advertises normally.
+        clipboard->lastPlacedDibFingerprint.store(0, std::memory_order_release);
+        clipboard->lastPlacedPngFingerprint.store(0, std::memory_order_release);
     }
 
     UINT rc = CHANNEL_RC_OK;
@@ -462,6 +560,10 @@ static UINT CALLBACK onServerFormatList(CliprdrClientContext *context, const CLI
 
         if (!CloseClipboard() && GetLastError())
             return ERROR_INTERNAL_ERROR;
+        // Remember the sequence of our own placement so the resulting
+        // WM_CLIPBOARDUPDATE is not echoed back to the remote side.
+        clipboard->placedClipboardSequence.store(GetClipboardSequenceNumber(),
+                                                 std::memory_order_release);
     }
 
     return rc;
@@ -500,6 +602,23 @@ static UINT CALLBACK onServerFormatDataRequest(CliprdrClientContext *context,
         size = (request->requestedFormatId == fileDescriptorFormat)
             ? clipboardBuildFileDescriptorList(clipboard, &data)
             : tryOpenClipboardData(clipboard, request->requestedFormatId, &data);
+    }
+
+    // Image data is size-capped and (for DIB) structurally validated before
+    // it crosses the channel; an unusable image fails the request instead
+    // of sending truncated or malformed bytes.
+    if (size >= 0 && rdp::clipboard::isImageClipboardFormat(request->requestedFormatId)
+        && !(rdp::clipboard::fitsClipboardImageLimit(static_cast<std::size_t>(size))
+             && rdp::clipboard::isValidDibImage(data, static_cast<std::size_t>(size)))) {
+        free(data);
+        data = nullptr;
+        size = -1;
+    }
+    if (size >= 0 && request->requestedFormatId == clipboardPngFormatId()
+        && !rdp::clipboard::fitsClipboardImageLimit(static_cast<std::size_t>(size))) {
+        free(data);
+        data = nullptr;
+        size = -1;
     }
 
     UINT rc = ERROR_INTERNAL_ERROR;

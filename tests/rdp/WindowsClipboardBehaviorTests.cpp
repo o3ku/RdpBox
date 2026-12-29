@@ -22,6 +22,18 @@ int main()
     assert(rdp::clipboard::shouldAdvertiseClipboardFormat(CF_TEXT, false, htmlFormat));
     assert(rdp::clipboard::shouldAdvertiseClipboardFormat(htmlFormat, false, htmlFormat));
 
+    // Image formats cross as DIB/DIBV5; GDI-handle formats never do, with
+    // or without unicode text alongside (the screenshot case has none).
+    assert(rdp::clipboard::shouldAdvertiseClipboardFormat(CF_DIB, false, htmlFormat));
+    assert(rdp::clipboard::shouldAdvertiseClipboardFormat(CF_DIBV5, false, htmlFormat));
+    assert(!rdp::clipboard::shouldAdvertiseClipboardFormat(CF_BITMAP, false, htmlFormat));
+    assert(!rdp::clipboard::shouldAdvertiseClipboardFormat(CF_BITMAP, true, htmlFormat));
+    assert(!rdp::clipboard::shouldAdvertiseClipboardFormat(CF_PALETTE, false, htmlFormat));
+    assert(!rdp::clipboard::shouldAdvertiseClipboardFormat(CF_ENHMETAFILE, false, htmlFormat));
+    assert(rdp::clipboard::shouldAcceptRemoteClipboardFormat(CF_DIB, false, htmlFormat));
+    assert(rdp::clipboard::shouldAcceptRemoteClipboardFormat(CF_DIBV5, false, htmlFormat));
+    assert(!rdp::clipboard::shouldAcceptRemoteClipboardFormat(CF_BITMAP, false, htmlFormat));
+
     assert(rdp::clipboard::shouldAcceptRemoteClipboardFormat(CF_UNICODETEXT, true, htmlFormat));
     assert(!rdp::clipboard::shouldAcceptRemoteClipboardFormat(CF_TEXT, true, htmlFormat));
     assert(!rdp::clipboard::shouldAcceptRemoteClipboardFormat(CF_OEMTEXT, true, htmlFormat));

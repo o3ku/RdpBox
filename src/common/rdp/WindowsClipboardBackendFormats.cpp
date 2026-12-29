@@ -32,6 +32,14 @@ UINT32 clipboardHtmlFormatId(void)
     return RegisterClipboardFormatA("HTML Format");
 }
 
+UINT32 clipboardPngFormatId(void)
+{
+    // The registered "PNG" format screenshot tools and browsers put next to
+    // CF_DIB. It is HGLOBAL-carried, so it can cross cliprdr as a named
+    // format; receivers that do not know it fall back to CF_DIB/CF_DIBV5.
+    return RegisterClipboardFormatA("PNG");
+}
+
 UINT32 clipboardLocalFormatIdForRemoteFormat(const CLIPRDR_FORMAT &format)
 {
     if (!format.formatName)

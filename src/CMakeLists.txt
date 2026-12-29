@@ -102,6 +102,8 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/FreeRdpProcess.cpp
     common/rdp/FreeRdpProcessNative.h
     common/rdp/FreeRdpProcessNative.cpp
+    common/rdp/ClipboardImage.h
+    common/rdp/ClipboardImage.cpp
     common/rdp/PlatformClipboardBackend.h
     common/rdp/RdpClipboardBridge.h
     common/rdp/RdpClipboardBridge.cpp

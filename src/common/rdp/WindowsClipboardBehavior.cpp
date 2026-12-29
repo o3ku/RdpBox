@@ -1,4 +1,5 @@
 #include "WindowsClipboardBehavior.h"
+#include "ClipboardImage.h"
 
 #include <algorithm>
 #include <limits>
@@ -16,6 +17,12 @@ bool shouldAdvertiseClipboardFormat(std::uint32_t formatId,
                                     bool unicodeTextAvailable,
                                     std::uint32_t htmlFormatId)
 {
+    // GDI-handle formats (CF_BITMAP & friends) cannot cross cliprdr as
+    // bytes; CF_DIB/CF_DIBV5 carry the same picture. This must hold even
+    // when no unicode text is present, which is exactly the screenshot case.
+    if (isHandleOnlyClipboardFormat(formatId))
+        return false;
+
     if (!unicodeTextAvailable)
         return true;
 

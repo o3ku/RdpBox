@@ -24,6 +24,7 @@ add_library(rdpbox_test_support STATIC
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpModifierSyncTracker.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpInputModifiers.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpInputEventUtil.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/rdp/ClipboardImage.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/WindowsClipboardBehavior.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/WindowsClipboardBackendDataObject.cpp
     ${CMAKE_SOURCE_DIR}/src/common/rdp/RdpCursorClassifier.cpp
@@ -210,6 +211,17 @@ target_include_directories(ClipboardWindowReadyTests PRIVATE
 )
 
 add_test(NAME ClipboardWindowReadyTests COMMAND ClipboardWindowReadyTests)
+
+add_executable(ClipboardImageTests
+    rdp/ClipboardImageTests.cpp
+)
+target_link_libraries(ClipboardImageTests PRIVATE rdpbox_test_support)
+
+target_include_directories(ClipboardImageTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_test(NAME ClipboardImageTests COMMAND ClipboardImageTests)
 
 add_executable(WindowsClipboardBehaviorTests
     rdp/WindowsClipboardBehaviorTests.cpp
