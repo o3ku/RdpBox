@@ -6,6 +6,7 @@
 #include "WindowsClipboardBackend.h"
 
 #include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <vector>
 
@@ -57,6 +58,15 @@ struct ClipboardContext
 
     std::mutex cachedUnicodeTextMutex;
     std::vector<BYTE> cachedUnicodeText;
+
+    // Echo suppression for content we placed on the local clipboard on
+    // behalf of the remote side: the clipboard sequence number right after
+    // placing remote formats, and fingerprints of the last remote image we
+    // rendered into the clipboard. Written from both the cliprdr worker
+    // thread and the clipboard window thread, hence atomics.
+    std::atomic<DWORD> placedClipboardSequence = 0;
+    std::atomic<std::uint64_t> lastPlacedDibFingerprint = 0;
+    std::atomic<std::uint64_t> lastPlacedPngFingerprint = 0;
 
     IDataObject *dataObject = nullptr;
     ULONG requestFileSize = 0;
@@ -120,6 +130,7 @@ void destroyFileDataObject(IDataObject *instance);
 // WindowsClipboardBackendFormats.cpp - remote/local format id mapping.
 UINT32 clipboardGetLocalFormatIdByName(ClipboardContext *clipboard, const TCHAR *formatName);
 UINT32 clipboardHtmlFormatId();
+UINT32 clipboardPngFormatId();
 UINT32 clipboardLocalFormatIdForRemoteFormat(const CLIPRDR_FORMAT &format);
 BOOL clipboardClearFormatMap(ClipboardContext *clipboard);
 void clipboardEnsureMapCapacity(ClipboardContext *clipboard);

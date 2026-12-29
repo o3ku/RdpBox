@@ -153,6 +153,22 @@ try {
         Save-Screenshot (Join-Path $OutDir 'connections-dialog.png') $bounds
     }
 
+    # Filter, then Esc: the search text clears AND the full list must
+    # come back (regression shot for the Esc-refresh bug, where
+    # WM_SETTEXT sent no EN_CHANGE and the filtered list stayed).
+    [System.Windows.Forms.SendKeys]::SendWait('office')
+    Start-Sleep -Seconds 1
+    if ([Win32Shot]::GetWindowRect($dialog, [ref]$rect)) {
+        $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+        Save-Screenshot (Join-Path $OutDir 'connections-filtered.png') $bounds
+    }
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Start-Sleep -Seconds 1
+    if ([Win32Shot]::GetWindowRect($dialog, [ref]$rect)) {
+        $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+        Save-Screenshot (Join-Path $OutDir 'connections-esc-cleared.png') $bounds
+    }
+
     # Close the dialog and shoot the bare main window.
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
     Start-Sleep -Seconds 1

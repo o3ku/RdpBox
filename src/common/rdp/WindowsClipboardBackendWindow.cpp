@@ -1,4 +1,5 @@
 #include "WindowsClipboardBackendInternal.h"
+#include "ClipboardImage.h"
 #include "WindowsClipboardBehavior.h"
 
 #include <atomic>
@@ -19,8 +20,15 @@ void clearResponseData(ClipboardContext *clipboard)
 
 bool shouldSyncClipboard(const ClipboardContext *clipboard)
 {
-    return clipboard
-        && rdp::clipboard::shouldSyncClipboard(clipboard->sync,
+    if (!clipboard)
+        return false;
+    // Our own placement of remote formats: do not echo it back.
+    if (rdp::clipboard::shouldSuppressClipboardEchoSequence(
+            clipboard->placedClipboardSequence.load(std::memory_order_acquire),
+            GetClipboardSequenceNumber())) {
+        return false;
+    }
+    return rdp::clipboard::shouldSyncClipboard(clipboard->sync,
                                                GetClipboardOwner() == clipboard->hwnd,
                                                OleIsCurrentClipboard(clipboard->dataObject) == S_OK);
 }
@@ -30,10 +38,40 @@ LRESULT handleRenderFormat(ClipboardContext *clipboard, WPARAM format)
     if (!clipboard || clipboardSendDataRequest(clipboard, static_cast<UINT32>(format)) != CHANNEL_RC_OK)
         return 0;
 
-    if (SetClipboardData(static_cast<UINT>(format), clipboard->responseData))
+    // Remote image data is size-capped and (for DIB) structurally validated
+    // before local applications see it; the fingerprint is recorded so the
+    // same picture is not echoed back to the remote side.
+    const bool isDib = rdp::clipboard::isImageClipboardFormat(static_cast<std::uint32_t>(format));
+    const bool isPng = static_cast<UINT32>(format) == clipboardPngFormatId();
+    if ((isDib || isPng) && clipboard->responseData) {
+        const SIZE_T size = GlobalSize(clipboard->responseData);
+        const auto *memory = static_cast<const BYTE*>(GlobalLock(clipboard->responseData));
+        const bool usable = memory
+            && rdp::clipboard::fitsClipboardImageLimit(size)
+            && (!isDib || rdp::clipboard::isValidDibImage(memory, size));
+        if (usable) {
+            const std::uint64_t fingerprint =
+                rdp::clipboard::clipboardImageFingerprint(memory, size);
+            if (isDib)
+                clipboard->lastPlacedDibFingerprint.store(fingerprint, std::memory_order_release);
+            else
+                clipboard->lastPlacedPngFingerprint.store(fingerprint, std::memory_order_release);
+        }
+        if (memory)
+            GlobalUnlock(clipboard->responseData);
+        if (!usable) {
+            clearResponseData(clipboard);
+            return 0;
+        }
+    }
+
+    if (SetClipboardData(static_cast<UINT>(format), clipboard->responseData)) {
         clipboard->responseData = nullptr;
-    else if (clipboard->responseData)
+        clipboard->placedClipboardSequence.store(GetClipboardSequenceNumber(),
+                                                 std::memory_order_release);
+    } else if (clipboard->responseData) {
         clearResponseData(clipboard);
+    }
     return 0;
 }
 
@@ -94,8 +132,11 @@ LRESULT CALLBACK clipboardWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPA
         if (clipboard && wParam == OLE_SETCLIPBOARD) {
             destroyFileDataObject(clipboard->dataObject);
             clipboard->dataObject = nullptr;
-            if (createFileDataObject(clipboard, &clipboard->dataObject))
-                OleSetClipboard(clipboard->dataObject);
+            if (createFileDataObject(clipboard, &clipboard->dataObject)
+                && OleSetClipboard(clipboard->dataObject) == S_OK) {
+                clipboard->placedClipboardSequence.store(GetClipboardSequenceNumber(),
+                                                         std::memory_order_release);
+            }
         }
         return 0;
     default:
