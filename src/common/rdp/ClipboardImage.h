@@ -47,9 +47,13 @@ bool isValidDibImage(const std::uint8_t *data, std::size_t byteSize);
 std::uint64_t clipboardImageFingerprint(const std::uint8_t *data, std::size_t byteSize);
 
 // True when the image currently on the local clipboard is byte-identical to
-// the one we last placed there for the remote side: re-advertising it would
-// echo the remote clipboard back to itself.
-bool shouldSuppressImageEcho(std::uint64_t recordedFingerprint, std::uint64_t currentFingerprint);
+// the one we last placed there for the remote side AND the clipboard has not
+// changed since that placement (sequence number unchanged): re-advertising
+// it would echo the remote clipboard back to itself. The sequence condition
+// keeps a deliberate local copy of the same picture (which bumps the
+// sequence) from being suppressed by the fingerprint match alone.
+bool shouldSuppressImageEcho(std::uint64_t recordedFingerprint, std::uint64_t currentFingerprint,
+                             std::uint32_t recordedSequence, std::uint32_t currentSequence);
 
 // True when a clipboard-update notification belongs to our own placement of
 // remote formats (sequence number unchanged since we placed them).

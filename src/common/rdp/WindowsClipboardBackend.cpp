@@ -123,11 +123,18 @@ struct LocalImageState
     bool pngUsable = false;
 };
 
-// Inspect the image formats on the open local clipboard. CF_DIB is read
-// through GetClipboardData, which makes Windows synthesize it from
-// CF_BITMAP/CF_DIBV5 when the source application only put those. An image
-// that is oversize, structurally invalid, or byte-identical to the one we
-// last placed here for the remote side (echo) is not usable for advertising.
+// Decide whether the image formats on the open local clipboard may be
+// advertised. Reading CF_DIB through GetClipboardData forces delayed
+// rendering: for Word/Excel it materializes the whole picture on every
+// sync even when only text will be pasted, and when the owner is another
+// RdpBox session it makes that session fetch the full image from its
+// remote side while the clipboard is held open here, freezing the system
+// clipboard for seconds. So when the clipboard has an owner (delayed
+// rendering possible), advertise by availability only and let the data
+// request path validate size/structure when the remote side actually
+// pastes. Only ownerless (already materialized) data is inspected here.
+// An image that is oversize, structurally invalid, or the echo of the one
+// we last placed here for the remote side is not usable for advertising.
 static LocalImageState inspectLocalImage(ClipboardContext *clipboard, UINT32 pngFormatId)
 {
     LocalImageState state;
@@ -136,6 +143,24 @@ static LocalImageState inspectLocalImage(ClipboardContext *clipboard, UINT32 png
     const bool dibAvailable = IsClipboardFormatAvailable(CF_DIB) != FALSE
         || IsClipboardFormatAvailable(CF_DIBV5) != FALSE
         || IsClipboardFormatAvailable(CF_BITMAP) != FALSE;
+    const bool pngAvailable = pngFormatId != 0
+        && IsClipboardFormatAvailable(pngFormatId) != FALSE;
+    const DWORD placedSequence =
+        clipboard->placedClipboardSequence.load(std::memory_order_acquire);
+    const DWORD currentSequence = GetClipboardSequenceNumber();
+
+    // The clipboard still holds exactly what we placed for the remote side:
+    // advertising its image back would echo it. (The clipboard-update path
+    // is already suppressed by sequence; this covers format lists sent for
+    // other reasons, e.g. monitor-ready on reconnect.)
+    if (rdp::clipboard::shouldSuppressClipboardEchoSequence(placedSequence, currentSequence))
+        return state;
+
+    if (GetClipboardOwner() != nullptr) {
+        state.dibUsable = dibAvailable;
+        state.pngUsable = pngAvailable;
+        return state;
+    }
     if (dibAvailable) {
         HANDLE handle = GetClipboardData(CF_DIB);
         const SIZE_T size = handle ? GlobalSize(handle) : 0;
@@ -147,14 +172,15 @@ static LocalImageState inspectLocalImage(ClipboardContext *clipboard, UINT32 png
                 clipboard->lastPlacedDibFingerprint.load(std::memory_order_acquire);
             if (recorded != 0) {
                 echo = rdp::clipboard::shouldSuppressImageEcho(
-                    recorded, rdp::clipboard::clipboardImageFingerprint(memory, size));
+                    recorded, rdp::clipboard::clipboardImageFingerprint(memory, size),
+                    placedSequence, currentSequence);
             }
         }
         if (memory)
             GlobalUnlock(handle);
     }
 
-    if (pngFormatId != 0 && IsClipboardFormatAvailable(pngFormatId) != FALSE) {
+    if (pngAvailable) {
         HANDLE handle = GetClipboardData(pngFormatId);
         const SIZE_T size = handle ? GlobalSize(handle) : 0;
         if (handle && rdp::clipboard::fitsClipboardImageLimit(size)) {
@@ -165,7 +191,8 @@ static LocalImageState inspectLocalImage(ClipboardContext *clipboard, UINT32 png
                 const auto *memory = static_cast<const BYTE*>(GlobalLock(handle));
                 if (memory) {
                     echo = rdp::clipboard::shouldSuppressImageEcho(
-                        recorded, rdp::clipboard::clipboardImageFingerprint(memory, size));
+                        recorded, rdp::clipboard::clipboardImageFingerprint(memory, size),
+                        placedSequence, currentSequence);
                     GlobalUnlock(handle);
                 }
             }
@@ -173,8 +200,9 @@ static LocalImageState inspectLocalImage(ClipboardContext *clipboard, UINT32 png
     }
 
     if (echo) {
-        // Suppress this advertisement only, then forget the fingerprints so
-        // a later deliberate copy of the same picture goes through.
+        // Suppress this advertisement only, then forget the fingerprints.
+        // A deliberate copy of the same picture bumps the sequence number,
+        // so the sequence condition already lets it through.
         state.dibUsable = false;
         state.pngUsable = false;
         clipboard->lastPlacedDibFingerprint.store(0, std::memory_order_release);

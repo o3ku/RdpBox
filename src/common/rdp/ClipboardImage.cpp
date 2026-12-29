@@ -120,9 +120,11 @@ std::uint64_t clipboardImageFingerprint(const std::uint8_t *data, std::size_t by
     return hash == 0 ? 1 : hash;
 }
 
-bool shouldSuppressImageEcho(std::uint64_t recordedFingerprint, std::uint64_t currentFingerprint)
+bool shouldSuppressImageEcho(std::uint64_t recordedFingerprint, std::uint64_t currentFingerprint,
+                             std::uint32_t recordedSequence, std::uint32_t currentSequence)
 {
-    return recordedFingerprint != 0 && recordedFingerprint == currentFingerprint;
+    return recordedFingerprint != 0 && recordedFingerprint == currentFingerprint
+        && shouldSuppressClipboardEchoSequence(recordedSequence, currentSequence);
 }
 
 bool shouldSuppressClipboardEchoSequence(std::uint32_t recordedSequence, std::uint32_t currentSequence)

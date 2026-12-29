@@ -160,10 +160,15 @@ int main()
     assert(clipboardImageFingerprint(nullptr, 0) == 0);
     assert(clipboardImageFingerprint(dib.data(), 0) == 0);
 
-    assert(shouldSuppressImageEcho(fingerprint, fingerprint));
-    assert(!shouldSuppressImageEcho(0, fingerprint));
-    assert(!shouldSuppressImageEcho(fingerprint, 0));
-    assert(!shouldSuppressImageEcho(fingerprint, fingerprint + 1));
+    // Echo suppression needs both the fingerprint and an unchanged
+    // clipboard sequence: a deliberate copy of the same picture bumps the
+    // sequence and must not be suppressed.
+    assert(shouldSuppressImageEcho(fingerprint, fingerprint, 42, 42));
+    assert(!shouldSuppressImageEcho(fingerprint, fingerprint, 42, 43));
+    assert(!shouldSuppressImageEcho(fingerprint, fingerprint, 0, 42));
+    assert(!shouldSuppressImageEcho(0, fingerprint, 42, 42));
+    assert(!shouldSuppressImageEcho(fingerprint, 0, 42, 42));
+    assert(!shouldSuppressImageEcho(fingerprint, fingerprint + 1, 42, 42));
 
     assert(shouldSuppressClipboardEchoSequence(42, 42));
     assert(!shouldSuppressClipboardEchoSequence(0, 42));
