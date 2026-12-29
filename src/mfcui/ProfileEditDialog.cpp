@@ -1,6 +1,5 @@
 #include "ProfileEditDialog.h"
 
-#include "mfcui/DialogTheme.h"
 
 #include "common/ui/ProfileEditBehavior.h"
 #include "resources/resource.h"
@@ -36,7 +35,6 @@ void ProfileEditDialog::DoDataExchange(CDataExchange *dx)
 BOOL ProfileEditDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
-    DialogTheme::applyModernChrome(GetSafeHwnd());
     EnableThemeDialogTexture(GetSafeHwnd(), ETDT_ENABLETAB);
 
     if (m_btnOK.GetSafeHwnd())

@@ -1,6 +1,5 @@
 #include "AboutDialog.h"
 
-#include "mfcui/DialogTheme.h"
 #include "mfcui/Win10Theme.h"
 
 #include "resources/resource.h"
@@ -55,7 +54,6 @@ void AboutDialog::DoDataExchange(CDataExchange *dx)
 BOOL AboutDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
-    DialogTheme::applyModernChrome(GetSafeHwnd());
 
     EnableThemeDialogTexture(GetSafeHwnd(), ETDT_ENABLETAB);
 

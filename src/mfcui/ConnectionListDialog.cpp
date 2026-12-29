@@ -1,7 +1,6 @@
 #include "ConnectionListDialog.h"
 
 #include "common/ui/ConnectionListBehavior.h"
-#include "DialogTheme.h"
 #include "ProfileEditDialog.h"
 #include "Win10Theme.h"
 
@@ -251,7 +250,6 @@ BOOL ConnectionListDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
 
-    DialogTheme::applyModernChrome(GetSafeHwnd());
     m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
 
     makeFlatOwnerDraw(m_btnNew);
