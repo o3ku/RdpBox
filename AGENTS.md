@@ -29,6 +29,7 @@ This file provides guidance to the AI agent when working with code in this repos
 - Define `WIN32_LEAN_AND_MEAN` and `NOMINMAX` before Windows headers.
 - Conventional Commits (`feat:`, `fix:`), one logical change per commit.
 - MFC main window frame stays brand orange (`kBrandAccent`, restored in 8c51875 after 0ea0cb3 flattened it). Owner decision 2026-12-28; do not flatten it again.
+- MFC dialogs keep the system title bar and frame (54af7d6 removed the forced dark/rounded chrome). Owner decision 2026-12-29; a captioned dialog cannot take a custom frame colour on Windows 10 (DWM composes its non-client area), so do not re-apply one.
 
 ## Persistence & security
 - Profiles live in `%AppData%/RdpBox/profiles.json`; passwords use DPAPI/portable `PasswordProtection`. Do not add plaintext persistence or log secrets.
