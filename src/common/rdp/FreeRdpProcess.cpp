@@ -833,6 +833,15 @@ bool FreeRdpProcess::consumeFrameIfNewer(uint64_t &lastSeenGeneration, FrameBuff
     return newer;
 }
 
+bool FreeRdpProcess::pendingFrameDamage(SizeI &frameSize, std::vector<RECT> &damage) const
+{
+    std::scoped_lock lock(m_d->mutex);
+    if (m_d->framesClosed || m_d->frame.empty() || m_d->frameDirtyRects.empty())
+        return false;
+    frameSize = {m_d->frame.width, m_d->frame.height};
+    damage = m_d->frameDirtyRects;
+    return true;
+}
 SizeI FreeRdpProcess::desktopSize() const
 {
     std::scoped_lock lock(m_d->mutex);

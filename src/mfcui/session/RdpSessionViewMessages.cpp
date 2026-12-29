@@ -4,6 +4,7 @@
 #include "common/rdp/RdpInputEventUtil.h"
 #include "common/ui/MainWindowShortcuts.h"
 #include "mfcui/session/RdpProcessEventBehavior.h"
+#include "common/rdp/RdpFrameDirtyCopy.h"
 
 #include <utility>
 
@@ -67,10 +68,22 @@ LRESULT CRdpSessionView::OnRdpFrameUpdated(WPARAM, LPARAM generation)
         // discarded stale frame notification
     }
 
-    // Let WM_PAINT coalesce notifications. OnPaint adds the damage for the
-    // generation it actually consumes before BeginPaint fixes the clip.
-    if (!RedrawWindow(nullptr, nullptr, RDW_INTERNALPAINT | RDW_NOCHILDREN))
+    // Invalidate the pending frame's regions now, so the WM_PAINT that
+    // follows carries a real update region. RDW_INTERNALPAINT does not: that
+    // WM_PAINT only leaves the queue when it is otherwise idle, and a steady
+    // frame stream starves it, so the view never repainted (issue #25).
+    std::vector<RECT> damage;
+    SizeI frame;
+    CRect client;
+    GetClientRect(&client);
+    if (m_process->pendingFrameDamage(frame, damage)) {
+        for (const RECT &dirty : damage) {
+            const RECT area = rdp::session_view::frameRectInView(dirty, frame, {client.Width(), client.Height()});
+            InvalidateRect(&area, FALSE);
+        }
+    } else {
         Invalidate(FALSE);
+    }
     return 0;
 }
 

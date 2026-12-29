@@ -72,6 +72,14 @@ struct RdpCursorLifecycleTestAccess
             std::fill(pixels.begin(), pixels.end(), 0xCC);
             view.m_process->writeFrameFromContext(&context, &first, 1);
             view.OnRdpFrameUpdated(0, view.m_processGeneration);
+            // The wake must leave a real update region. RDW_INTERNALPAINT leaves none,
+            // and under CWinApp::Run that paint never comes: the view freezes while
+            // frames keep arriving (issue #25).
+            {
+                RECT update = {};
+                assert(::GetUpdateRect(view.GetSafeHwnd(), &update, FALSE) && "no update region after frame wake");
+                assert(update.right > update.left && update.bottom > update.top);
+            }
             // The second delta arrived after the wake but before BeginPaint.
             view.m_process->writeFrameFromContext(&context, &late, 1);
             MSG paint = {};

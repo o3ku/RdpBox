@@ -97,6 +97,10 @@ public:
                              rdp::session_view::FrameGateState &gate,
                              rdp::session_view::FrameArrivalDecision &decision,
                              std::vector<RECT> &damage);
+    // Regions the pending frame differs in from what the UI last presented,
+    // with the frame's size; read-only, so a view can invalidate exactly
+    // those before consuming. False when nothing is pending.
+    bool pendingFrameDamage(SizeI &frameSize, std::vector<RECT> &damage) const;
     SizeI desktopSize() const;
     CursorInfo cursor() const;
 
