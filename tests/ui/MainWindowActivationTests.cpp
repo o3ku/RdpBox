@@ -13,5 +13,11 @@ int main()
     assert(!shouldFocusActiveSessionOnActivate(42, false));
     assert(!shouldFocusActiveSessionOnActivate(WA_CLICKACTIVE, true));
 
+    using ui::shouldReleaseSessionKeysOnDeactivate;
+    assert(shouldReleaseSessionKeysOnDeactivate(WA_INACTIVE));
+    assert(!shouldReleaseSessionKeysOnDeactivate(WA_ACTIVE));
+    assert(!shouldReleaseSessionKeysOnDeactivate(WA_CLICKACTIVE));
+    assert(!shouldReleaseSessionKeysOnDeactivate(42));
+
     return 0;
 }

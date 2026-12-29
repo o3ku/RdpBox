@@ -35,6 +35,9 @@ public:
     void closeAllSessions();
     void activateTab(int index);
     void focusActiveSession();
+    // Releases every held key in every session (the main window deactivated).
+    // Releases every held key in every session (the main window deactivated).
+    void releaseActiveSessionKeys();
     void layoutSessions();
     void setResizeSuppressed(bool suppressed);
     void flushPendingResize();

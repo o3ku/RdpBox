@@ -190,6 +190,14 @@ void SessionManager::focusActiveSession()
     showSessionAtIndex(m_tabs->selectedIndex());
 }
 
+void SessionManager::releaseActiveSessionKeys()
+{
+    for (auto &session : m_sessions) {
+        if (session.view && session.view->isCreated())
+            session.view->releaseHeldKeys();
+    }
+}
+
 void SessionManager::layoutSessions()
 {
     if (!m_host)

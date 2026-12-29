@@ -125,6 +125,11 @@ void MainWindow::OnActivate(UINT state, CWnd *otherWnd, BOOL minimized)
     if (!m_sessionManager)
         return;
 
+    if (ui::shouldReleaseSessionKeysOnDeactivate(state)) {
+        m_sessionManager->releaseActiveSessionKeys();
+        return;
+    }
+
     if (ui::shouldFocusActiveSessionOnActivate(state, minimized != FALSE))
         m_sessionManager->focusActiveSession();
 }

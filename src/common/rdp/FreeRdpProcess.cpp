@@ -537,6 +537,9 @@ void FreeRdpProcess::runWorker(std::shared_ptr<FreeRdpBackend> backend)
                 stopRequested = backend->stopRequested;
             }
             if (stopRequested) {
+                // Key releases queued just before stop() must still reach the
+                // host, or the session is left with modifiers held down.
+                applyPendingRequests(backend);
                 breakReason = "stop-requested";
                 break;
             }
@@ -611,7 +614,7 @@ void FreeRdpProcess::applyPendingRequests(const std::shared_ptr<FreeRdpBackend> 
     std::vector<FreeRdpBackend::Applier> pending;
     {
         std::scoped_lock lock(backend->mutex);
-        if (backend->stopRequested || backend->appliers.empty())
+        if (backend->appliers.empty())
             return;
         pending.swap(backend->appliers);
         backend->wakeup.reset();

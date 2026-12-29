@@ -60,6 +60,10 @@ public:
     virtual void show(bool visible) = 0;
     virtual void handleBecameVisible() = 0;
     virtual void focus() = 0;
+    // Drops every key the view believes is held, on the host too. Called when
+    // the main window deactivates: WM_KILLFOCUS is not guaranteed to reach the
+    // view first, and a modifier left down on the host outlives the switch.
+    virtual void releaseHeldKeys() {}
     virtual FreeRdpProcess::ConnectionInfo connectionInfo() const = 0;
     virtual bool isConnected() const = 0;
     virtual bool isSessionEnded() const = 0;   // Finished/failed, safe to replace

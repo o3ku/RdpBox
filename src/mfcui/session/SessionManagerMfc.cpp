@@ -189,6 +189,12 @@ public:
             m_view->SetFocus();
     }
 
+    void releaseHeldKeys() override
+    {
+        if (isCreated())
+            m_view->releaseKeyboardInputForTargetTransfer();
+    }
+
     FreeRdpProcess::ConnectionInfo connectionInfo() const override
     {
         return m_view ? m_view->connectionInfo() : FreeRdpProcess::ConnectionInfo{};

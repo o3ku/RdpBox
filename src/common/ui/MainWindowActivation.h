@@ -12,4 +12,11 @@ inline bool shouldFocusActiveSessionOnActivate(UINT state, bool minimized)
 
     return state == WA_ACTIVE || state == WA_CLICKACTIVE;
 }
+
+// Deactivation, including minimization, is when WM_KILLFOCUS may not reach
+// the session view before the user starts pressing keys elsewhere.
+inline bool shouldReleaseSessionKeysOnDeactivate(UINT state)
+{
+    return state == WA_INACTIVE;
+}
 }
