@@ -24,6 +24,8 @@ public static class Win32Shot {
     [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")]
+    public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")]
     public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
@@ -169,12 +171,39 @@ try {
         Save-Screenshot (Join-Path $OutDir 'connections-esc-cleared.png') $bounds
     }
 
+    # ProfileEdit / About / Shortcuts dialogs (style-consistency shots).
+    # Opened by posting WM_COMMAND with the resource.h ids (1102 =
+    # IDC_CONNECTION_NEW on the Connections dialog, 1206 =
+    # ID_MAIN_SHORTCUTS, 1202 = ID_MAIN_ABOUT on the main window):
+    # PostMessage, not SendMessage, because each opens a modal dialog
+    # that would block a synchronous send until closed. Fragile if the
+    # ids are renumbered or the dialog titles change; Esc closes each.
+    function Save-DialogShot([string]$Title, [string]$File) {
+        $hwnd = Wait-Window $Title 15
+        [Win32Shot]::SetForegroundWindow($hwnd) | Out-Null
+        Start-Sleep -Seconds 1
+        $r = New-Object Win32Shot+RECT
+        if ([Win32Shot]::GetWindowRect($hwnd, [ref]$r)) {
+            $b = New-Object System.Drawing.Rectangle $r.Left, $r.Top, ($r.Right - $r.Left), ($r.Bottom - $r.Top)
+            Save-Screenshot (Join-Path $OutDir $File) $b
+        }
+        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+        Start-Sleep -Seconds 1
+    }
+    [Win32Shot]::PostMessage($dialog, 0x0111, [IntPtr]1102, [IntPtr]::Zero) | Out-Null
+    Save-DialogShot 'Connection Properties' 'profile-edit.png'
+
     # Close the dialog and shoot the bare main window.
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
     Start-Sleep -Seconds 1
     [Win32Shot]::SetForegroundWindow($main) | Out-Null
     Start-Sleep -Milliseconds 500
     Save-Screenshot (Join-Path $OutDir 'main-window.png') $screen
+
+    [Win32Shot]::PostMessage($main, 0x0111, [IntPtr]1206, [IntPtr]::Zero) | Out-Null
+    Save-DialogShot 'Shortcuts' 'shortcuts.png'
+    [Win32Shot]::PostMessage($main, 0x0111, [IntPtr]1202, [IntPtr]::Zero) | Out-Null
+    Save-DialogShot 'About RdpBox' 'about.png'
 
     # Second run with no profiles: empty-list hint + main empty state.
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
