@@ -3,6 +3,7 @@
 #include <afxdialogex.h>
 
 #include "common/ui/MainWindowShortcuts.h"
+#include "mfcui/FlatButton.h"
 
 // Registry-backed persistence for the configurable main-window shortcuts.
 // Falls back to defaults for missing or invalid entries.
