@@ -2,14 +2,15 @@
 
 
 #include "common/ui/ProfileEditBehavior.h"
+#include "mfcui/DialogStyle.h"
 #include "resources/resource.h"
 
-#include <uxtheme.h>
 #include <vector>
 
 IMPLEMENT_DYNAMIC(ProfileEditDialog, CDialogEx)
 
 BEGIN_MESSAGE_MAP(ProfileEditDialog, CDialogEx)
+    ON_WM_CTLCOLOR()
     ON_BN_CLICKED(IDC_PROFILE_PASSWORD_EYE, OnPasswordEyeClicked)
 END_MESSAGE_MAP()
 
@@ -35,13 +36,13 @@ void ProfileEditDialog::DoDataExchange(CDataExchange *dx)
 BOOL ProfileEditDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
-    EnableThemeDialogTexture(GetSafeHwnd(), ETDT_ENABLETAB);
 
-    if (m_btnOK.GetSafeHwnd())
-        m_btnOK.ModifyStyle(BS_DEFPUSHBUTTON, BS_OWNERDRAW);
-    if (m_btnCancel.GetSafeHwnd())
-        m_btnCancel.ModifyStyle(BS_DEFPUSHBUTTON, BS_OWNERDRAW);
-    m_btnOK.setDefault(true);
+    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
+    DialogStyle::makeFlatOwnerDraw(m_btnOK, true);
+    DialogStyle::makeFlatOwnerDraw(m_btnCancel);
+    for (UINT editId : {IDC_PROFILE_NAME, IDC_PROFILE_USERNAME,
+                        IDC_PROFILE_PASSWORD, IDC_PROFILE_ADDRESSES})
+        DialogStyle::flattenEdit(GetDlgItem(editId));
     SendDlgItemMessage(IDC_PROFILE_ADDRESSES, EM_SETCUEBANNER, FALSE,
                        reinterpret_cast<LPARAM>(L"host or host:port"));
     if (CWnd *password = GetDlgItem(IDC_PROFILE_PASSWORD))
@@ -77,6 +78,18 @@ void ProfileEditDialog::togglePasswordVisibility(UINT editId, PasswordEyeButton 
     if (m_tooltip.GetSafeHwnd())
         m_tooltip.UpdateTipText(visible ? L"Hide password" : L"Show password", &eye);
     edit->SetFocus();
+}
+
+HBRUSH ProfileEditDialog::OnCtlColor(CDC *dc, CWnd *window, UINT ctlColor)
+{
+    if (HBRUSH brush = DialogStyle::ctlColor(dc, window, ctlColor, m_dialogBrush)) {
+        // The hint under Addresses is secondary text, like the
+        // Connections header/empty-state text.
+        if (window && window->GetDlgCtrlID() == IDC_PROFILE_HINT)
+            dc->SetTextColor(Win10Theme::kTextSubtle);
+        return brush;
+    }
+    return CDialogEx::OnCtlColor(dc, window, ctlColor);
 }
 
 void ProfileEditDialog::OnPasswordEyeClicked()

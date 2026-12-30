@@ -1,6 +1,7 @@
 #include "ConnectionListDialog.h"
 
 #include "common/ui/ConnectionListBehavior.h"
+#include "DialogStyle.h"
 #include "ProfileEditDialog.h"
 #include "Win10Theme.h"
 
@@ -236,15 +237,6 @@ void ConnectionListDialog::DoDataExchange(CDataExchange *dx)
     DDX_Control(dx, IDC_CONNECTION_CONNECT, m_btnConnect);
 }
 
-namespace
-{
-void makeFlatOwnerDraw(FlatButton &button)
-{
-    if (button.GetSafeHwnd())
-        button.ModifyStyle(BS_DEFPUSHBUTTON, BS_OWNERDRAW);
-}
-
-}
 
 BOOL ConnectionListDialog::OnInitDialog()
 {
@@ -252,12 +244,11 @@ BOOL ConnectionListDialog::OnInitDialog()
 
     m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
 
-    makeFlatOwnerDraw(m_btnNew);
-    makeFlatOwnerDraw(m_btnEdit);
-    makeFlatOwnerDraw(m_btnDuplicate);
-    makeFlatOwnerDraw(m_btnDelete);
-    makeFlatOwnerDraw(m_btnConnect);
-    m_btnConnect.setDefault(true);
+    DialogStyle::makeFlatOwnerDraw(m_btnNew);
+    DialogStyle::makeFlatOwnerDraw(m_btnEdit);
+    DialogStyle::makeFlatOwnerDraw(m_btnDuplicate);
+    DialogStyle::makeFlatOwnerDraw(m_btnDelete);
+    DialogStyle::makeFlatOwnerDraw(m_btnConnect, true);
     m_btnDelete.setDanger(true);
 
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
@@ -323,17 +314,8 @@ BOOL ConnectionListDialog::OnInitDialog()
 
 HBRUSH ConnectionListDialog::OnCtlColor(CDC *dc, CWnd *window, UINT ctlColor)
 {
-    if (ctlColor == CTLCOLOR_DLG || ctlColor == CTLCOLOR_BTN
-        || ctlColor == CTLCOLOR_STATIC) {
-        if (m_dialogBrush.GetSafeHandle())
-            return static_cast<HBRUSH>(m_dialogBrush.GetSafeHandle());
-    }
-    if (ctlColor == CTLCOLOR_EDIT && window
-        && window->GetSafeHwnd() == m_searchEdit.GetSafeHwnd()) {
-        dc->SetBkColor(Win10Theme::kSurface);
-        dc->SetTextColor(Win10Theme::kText);
-        return static_cast<HBRUSH>(::GetStockObject(WHITE_BRUSH));
-    }
+    if (HBRUSH brush = DialogStyle::ctlColor(dc, window, ctlColor, m_dialogBrush))
+        return brush;
     return CDialogEx::OnCtlColor(dc, window, ctlColor);
 }
 

@@ -36,8 +36,12 @@ private:
     CaptureEdit *captureEditForFocus();
     void captureKey(UINT virtualKey);
     void refreshEditTexts();
+    afx_msg HBRUSH OnCtlColor(CDC *dc, CWnd *window, UINT ctlColor);
     bool validateAndReport();
 
+    CBrush m_dialogBrush;
+    FlatButton m_btnOK;
+    FlatButton m_btnCancel;
     ui::MainWindowShortcutSettings m_settings;
     CaptureEdit m_captures[3];
 };

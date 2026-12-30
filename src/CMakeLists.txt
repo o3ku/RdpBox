@@ -258,6 +258,7 @@ set(RDPBOX_SOURCES
     mfcui/SessionHostWnd.cpp
     mfcui/ParentResizeForwarder.h
     mfcui/ParentResizeForwarder.cpp
+    mfcui/DialogStyle.h
     mfcui/Win10Theme.h
     mfcui/WindowFrameMetrics.h
     mfcui/WindowFrameMetrics.cpp

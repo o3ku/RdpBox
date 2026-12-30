@@ -1,5 +1,6 @@
 #include "AboutDialog.h"
 
+#include "mfcui/DialogStyle.h"
 #include "mfcui/Win10Theme.h"
 
 #include "resources/resource.h"
@@ -7,7 +8,6 @@
 #include <algorithm>
 
 #include <shellapi.h>
-#include <uxtheme.h>
 
 IMPLEMENT_DYNAMIC(AboutDialog, CDialogEx)
 
@@ -55,11 +55,18 @@ BOOL AboutDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
 
-    EnableThemeDialogTexture(GetSafeHwnd(), ETDT_ENABLETAB);
+    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
+    DialogStyle::makeFlatOwnerDraw(m_btnOK, true);
 
-    if (m_btnOK.GetSafeHwnd())
-        m_btnOK.ModifyStyle(BS_DEFPUSHBUTTON, BS_OWNERDRAW);
-    m_btnOK.setDefault(true);
+    // Title keeps the dialog font size (9pt, as everywhere) but bold.
+    if (CStatic *title = static_cast<CStatic *>(GetDlgItem(IDC_ABOUT_TITLE))) {
+        LOGFONTW lf = {};
+        if (HFONT hFont = reinterpret_cast<HFONT>(title->GetFont()->GetSafeHandle()))
+            GetObjectW(hFont, sizeof(lf), &lf);
+        lf.lfWeight = FW_SEMIBOLD;
+        m_titleFont.CreateFontIndirectW(&lf);
+        title->SetFont(&m_titleFont);
+    }
 
     if (CStatic *icon = static_cast<CStatic *>(GetDlgItem(IDC_ABOUT_ICON)))
     {
@@ -91,11 +98,15 @@ BOOL AboutDialog::OnInitDialog()
 
 HBRUSH AboutDialog::OnCtlColor(CDC *dc, CWnd *wnd, UINT ctrlType)
 {
-    HBRUSH brush = CDialogEx::OnCtlColor(dc, wnd, ctrlType);
-    if (ctrlType == CTLCOLOR_STATIC && wnd->GetDlgCtrlID() == IDC_ABOUT_REPO_VALUE)
-    {
-        dc->SetTextColor(Win10Theme::kBrandAccentStrong);
-        dc->SetBkMode(TRANSPARENT);
+    HBRUSH brush = DialogStyle::ctlColor(dc, wnd, ctrlType, m_dialogBrush);
+    if (!brush)
+        brush = CDialogEx::OnCtlColor(dc, wnd, ctrlType);
+    if (ctrlType == CTLCOLOR_STATIC && wnd) {
+        const int id = wnd->GetDlgCtrlID();
+        if (id == IDC_ABOUT_REPO_VALUE)
+            dc->SetTextColor(Win10Theme::kBrandAccentStrong);
+        else if (id == IDC_ABOUT_RELEASED_LABEL || id == IDC_ABOUT_REPO_LABEL)
+            dc->SetTextColor(Win10Theme::kTextSubtle);
     }
     return brush;
 }
