@@ -1,6 +1,7 @@
 #include "qtui/QtProfileDialog.h"
 
 #include "common/ui/ProfileEditBehavior.h"
+#include "qtui/QtDialogButtons.h"
 
 #include <QAction>
 #include <QApplication>
@@ -104,6 +105,7 @@ QtProfileDialog::QtProfileDialog(QWidget *parent)
     grid->addWidget(addressesHint, 4, 1);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    arrangeDialogButtonsPrimaryRight(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QtProfileDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 

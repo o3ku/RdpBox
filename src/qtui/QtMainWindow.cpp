@@ -1,4 +1,5 @@
 #include "qtui/QtMainWindow.h"
+#include "qtui/QtDialogButtons.h"
 
 void applyApplicationTheme(QApplication &application); // QtMain.cpp (global)
 QColor activeThemeOutlineColor();                    // QtMain.cpp (global)
@@ -2055,6 +2056,7 @@ void QtMainWindow::showSettingsDialog()
     tabs->addTab(&aboutPage, tr("About"));
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    arrangeDialogButtonsPrimaryRight(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
         const QKeySequence keys[] = {
