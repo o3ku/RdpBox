@@ -145,6 +145,21 @@ int main()
         assert(!copyDirtyRectsFromRaw(target, raw.data(), 0, {rect(0, 0, 1, 1)}));
     }
 
+    // expandDirtyRects: grows by the margin on every side, clipped to the
+    // frame, so glyph fringe / old caret columns outside FreeRDP's invalid
+    // region are copied and repainted instead of lingering as thin lines.
+    {
+        const std::vector<RECT> expanded = expandDirtyRects({rect(3, 1, 5, 3)}, 8, 4, 2);
+        assert(expanded.size() == 1);
+        assert(expanded[0].left == 1 && expanded[0].top == 0 && expanded[0].right == 7
+               && expanded[0].bottom == 4);
+        const std::vector<RECT> corner = expandDirtyRects({rect(0, 0, 1, 1)}, 8, 4, 2);
+        assert(corner[0].left == 0 && corner[0].top == 0 && corner[0].right == 3
+               && corner[0].bottom == 3);
+        assert(expandDirtyRects({rect(3, 1, 5, 3)}, 8, 4, 0).front().left == 3);
+        assert(expandDirtyRects({}, 8, 4, 2).empty());
+    }
+
     // accumulateDirtyRects: batches append; past the cap it collapses to full frame.
     {
         std::vector<RECT> accumulated;

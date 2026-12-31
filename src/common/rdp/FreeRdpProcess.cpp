@@ -1181,8 +1181,11 @@ void FreeRdpProcess::writeFrameFromContext(void *rawContext, const RECT *dirtyRe
         // caller had no usable rectangles: fall back to a whole-frame copy
         // rather than publishing a frame the display cannot catch up to.
         std::vector<RECT> batch;
-        if (!sizeChanged && dirtyRectCount <= static_cast<int>(rdp::session_view::kMaxDirtyRects))
-            batch = rdp::session_view::clipDirtyRects(dirtyRects, dirtyRectCount, width, height);
+        if (!sizeChanged && dirtyRectCount <= static_cast<int>(rdp::session_view::kMaxDirtyRects)) {
+            batch = rdp::session_view::expandDirtyRects(
+                rdp::session_view::clipDirtyRects(dirtyRects, dirtyRectCount, width, height),
+                width, height, 2);
+        }
         const bool fullFrame = batch.empty() || !rdp::session_view::copyDirtyRectsFromRaw(
             m_d->frame, context->gdi->primary_buffer, stride, batch);
         if (fullFrame)
