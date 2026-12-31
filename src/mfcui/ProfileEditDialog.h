@@ -34,6 +34,7 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
+    afx_msg HBRUSH OnCtlColor(CDC *dc, CWnd *window, UINT ctlColor);
     afx_msg void OnPasswordEyeClicked();
     void togglePasswordVisibility(UINT editId, PasswordEyeButton &eye);
     bool readFields(Profile &profile, CString &error) const;
@@ -46,6 +47,7 @@ private:
     CString m_username;
     CString m_password;
 
+    CBrush m_dialogBrush;
     FlatButton m_btnOK;
     FlatButton m_btnCancel;
     PasswordEyeButton m_passwordEye;

@@ -34,6 +34,16 @@ RECT frameRectInView(const RECT &rect, SizeI frame, SizeI view);
 // an empty list.
 std::vector<RECT> clipDirtyRects(const RECT *rects, int count, int width, int height);
 
+// Grow each rect by margin pixels on every side, clipped to the frame.
+// FreeRDP's invalid regions can end exactly at a glyph's edge, leaving the
+// antialiased fringe (or the previous text caret) outside the batch: those
+// columns keep stale pixels and read as thin vertical lines between letters
+// until a later batch happens to cover them. Expanding the batch before
+// both the worker copy and the damage hand-off keeps the resident frame,
+// the display frame, and the repaint region in agreement.
+std::vector<RECT> expandDirtyRects(const std::vector<RECT> &rects, int width, int height,
+                                   long margin);
+
 // Merge a new batch into the rectangles changed since the display was last
 // updated.
 void accumulateDirtyRects(std::vector<RECT> &accumulated, const std::vector<RECT> &batch,

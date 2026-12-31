@@ -3,6 +3,7 @@
 #include <afxdialogex.h>
 
 #include "common/ui/MainWindowShortcuts.h"
+#include "mfcui/FlatButton.h"
 
 // Registry-backed persistence for the configurable main-window shortcuts.
 // Falls back to defaults for missing or invalid entries.
@@ -36,8 +37,12 @@ private:
     CaptureEdit *captureEditForFocus();
     void captureKey(UINT virtualKey);
     void refreshEditTexts();
+    afx_msg HBRUSH OnCtlColor(CDC *dc, CWnd *window, UINT ctlColor);
     bool validateAndReport();
 
+    CBrush m_dialogBrush;
+    FlatButton m_btnOK;
+    FlatButton m_btnCancel;
     ui::MainWindowShortcutSettings m_settings;
     CaptureEdit m_captures[3];
 };

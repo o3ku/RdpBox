@@ -73,6 +73,27 @@ std::vector<RECT> clipDirtyRects(const RECT *rects, int count, int width, int he
     return clipped;
 }
 
+std::vector<RECT> expandDirtyRects(const std::vector<RECT> &rects, int width, int height,
+                                   long margin)
+{
+    if (margin <= 0 || width <= 0 || height <= 0)
+        return rects;
+
+    std::vector<RECT> expanded;
+    expanded.reserve(rects.size());
+    for (const RECT &rect : rects) {
+        RECT grown = {};
+        grown.left = rect.left - margin;
+        grown.top = rect.top - margin;
+        grown.right = rect.right + margin;
+        grown.bottom = rect.bottom + margin;
+        RECT clipped = {};
+        if (clippedRect(grown, width, height, clipped))
+            expanded.push_back(clipped);
+    }
+    return expanded;
+}
+
 void accumulateDirtyRects(std::vector<RECT> &accumulated, const std::vector<RECT> &batch,
                           int width, int height)
 {

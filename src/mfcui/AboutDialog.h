@@ -25,6 +25,8 @@ private:
     CString m_titleText;
     CString m_releaseDateText;
     CString m_repoUrlText;
+    CBrush m_dialogBrush;
     FlatButton m_btnOK;
     CFont m_linkFont;
+    CFont m_titleFont;
 };

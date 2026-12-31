@@ -1,13 +1,12 @@
 #include "qtui/QtProfileDialog.h"
 
 #include "common/ui/ProfileEditBehavior.h"
+#include "qtui/QtDialogButtons.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QDialogButtonBox>
-#include <QFormLayout>
 #include <QGridLayout>
-#include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -28,17 +27,6 @@ QLabel *makeLabel(const QString &text, QWidget *parent, bool top = false)
     if (top)
         label->setContentsMargins(0, 6, 0, 0);
     return label;
-}
-
-QFormLayout *makeFormLayout()
-{
-    auto *form = new QFormLayout;
-    form->setContentsMargins(12, 8, 12, 12);
-    form->setHorizontalSpacing(8);
-    form->setVerticalSpacing(8);
-    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    return form;
 }
 
 // No eye asset ships with the app; paint one. The slash marks the visible
@@ -82,55 +70,49 @@ QtProfileDialog::QtProfileDialog(QWidget *parent)
     setModal(true);
 
     m_nameEdit = new QLineEdit(this);
-
-    auto *rdpGroup = new QGroupBox(tr("RDP"), this);
-    m_usernameEdit = new QLineEdit(rdpGroup);
-    m_passwordEdit = new QLineEdit(rdpGroup);
+    m_usernameEdit = new QLineEdit(this);
+    m_passwordEdit = new QLineEdit(this);
     m_passwordEdit->setEchoMode(QLineEdit::Password);
     addPasswordEye(m_passwordEdit);
-    m_addressesEdit = new QPlainTextEdit(rdpGroup);
+    m_addressesEdit = new QPlainTextEdit(this);
     m_addressesEdit->setPlaceholderText(tr("host or host:port"));
     m_addressesEdit->setTabChangesFocus(true);
     m_addressesEdit->setFixedHeight(72);
     m_addressesEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     auto *addressesHint = new QLabel(
-        tr("One per line, tried top to bottom."), rdpGroup);
+        tr("One per line, tried top to bottom."), this);
     addressesHint->setObjectName(QStringLiteral("mutedLabel"));
     addressesHint->setWordWrap(true);
 
     // A grid, not a form layout: QFormLayout sizes the addresses row from
     // the plain-text edit's size hint and lets the fixed-height edit overlap
     // the hint row below it.
-    auto *rdpGrid = new QGridLayout;
-    rdpGrid->setContentsMargins(12, 8, 12, 12);
-    rdpGrid->setHorizontalSpacing(8);
-    rdpGrid->setVerticalSpacing(8);
-    rdpGrid->setColumnStretch(1, 1);
-    rdpGrid->addWidget(makeLabel(tr("Username"), rdpGroup), 0, 0);
-    rdpGrid->addWidget(m_usernameEdit, 0, 1);
-    rdpGrid->addWidget(makeLabel(tr("Password"), rdpGroup), 1, 0);
-    rdpGrid->addWidget(m_passwordEdit, 1, 1);
-    rdpGrid->addWidget(makeLabel(tr("Addresses"), rdpGroup, true), 2, 0);
-    rdpGrid->addWidget(m_addressesEdit, 2, 1);
-    rdpGrid->addWidget(addressesHint, 3, 1);
-    rdpGroup->setLayout(rdpGrid);
+    // All properties flat in one grid, no group box.
+    auto *grid = new QGridLayout;
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setHorizontalSpacing(8);
+    grid->setVerticalSpacing(8);
+    grid->setColumnStretch(1, 1);
+    grid->addWidget(makeLabel(tr("Name"), this), 0, 0);
+    grid->addWidget(m_nameEdit, 0, 1);
+    grid->addWidget(makeLabel(tr("Username"), this), 1, 0);
+    grid->addWidget(m_usernameEdit, 1, 1);
+    grid->addWidget(makeLabel(tr("Password"), this), 2, 0);
+    grid->addWidget(m_passwordEdit, 2, 1);
+    grid->addWidget(makeLabel(tr("Addresses"), this, true), 3, 0);
+    grid->addWidget(m_addressesEdit, 3, 1);
+    grid->addWidget(addressesHint, 4, 1);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    arrangeDialogButtonsPrimaryRight(buttons);
     connect(buttons, &QDialogButtonBox::accepted, this, &QtProfileDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-
-    // The name row carries the group box's inner left/right margins so its
-    // input lines up with the inputs inside the group.
-    auto *nameForm = makeFormLayout();
-    nameForm->setContentsMargins(15, 0, 15, 0);
-    nameForm->addRow(makeLabel(tr("Name"), this), m_nameEdit);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(12, 12, 12, 12);
     layout->setSpacing(10);
-    layout->addLayout(nameForm);
-    layout->addWidget(rdpGroup);
+    layout->addLayout(grid);
     layout->addWidget(buttons);
     // The layout's minimum height compresses the fixed-height addresses
     // edit into the hint row; start at the full size hint instead.

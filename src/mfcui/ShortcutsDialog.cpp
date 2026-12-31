@@ -1,11 +1,13 @@
 #include "mfcui/ShortcutsDialog.h"
 
 
+#include "mfcui/DialogStyle.h"
 #include "resources/resource.h"
 
 IMPLEMENT_DYNAMIC(ShortcutsDialog, CDialogEx)
 
 BEGIN_MESSAGE_MAP(ShortcutsDialog, CDialogEx)
+    ON_WM_CTLCOLOR()
 END_MESSAGE_MAP()
 
 namespace
@@ -131,6 +133,11 @@ BOOL ShortcutsDialog::PreTranslateMessage(MSG *msg)
 BOOL ShortcutsDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
+    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
+    DialogStyle::makeFlatOwnerDraw(m_btnOK, true);
+    DialogStyle::makeFlatOwnerDraw(m_btnCancel);
+    for (const CaptureEdit &capture : m_captures)
+        DialogStyle::flattenEdit(GetDlgItem(capture.controlId));
     refreshEditTexts();
     return TRUE;
 }
@@ -138,6 +145,18 @@ BOOL ShortcutsDialog::OnInitDialog()
 void ShortcutsDialog::DoDataExchange(CDataExchange *dx)
 {
     CDialogEx::DoDataExchange(dx);
+    DDX_Control(dx, IDOK, m_btnOK);
+    DDX_Control(dx, IDCANCEL, m_btnCancel);
+}
+
+HBRUSH ShortcutsDialog::OnCtlColor(CDC *dc, CWnd *window, UINT ctlColor)
+{
+    if (HBRUSH brush = DialogStyle::ctlColor(dc, window, ctlColor, m_dialogBrush)) {
+        if (window && window->GetDlgCtrlID() == IDC_SHORTCUT_HINT)
+            dc->SetTextColor(Win10Theme::kTextSubtle);
+        return brush;
+    }
+    return CDialogEx::OnCtlColor(dc, window, ctlColor);
 }
 
 void ShortcutsDialog::OnOK()
