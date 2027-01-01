@@ -6,6 +6,13 @@
 
 IMPLEMENT_DYNAMIC(SearchEdit, CEdit)
 
+namespace
+{
+// Posted frame repaint: runs after the dialog is visible and the
+// initial themed NC paint has settled.
+constexpr UINT kRepaintFrameMessage = WM_APP + 0x51;
+}
+
 BEGIN_MESSAGE_MAP(SearchEdit, CEdit)
     ON_WM_PAINT()
     ON_WM_NCPAINT()
@@ -13,6 +20,7 @@ BEGIN_MESSAGE_MAP(SearchEdit, CEdit)
     ON_WM_SETFOCUS()
     ON_WM_KILLFOCUS()
     ON_WM_SHOWWINDOW()
+    ON_MESSAGE(kRepaintFrameMessage, &SearchEdit::OnRepaintFrame)
 END_MESSAGE_MAP()
 
 SearchEdit::SearchEdit() = default;
@@ -152,6 +160,7 @@ void SearchEdit::OnSetFocus(CWnd *oldWindow)
     CEdit::OnSetFocus(oldWindow);
     RedrawWindow(nullptr, nullptr,
                  RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+    PostMessage(kRepaintFrameMessage);
 }
 
 void SearchEdit::OnKillFocus(CWnd *newWindow)
@@ -172,6 +181,13 @@ void SearchEdit::OnShowWindow(BOOL show, UINT status)
         // NC repaint and looked like a sticky hover effect. Repaint
         // the frame once visible so focus state is right from the
         // start.
-        RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
+        PostMessage(kRepaintFrameMessage);
     }
+}
+
+LRESULT SearchEdit::OnRepaintFrame(WPARAM /*wParam*/, LPARAM /*lParam*/)
+{
+    RedrawWindow(nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+    return 0;
 }
