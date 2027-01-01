@@ -18,7 +18,6 @@ constexpr COLORREF kBrandAccentLight = RGB(247, 236, 212);
 constexpr COLORREF kBrandAccentPressed = RGB(240, 220, 182);
 constexpr COLORREF kSurface = RGB(255, 255, 255);
 constexpr COLORREF kSurfaceMuted = RGB(243, 243, 243);
-constexpr COLORREF kSurfaceSubtle = RGB(248, 248, 248);
 constexpr COLORREF kBorder = RGB(204, 204, 204);
 constexpr COLORREF kBorderSubtle = RGB(229, 229, 229);
 constexpr COLORREF kText = RGB(33, 33, 33);

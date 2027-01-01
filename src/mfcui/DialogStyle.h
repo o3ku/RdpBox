@@ -6,7 +6,7 @@
 #include "mfcui/Win10Theme.h"
 
 // Shared MFC dialog style, benchmarked on the Connections dialog:
-// kSurfaceSubtle background, 9pt Segoe UI (set in the .rc), kText body
+// kSurface background, 9pt Segoe UI (set in the .rc), kText body
 // text with kTextSubtle secondary text, white flat edits (1px hairline,
 // no sunken WS_EX_CLIENTEDGE), square FlatButtons 18 DLU high and
 // 66 DLU wide for OK/Cancel-class actions, 9 DLU outer margins and
@@ -42,7 +42,7 @@ inline bool isEditControl(CWnd *window)
 }
 
 // WM_CTLCOLOR handling shared by the dialogs. `brush` is the dialog's
-// own kSurfaceSubtle brush (created in OnInitDialog). Returns nullptr
+// own kSurface brush (created in OnInitDialog). Returns nullptr
 // for control types the caller/default should handle. Read-only edits
 // arrive as CTLCOLOR_STATIC, so edits are matched by class, not type.
 inline HBRUSH ctlColor(CDC *dc, CWnd *window, UINT ctlColor, CBrush &brush)
@@ -54,7 +54,7 @@ inline HBRUSH ctlColor(CDC *dc, CWnd *window, UINT ctlColor, CBrush &brush)
     }
     if (ctlColor == CTLCOLOR_DLG || ctlColor == CTLCOLOR_BTN
         || ctlColor == CTLCOLOR_STATIC) {
-        dc->SetBkColor(Win10Theme::kSurfaceSubtle);
+        dc->SetBkColor(Win10Theme::kSurface);
         dc->SetTextColor(Win10Theme::kText);
         if (brush.GetSafeHandle())
             return static_cast<HBRUSH>(brush.GetSafeHandle());

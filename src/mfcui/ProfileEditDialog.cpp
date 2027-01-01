@@ -39,7 +39,7 @@ BOOL ProfileEditDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
 
-    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
+    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurface);
     DialogStyle::makeFlatOwnerDraw(m_btnOK, true);
     DialogStyle::makeFlatOwnerDraw(m_btnCancel);
     for (UINT editId : {IDC_PROFILE_NAME, IDC_PROFILE_USERNAME,

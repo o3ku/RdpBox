@@ -63,6 +63,9 @@ struct ThemeColors
     // Window outline where the frameless path has no DWM shadow (Win7):
     // brighter than `border` so the silhouette stays readable.
     QColor winOutline;
+    // Dialog background: white in the light theme (matching the MFC
+    // dialogs), the window color in the dark theme.
+    QColor dialog;
     QColor accent = QColor(0xcb, 0x83, 0x06);
 };
 
@@ -87,6 +90,7 @@ const ThemeColors &lightThemeColors()
         QColor(0x11, 0x18, 0x27),   // sessionBg
         QColor(0xcb, 0xd5, 0xe1),   // sessionText
         QColor(0xcb, 0x83, 0x06),   // winOutline (light theme): brand orange
+        QColor(0xff, 0xff, 0xff),   // dialog
     };
     return colors;
 }
@@ -112,6 +116,7 @@ const ThemeColors &darkThemeColors()
         QColor(0x0f, 0x14, 0x1b),   // sessionBg
         QColor(0xcb, 0xd5, 0xe1),   // sessionText
         QColor(0xcb, 0x83, 0x06),   // winOutline (dark theme): brand orange
+        QColor(0x1b, 0x21, 0x29),   // dialog (same as window)
     };
     return colors;
 }
@@ -219,6 +224,8 @@ QString themeStyleSheet(const ThemeColors &colors)
 {
     QString sheet = QStringLiteral(
         "QMainWindow, QWidget { background: %WINDOW%; color: %TEXT%; }"
+        "QDialog, QDialog QLabel { background: %DIALOG%; }"
+        "QDialog QTabWidget::pane { background: %DIALOG%; }"
         "#titleBar { background: %TITLE%; border-bottom: 1px solid %BORDER%; }"
         "#titleBar QLabel, #connectionsHeader { background: transparent; }"
         "#headerSeparator { background: %BORDER%; }"
@@ -289,6 +296,7 @@ QString themeStyleSheet(const ThemeColors &colors)
         // Window outline: brighter on Win7 (no DWM shadow there), subtle
         // everywhere else where the shadow already outlines the window.
         {QStringLiteral("%WINDOW%"), colors.window},
+        {QStringLiteral("%DIALOG%"), colors.dialog},
         {QStringLiteral("%TEXT%"), colors.text},
         {QStringLiteral("%TITLE%"), colors.title},
         {QStringLiteral("%BORDER%"), colors.border},

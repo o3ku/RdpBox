@@ -55,7 +55,7 @@ BOOL AboutDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
 
-    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
+    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurface);
     DialogStyle::makeFlatOwnerDraw(m_btnOK, true);
 
     // Title keeps the dialog font size (9pt, as everywhere) but bold.

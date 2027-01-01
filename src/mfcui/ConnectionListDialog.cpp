@@ -266,7 +266,7 @@ BOOL ConnectionListDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
 
-    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
+    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurface);
 
     DialogStyle::makeFlatOwnerDraw(m_btnNew);
     DialogStyle::makeFlatOwnerDraw(m_btnEdit);
