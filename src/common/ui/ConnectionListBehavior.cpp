@@ -314,3 +314,69 @@ std::optional<int> targetSelectionIndex(int currentIndex, int itemCount, int del
 
     return targetIndex;
 }
+
+namespace
+{
+// Case-insensitive ordering with the same C-locale towlower folding as
+// profile-name identity, so sort order matches name matching.
+int compareInsensitive(const std::wstring &left, const std::wstring &right)
+{
+    const std::size_t common = std::min(left.size(), right.size());
+    for (std::size_t i = 0; i < common; ++i) {
+        const auto a = static_cast<wint_t>(std::towlower(left[i]));
+        const auto b = static_cast<wint_t>(std::towlower(right[i]));
+        if (a != b)
+            return a < b ? -1 : 1;
+    }
+    if (left.size() == right.size())
+        return 0;
+    return left.size() < right.size() ? -1 : 1;
+}
+
+int compareByColumn(const Profile &left, const Profile &right,
+                    ConnectionListColumn column)
+{
+    switch (column) {
+    case ConnectionListColumn::Name:
+        return compareInsensitive(left.name, right.name);
+    case ConnectionListColumn::User:
+        return compareInsensitive(left.username, right.username);
+    case ConnectionListColumn::Description:
+        return compareInsensitive(left.description, right.description);
+    case ConnectionListColumn::Address: {
+        const std::vector<ProfileAddress> a = profileAddresses(left);
+        const std::vector<ProfileAddress> b = profileAddresses(right);
+        if (a.empty() || b.empty()) {
+            if (a.empty() && b.empty())
+                return 0;
+            return a.empty() ? 1 : -1; // no enabled address: last
+        }
+        const int byHost = compareInsensitive(a.front().host, b.front().host);
+        if (byHost != 0)
+            return byHost;
+        if (a.front().port == b.front().port)
+            return 0;
+        return a.front().port < b.front().port ? -1 : 1;
+    }
+    }
+    return 0;
+}
+}
+
+void sortConnectionListProfiles(std::vector<Profile> &profiles,
+                                ConnectionListColumn column,
+                                bool ascending)
+{
+    std::stable_sort(profiles.begin(), profiles.end(),
+                     [column, ascending](const Profile &left, const Profile &right) {
+        const int byColumn = compareByColumn(left, right, column);
+        if (byColumn != 0) {
+            // The no-address-last rule holds in both directions.
+            if (column == ConnectionListColumn::Address
+                && (profileAddresses(left).empty() != profileAddresses(right).empty()))
+                return byColumn < 0;
+            return ascending ? byColumn < 0 : byColumn > 0;
+        }
+        return compareInsensitive(left.name, right.name) < 0;
+    });
+}

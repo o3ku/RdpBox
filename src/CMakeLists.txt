@@ -89,6 +89,8 @@ set(RDPBOX_COMMON_SOURCES
     common/PasswordProtectionStartup.cpp
     common/UpdateClient.h
     common/UpdateClient.cpp
+    common/profiles/AddressLineEdit.h
+    common/profiles/AddressLineEdit.cpp
     common/profiles/Profile.h
     common/profiles/ProfileRepository.h
     common/profiles/ProfileRepository.cpp

@@ -13,6 +13,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cwchar>
 #include <cwctype>
 #include <iterator>
 
@@ -80,6 +81,25 @@ void ModernListHeader::OnPaint()
         textRect.right -= Win10Theme::scale(4, dpi);
         dc.DrawTextW(text, &textRect,
                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        if (i == m_sortColumn) {
+            // Small filled triangle at the column's right edge.
+            const int cx = itemRect.right - Win10Theme::scale(10, dpi);
+            const int cy = itemRect.CenterPoint().y;
+            const int half = Win10Theme::scale(4, dpi);
+            const int dir = m_sortAscending ? -1 : 1;
+            CBrush brush(Win10Theme::kTextSubtle);
+            CBrush *oldBrush = dc.SelectObject(&brush);
+            CPen pen(PS_SOLID, 1, Win10Theme::kTextSubtle);
+            CPen *oldPen = dc.SelectObject(&pen);
+            const CPoint points[3] = {
+                CPoint(cx - half, cy - dir * half / 2),
+                CPoint(cx + half, cy - dir * half / 2),
+                CPoint(cx, cy + dir * half / 2),
+            };
+            dc.Polygon(points, 3);
+            dc.SelectObject(oldPen);
+            dc.SelectObject(oldBrush);
+        }
     }
 
     CPen bottom(PS_SOLID, 1, Win10Theme::kBorderSubtle);
@@ -91,20 +111,22 @@ void ModernListHeader::OnPaint()
 
 namespace
 {
+// Display order matches ConnectionListColumn; the status dot is drawn
+// in the Name cell and Description (last) absorbs the slack width.
 enum
 {
     kColumnName = 0,
-    kColumnHost,
+    kColumnAddress,
     kColumnUser,
-    kColumnPort,
-    kColumnStatus,
+    kColumnDescription,
     kColumnCount
 };
 constexpr UINT_PTR kStatusTimerId = 1;
 constexpr UINT kStatusTimerIntervalMs = 1000;
-// Status needs room for the dot plus "Connecting..." without ellipsis;
-// Host gives up the difference (total width unchanged).
-const int kDefaultColumnWidths[kColumnCount] = {150, 150, 100, 60, 110};
+const int kDefaultColumnWidths[kColumnCount] = {150, 170, 100, 150};
+// Narrowest the stretch column may be squeezed to when the dialog
+// shrinks (DPI change); below that a horizontal scrollbar is honest.
+constexpr int kMinimumDescriptionWidth = 60;
 constexpr int kHeaderHeight = 28;   // at 96 dpi
 constexpr int kRowHeight = 25;      // at 96 dpi
 
@@ -133,6 +155,8 @@ BEGIN_MESSAGE_MAP(ConnectionListDialog, CDialogEx)
     ON_NOTIFY(NM_DBLCLK, IDC_CONNECTION_LIST, &ConnectionListDialog::OnItemDoubleClicked)
     ON_NOTIFY(NM_RCLICK, IDC_CONNECTION_LIST, &ConnectionListDialog::OnItemRightClicked)
     ON_NOTIFY(LVN_BEGINDRAG, IDC_CONNECTION_LIST, &ConnectionListDialog::OnBeginDragList)
+    ON_NOTIFY(LVN_COLUMNCLICK, IDC_CONNECTION_LIST, &ConnectionListDialog::OnColumnClicked)
+    ON_NOTIFY(LVN_GETINFOTIP, IDC_CONNECTION_LIST, &ConnectionListDialog::OnGetInfoTip)
     ON_NOTIFY(NM_CUSTOMDRAW, IDC_CONNECTION_LIST, &ConnectionListDialog::OnCustomDrawList)
     ON_BN_CLICKED(IDC_CONNECTION_NEW, &ConnectionListDialog::OnNewClicked)
     ON_BN_CLICKED(IDC_CONNECTION_EDIT, &ConnectionListDialog::OnEditClicked)
@@ -242,7 +266,7 @@ BOOL ConnectionListDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
 
-    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
+    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurface);
 
     DialogStyle::makeFlatOwnerDraw(m_btnNew);
     DialogStyle::makeFlatOwnerDraw(m_btnEdit);
@@ -288,10 +312,9 @@ BOOL ConnectionListDialog::OnInitDialog()
                                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         list->InsertColumn(kColumnName, L"Name", LVCFMT_LEFT, kDefaultColumnWidths[kColumnName]);
-        list->InsertColumn(kColumnHost, L"Host", LVCFMT_LEFT, kDefaultColumnWidths[kColumnHost]);
+        list->InsertColumn(kColumnAddress, L"Address", LVCFMT_LEFT, kDefaultColumnWidths[kColumnAddress]);
         list->InsertColumn(kColumnUser, L"User", LVCFMT_LEFT, kDefaultColumnWidths[kColumnUser]);
-        list->InsertColumn(kColumnPort, L"Port", LVCFMT_LEFT, kDefaultColumnWidths[kColumnPort]);
-        list->InsertColumn(kColumnStatus, L"Status", LVCFMT_LEFT, kDefaultColumnWidths[kColumnStatus]);
+        list->InsertColumn(kColumnDescription, L"Description", LVCFMT_LEFT, kDefaultColumnWidths[kColumnDescription]);
     }
 
     // No native cue banner: SearchEdit draws its own placeholder so it
@@ -588,25 +611,26 @@ void ConnectionListDialog::refreshList(const std::vector<Profile> &profiles)
         return;
 
     m_currentProfiles = profiles;
+    if (m_sortColumn >= 0) {
+        // View-only sort; repository order (drag/keyboard reorder)
+        // is untouched underneath.
+        sortConnectionListProfiles(
+            m_currentProfiles,
+            static_cast<ConnectionListColumn>(m_sortColumn),
+            m_sortAscending);
+    }
     m_shiftSelection = {};
     list->SetRedraw(FALSE);
     list->DeleteAllItems();
 
-    for (int idx = 0; idx < static_cast<int>(profiles.size()); ++idx) {
-        const auto &p = profiles[idx];
-        const CString name(p.name.c_str());
-        const CString host(p.host.c_str());
-        const CString user(p.username.c_str());
-        CString portStr;
-        if (!p.host.empty())
-            portStr.Format(L"%d", p.port);
-
-        list->InsertItem(idx, name);
-        list->SetItemText(idx, kColumnHost, host);
-        list->SetItemText(idx, kColumnUser, user);
-        list->SetItemText(idx, kColumnPort, portStr);
-        list->SetItemText(idx, kColumnStatus,
-            connectionListStatusText(p.name, m_sessionStates).c_str());
+    for (int idx = 0; idx < static_cast<int>(m_currentProfiles.size()); ++idx) {
+        const auto &p = m_currentProfiles[static_cast<std::size_t>(idx)];
+        list->InsertItem(idx, p.name.c_str());
+        // First enabled address (port only when non-default) plus a
+        // (+N) count of further enabled fallbacks.
+        list->SetItemText(idx, kColumnAddress, profileAddressSummary(p).c_str());
+        list->SetItemText(idx, kColumnUser, p.username.c_str());
+        list->SetItemText(idx, kColumnDescription, p.description.c_str());
         list->SetItemData(idx, static_cast<DWORD_PTR>(idx));
     }
 
@@ -891,61 +915,59 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
             CRect cellRect;
             if (!list->GetSubItemRect(itemIndex, subItem, LVIR_BOUNDS, cellRect))
                 continue;
-            if (subItem != kColumnStatus) {
-                CRect labelRect;
-                if (!list->GetSubItemRect(itemIndex, subItem, LVIR_LABEL, labelRect))
-                    labelRect = cellRect;
-                const CString text = list->GetItemText(itemIndex, subItem);
-                dc->SetTextColor(subItem == kColumnName
-                    ? Win10Theme::kText : Win10Theme::kTextSubtle);
-                dc->DrawTextW(text.GetString(), &labelRect,
-                              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-                continue;
-            }
-            const CString status = list->GetItemText(itemIndex, kColumnStatus);
-            COLORREF dotColor = Win10Theme::kStatusDisconnected;
-            if (status == L"Connected")
-                dotColor = Win10Theme::kStatusConnected;
-            else if (status == L"Connecting...")
-                dotColor = Win10Theme::kStatusConnecting;
-            const int dotRadius = Win10Theme::scale(5, dpi);
-            const int dotCx = cellRect.left + Win10Theme::scale(10, dpi);
-            const int dotCy = cellRect.CenterPoint().y;
-            // GDI Ellipse at ~10px lands on integer coordinates and
-            // reads as a square with nubs, not a dot. Stamp a
-            // supersampled circle blended over the row fill instead;
-            // at this size that is cheaper than GDI+ startup.
-            for (int y = dotCy - dotRadius; y < dotCy + dotRadius; ++y) {
-                for (int x = dotCx - dotRadius; x < dotCx + dotRadius; ++x) {
-                    int coverage = 0;
-                    for (int sy = 0; sy < 4; ++sy) {
-                        for (int sx = 0; sx < 4; ++sx) {
-                            const double dx = x + (sx + 0.5) / 4.0 - dotCx;
-                            const double dy = y + (sy + 0.5) / 4.0 - dotCy;
-                            if (dx * dx + dy * dy <= dotRadius * dotRadius)
-                                ++coverage;
+            CRect labelRect;
+            if (!list->GetSubItemRect(itemIndex, subItem, LVIR_LABEL, labelRect))
+                labelRect = cellRect;
+            if (subItem == kColumnName
+                && itemIndex < static_cast<int>(m_currentProfiles.size())) {
+                // Status dot before the name (no status column): green
+                // connected, orange connecting, gray otherwise. The
+                // exact state is the Name cell's tooltip.
+                const ConnectionSessionPhase phase = connectionListPhaseForProfile(
+                    m_currentProfiles[static_cast<std::size_t>(itemIndex)].name,
+                    m_sessionStates);
+                COLORREF dotColor = Win10Theme::kStatusDisconnected;
+                if (phase == ConnectionSessionPhase::Connected)
+                    dotColor = Win10Theme::kStatusConnected;
+                else if (phase == ConnectionSessionPhase::Connecting)
+                    dotColor = Win10Theme::kStatusConnecting;
+                const int dotRadius = Win10Theme::scale(5, dpi);
+                const int dotCx = cellRect.left + Win10Theme::scale(12, dpi);
+                const int dotCy = cellRect.CenterPoint().y;
+                // GDI Ellipse at ~10px lands on integer coordinates and
+                // reads as a square with nubs, not a dot. Stamp a
+                // supersampled circle blended over the row fill instead;
+                // at this size that is cheaper than GDI+ startup.
+                for (int y = dotCy - dotRadius; y < dotCy + dotRadius; ++y) {
+                    for (int x = dotCx - dotRadius; x < dotCx + dotRadius; ++x) {
+                        int coverage = 0;
+                        for (int sy = 0; sy < 4; ++sy) {
+                            for (int sx = 0; sx < 4; ++sx) {
+                                const double dx = x + (sx + 0.5) / 4.0 - dotCx;
+                                const double dy = y + (sy + 0.5) / 4.0 - dotCy;
+                                if (dx * dx + dy * dy <= dotRadius * dotRadius)
+                                    ++coverage;
+                            }
                         }
+                        if (coverage == 0)
+                            continue;
+                        const auto blend = [coverage](int fg, int bg) {
+                            return (fg * coverage + bg * (16 - coverage)) / 16;
+                        };
+                        dc->FillSolidRect(x, y, 1, 1, RGB(
+                            blend(GetRValue(dotColor), GetRValue(rowBackground)),
+                            blend(GetGValue(dotColor), GetGValue(rowBackground)),
+                            blend(GetBValue(dotColor), GetBValue(rowBackground))));
                     }
-                    if (coverage == 0)
-                        continue;
-                    const auto blend = [coverage](int fg, int bg) {
-                        return (fg * coverage + bg * (16 - coverage)) / 16;
-                    };
-                    dc->FillSolidRect(x, y, 1, 1, RGB(
-                        blend(GetRValue(dotColor), GetRValue(rowBackground)),
-                        blend(GetGValue(dotColor), GetGValue(rowBackground)),
-                        blend(GetBValue(dotColor), GetBValue(rowBackground))));
                 }
+                labelRect.left = dotCx + dotRadius + Win10Theme::scale(6, dpi);
+                labelRect.right = cellRect.right - Win10Theme::scale(4, dpi);
             }
-            CRect textRect(cellRect);
-            textRect.left = dotCx + dotRadius + Win10Theme::scale(6, dpi);
-            textRect.right -= Win10Theme::scale(4, dpi);
-            dc->SetTextColor(Win10Theme::kTextSubtle);
-            // Disconnected rows show the gray dot alone; an em dash
-            // next to it said the same thing twice.
-            if (!status.IsEmpty())
-                dc->DrawTextW(status.GetString(), &textRect,
-                              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            const CString text = list->GetItemText(itemIndex, subItem);
+            dc->SetTextColor(subItem == kColumnName
+                ? Win10Theme::kText : Win10Theme::kTextSubtle);
+            dc->DrawTextW(text.GetString(), &labelRect,
+                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
         dc->SetBkMode(oldBkMode);
         if (oldFont)
@@ -1024,7 +1046,7 @@ void ConnectionListDialog::OnTimer(UINT_PTR eventId)
         if (states != m_sessionStates) {
             m_sessionStates.swap(states);
             m_connectedProfileNames = connectedProfileNamesForStates(m_sessionStates);
-            refreshStatusTexts(states);
+            refreshStatusDots(states);
         }
         return;
     }
@@ -1048,7 +1070,7 @@ void ConnectionListDialog::applyInitialColumnWidths()
     CWinApp *app = AfxGetApp();
     for (int col = 0; col < kColumnCount; ++col) {
         CString key;
-        key.Format(L"Col%d", col);
+        key.Format(L"ColV2_%d", col);
         persisted[col] = app ? app->GetProfileInt(L"Connections", key, -1) : -1;
         if (persisted[col] < 0)
             hasPersisted = false;
@@ -1064,17 +1086,15 @@ void ConnectionListDialog::applyInitialColumnWidths()
         int total = 0;
         for (int col = 0; col < kColumnCount; ++col) {
             int width = persisted[col];
-            // Persisted widths from older versions can leave Status
-            // too narrow for "Connecting..."; clamp only that column.
-            if (col == kColumnStatus)
+            if (col == kColumnDescription)
                 width = std::max(width, Win10Theme::scale(
-                    kDefaultColumnWidths[kColumnStatus], dpi));
+                    kMinimumDescriptionWidth, dpi));
             list->SetColumnWidth(col, width);
             total += width;
         }
         if (total < available)
-            list->SetColumnWidth(kColumnStatus,
-                list->GetColumnWidth(kColumnStatus) + (available - total));
+            list->SetColumnWidth(kColumnDescription,
+                list->GetColumnWidth(kColumnDescription) + (available - total));
     } else {
         // First run (or widths saved by an older version that never
         // filled the width): scale the default proportions so the
@@ -1089,7 +1109,7 @@ void ConnectionListDialog::applyInitialColumnWidths()
             list->SetColumnWidth(col, width);
             assigned += width;
         }
-        list->SetColumnWidth(kColumnStatus, available - assigned);
+        list->SetColumnWidth(kColumnDescription, available - assigned);
     }
     m_columnsReady = true;
 }
@@ -1113,10 +1133,10 @@ void ConnectionListDialog::fitLastColumnToWidth(bool scrollbarToggleOnly)
     if (scrollbarToggleOnly
         && std::abs(delta) > ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) + 2)
         return;
-    const int statusWidth = list->GetColumnWidth(kColumnStatus) + delta;
-    const int minimum = Win10Theme::scale(kDefaultColumnWidths[kColumnStatus], dpi);
-    if (statusWidth >= minimum)
-        list->SetColumnWidth(kColumnStatus, statusWidth);
+    const int descriptionWidth = list->GetColumnWidth(kColumnDescription) + delta;
+    const int minimum = Win10Theme::scale(kMinimumDescriptionWidth, dpi);
+    if (descriptionWidth >= minimum)
+        list->SetColumnWidth(kColumnDescription, descriptionWidth);
 }
 
 void ConnectionListDialog::OnSize(UINT type, int cx, int cy)
@@ -1135,7 +1155,7 @@ void ConnectionListDialog::OnDestroy()
         if (CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST))) {
             for (int col = 0; col < kColumnCount; ++col) {
                 CString key;
-                key.Format(L"Col%d", col);
+                key.Format(L"ColV2_%d", col);
                 app->WriteProfileInt(L"Connections", key, list->GetColumnWidth(col));
             }
         }
@@ -1143,7 +1163,7 @@ void ConnectionListDialog::OnDestroy()
     CDialogEx::OnDestroy();
 }
 
-void ConnectionListDialog::refreshStatusTexts(const std::vector<ConnectionSessionState> &previous)
+void ConnectionListDialog::refreshStatusDots(const std::vector<ConnectionSessionState> &previous)
 {
     CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
     if (!list)
@@ -1153,11 +1173,73 @@ void ConnectionListDialog::refreshStatusTexts(const std::vector<ConnectionSessio
                                static_cast<int>(m_currentProfiles.size()));
     for (int i = 0; i < count; ++i) {
         const auto &name = m_currentProfiles[static_cast<std::size_t>(i)].name;
-        const auto status = connectionListStatusText(name, m_sessionStates);
-        if (status != connectionListStatusText(name, previous))
-            list->SetItemText(i, kColumnStatus, status.c_str());
+        if (connectionListPhaseForProfile(name, m_sessionStates)
+            != connectionListPhaseForProfile(name, previous)) {
+            CRect itemRect;
+            if (list->GetItemRect(i, &itemRect, LVIR_BOUNDS))
+                list->InvalidateRect(itemRect, FALSE);
+        }
     }
     updateButtonStates();
+}
+
+void ConnectionListDialog::OnColumnClicked(NMHDR *notify, LRESULT *result)
+{
+    *result = 0;
+    const auto *listView = reinterpret_cast<const NMLISTVIEW *>(notify);
+    if (!listView || listView->iSubItem < 0 || listView->iSubItem >= kColumnCount)
+        return;
+    if (m_sortColumn == listView->iSubItem)
+        m_sortAscending = !m_sortAscending;
+    else {
+        m_sortColumn = listView->iSubItem;
+        m_sortAscending = true;
+    }
+    m_listHeader.setSortIndicator(m_sortColumn, m_sortAscending);
+    const std::vector<std::wstring> selectedNames = visibleSelectedNames();
+    if (m_repo)
+        refreshList(m_repo->search(m_searchText.GetString()));
+    selectProfilesByName(selectedNames);
+}
+
+void ConnectionListDialog::OnGetInfoTip(NMHDR *notify, LRESULT *result)
+{
+    *result = 0;
+    auto *infoTip = reinterpret_cast<NMLVGETINFOTIPW *>(notify);
+    if (!infoTip || !infoTip->pszText || infoTip->cchTextMax <= 0
+        || infoTip->iItem < 0
+        || infoTip->iItem >= static_cast<int>(m_currentProfiles.size()))
+        return;
+    const Profile &profile =
+        m_currentProfiles[static_cast<std::size_t>(infoTip->iItem)];
+    std::wstring tip;
+    switch (infoTip->iSubItem) {
+    case kColumnName: {
+        // The dot's exact state.
+        tip = connectionListStatusText(profile.name, m_sessionStates);
+        if (tip.empty())
+            tip = L"Disconnected";
+        break;
+    }
+    case kColumnAddress:
+        // Every address line in try order, disabled keeping '#'.
+        for (const std::wstring &line : profileAddressLines(profile)) {
+            if (!tip.empty())
+                tip += L"\r\n";
+            tip += line;
+        }
+        break;
+    case kColumnUser:
+        tip = profile.username;
+        break;
+    case kColumnDescription:
+        tip = profile.description;
+        break;
+    default:
+        break;
+    }
+    wcsncpy_s(infoTip->pszText, static_cast<std::size_t>(infoTip->cchTextMax),
+              tip.c_str(), _TRUNCATE);
 }
 
 void ConnectionListDialog::selectProfilesByName(const std::vector<std::wstring> &names)

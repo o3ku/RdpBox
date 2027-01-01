@@ -494,6 +494,44 @@ int main()
         assert(bad.badText == L"host:99999");
         assert(bad.addresses.size() == 1);
 
+        // '#' lines are disabled: kept in lines/storage order, skipped for
+        // connecting, still validated.
+        const ProfileAddressListParse toggled = parseProfileAddressLines(
+            L"#10.0.0.8:3390\n  # pc.example.com \n192.168.1.20\n");
+        assert(toggled.badLine == 0);
+        assert(toggled.addresses.size() == 1);
+        assert(toggled.addresses[0].host == L"192.168.1.20");
+        assert(toggled.lines.size() == 3);
+        assert(toggled.lines[0] == L"#10.0.0.8:3390");
+        assert(toggled.lines[1] == L"#pc.example.com");
+
+        Profile stored;
+        stored.name = L"toggled";
+        applyProfileAddressLines(stored, toggled);
+        assert(stored.host == L"#10.0.0.8" && stored.port == 3390);
+        assert(stored.extraAddresses.size() == 2);
+        assert(stored.extraAddresses[0] == L"#pc.example.com");
+        assert(stored.isValid());
+        assert(profileAddresses(stored).size() == 1);
+        assert(profileDisplayAddress(stored) == L"192.168.1.20");
+        const std::vector<std::wstring> roundTrip = profileAddressLines(stored);
+        assert(roundTrip == toggled.lines);
+
+        // All disabled: no enabled address, not valid, display empty.
+        const ProfileAddressListParse allOff =
+            parseProfileAddressLines(L"#a.example.com\n#b.example.com");
+        assert(allOff.addresses.empty() && allOff.lines.size() == 2);
+        Profile off;
+        off.name = L"off";
+        applyProfileAddressLines(off, allOff);
+        assert(!off.isValid());
+        assert(profileDisplayAddress(off).empty());
+
+        // A malformed disabled line is still reported.
+        const ProfileAddressListParse badDisabled =
+            parseProfileAddressLines(L"10.0.0.8\n#host:99999");
+        assert(badDisabled.badLine == 2);
+
         // Empty text parses to no addresses.
         const ProfileAddressListParse none = parseProfileAddressLines(L"  \r\n\n");
         assert(none.badLine == 0 && none.addresses.empty());
@@ -501,6 +539,72 @@ int main()
         noAddress.name = L"legacy";
         assert(profileAddressLines(noAddress).empty());
         assert(!noAddress.isValid());
+    }
+    // Repeated '#' markers normalize to one disabled line on parse,
+    // storage, and display lines; they never reach the host name.
+    {
+        const ProfileAddressListParse doubled = parseProfileAddressLines(
+            L"##10.0.0.8:3390\n# # pc.example.com\n192.168.1.20\n#192.168.1.21\n");
+        assert(doubled.badLine == 0);
+        assert(doubled.lines.size() == 4);
+        assert(doubled.lines[0] == L"#10.0.0.8:3390");
+        assert(doubled.lines[1] == L"#pc.example.com");
+        assert(doubled.addresses.size() == 1);
+        Profile stored;
+        stored.name = L"doubled";
+        applyProfileAddressLines(stored, doubled);
+        assert(stored.host == L"#10.0.0.8");
+        assert(profileAddressLines(stored) == doubled.lines);
+        // Summary: first enabled, (+N) counts enabled fallbacks only.
+        assert(profileAddressSummary(stored) == L"192.168.1.20");
+        Profile multi;
+        multi.name = L"summary";
+        multi.host = L"10.0.0.8";
+        multi.port = 3390;
+        multi.extraAddresses = { L"pc.example.com", L"#10.0.0.9", L"192.168.1.20" };
+        assert(profileAddressSummary(multi) == L"10.0.0.8:3390 (+2)");
+        multi.extraAddresses = { L"#pc.example.com" };
+        assert(profileAddressSummary(multi) == L"10.0.0.8:3390");
+    }
+
+    // Description round-trips, is searchable, and is absent (empty)
+    // for profiles written before the field existed.
+    {
+        const std::filesystem::path descPath =
+            std::filesystem::temp_directory_path()
+            / wideFromUtf8("RdpBox-ProfileRepositoryDescTests-" + createGuidString() + ".json");
+        std::filesystem::remove(descPath);
+        {
+            ProfileRepository repository(descPath.wstring());
+            Profile profile = Profile::create();
+            profile.name = L"described";
+            profile.host = L"10.0.0.8";
+            profile.description = L"Build machine by the window";
+            assert(repository.addProfile(profile));
+            Profile plain = Profile::create();
+            plain.name = L"plain";
+            plain.host = L"10.0.0.9";
+            assert(repository.addProfile(plain));
+        }
+        {
+            ProfileRepository repository(descPath.wstring());
+            assert(repository.profileByName(L"described").description
+                   == L"Build machine by the window");
+            assert(repository.profileByName(L"plain").description.empty());
+            assert(repository.search(L"BUILD MACHINE").size() == 1);
+            assert(repository.search(L"window")[0].name == L"described");
+            // Editing only the description is a real change and saves.
+            Profile edited = repository.profileByName(L"plain");
+            edited.description = L"now noted";
+            assert(repository.updateProfile(L"plain", edited));
+        }
+        {
+            ProfileRepository repository(descPath.wstring());
+            assert(repository.profileByName(L"plain").description == L"now noted");
+            const std::string saved = readTextFile(descPath);
+            assert(saved.find("\"description\"") != std::string::npos);
+        }
+        std::filesystem::remove(descPath);
     }
     std::filesystem::remove(filePath);
     return 0;

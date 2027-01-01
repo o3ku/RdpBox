@@ -1,6 +1,7 @@
 #include "ProfileEditDialog.h"
 
 
+#include "common/profiles/AddressLineEdit.h"
 #include "common/ui/ProfileEditBehavior.h"
 #include "mfcui/DialogStyle.h"
 #include "resources/resource.h"
@@ -28,6 +29,7 @@ void ProfileEditDialog::DoDataExchange(CDataExchange *dx)
     DDX_Text(dx, IDC_PROFILE_ADDRESSES, m_addresses);
     DDX_Text(dx, IDC_PROFILE_USERNAME, m_username);
     DDX_Text(dx, IDC_PROFILE_PASSWORD, m_password);
+    DDX_Text(dx, IDC_PROFILE_DESCRIPTION, m_description);
     DDX_Control(dx, IDOK, m_btnOK);
     DDX_Control(dx, IDCANCEL, m_btnCancel);
     DDX_Control(dx, IDC_PROFILE_PASSWORD_EYE, m_passwordEye);
@@ -37,11 +39,12 @@ BOOL ProfileEditDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
 
-    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
+    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurface);
     DialogStyle::makeFlatOwnerDraw(m_btnOK, true);
     DialogStyle::makeFlatOwnerDraw(m_btnCancel);
     for (UINT editId : {IDC_PROFILE_NAME, IDC_PROFILE_USERNAME,
-                        IDC_PROFILE_PASSWORD, IDC_PROFILE_ADDRESSES})
+                        IDC_PROFILE_PASSWORD, IDC_PROFILE_ADDRESSES,
+                        IDC_PROFILE_DESCRIPTION})
         DialogStyle::flattenEdit(GetDlgItem(editId));
     SendDlgItemMessage(IDC_PROFILE_ADDRESSES, EM_SETCUEBANNER, FALSE,
                        reinterpret_cast<LPARAM>(L"host or host:port"));
@@ -58,6 +61,36 @@ BOOL ProfileEditDialog::PreTranslateMessage(MSG *msg)
 {
     if (m_tooltip.GetSafeHwnd())
         m_tooltip.RelayEvent(msg);
+    // Addresses editor only: Ctrl+/ toggles the '#' disabled marker,
+    // Ctrl+Up/Down moves whole lines. Scoped to this dialog's edit
+    // control, so remote-session keys are never touched.
+    if (msg->message == WM_KEYDOWN
+        && (GetKeyState(VK_CONTROL) & 0x8000) != 0
+        && (msg->wParam == VK_OEM_2 || msg->wParam == VK_UP || msg->wParam == VK_DOWN)) {
+        CWnd *addresses = GetDlgItem(IDC_PROFILE_ADDRESSES);
+        if (addresses && msg->hwnd == addresses->GetSafeHwnd()) {
+            CString text;
+            addresses->GetWindowText(text);
+            DWORD selStart = 0;
+            DWORD selEnd = 0;
+            addresses->SendMessage(EM_GETSEL, reinterpret_cast<WPARAM>(&selStart),
+                                   reinterpret_cast<LPARAM>(&selEnd));
+            const std::wstring wide(static_cast<LPCWSTR>(text));
+            const AddressTextEdit edit = msg->wParam == VK_OEM_2
+                ? toggleAddressLineComments(wide, selStart, selEnd)
+                : moveAddressLines(wide, selStart, selEnd,
+                                   msg->wParam == VK_UP ? -1 : 1);
+            if (edit.changed) {
+                addresses->SendMessage(EM_SETSEL, 0, -1);
+                addresses->SendMessage(EM_REPLACESEL, TRUE,
+                                       reinterpret_cast<LPARAM>(edit.text.c_str()));
+                addresses->SendMessage(EM_SETSEL,
+                                       static_cast<WPARAM>(edit.selectionStart),
+                                       static_cast<LPARAM>(edit.selectionEnd));
+            }
+            return TRUE;
+        }
+    }
     return CDialogEx::PreTranslateMessage(msg);
 }
 
@@ -113,13 +146,13 @@ void ProfileEditDialog::OnOK()
     }
 
     const ProfileEditValidationResult validation = validateProfileEditFields(
-        candidate.name, !candidate.host.empty(),
+        candidate.name, !profileAddresses(candidate).empty(),
         m_existingNames, m_profile.name);
 
     if (validation == ProfileEditValidationResult::MissingRequiredField) {
         MessageBox(candidate.name.empty()
                        ? L"Name is required."
-                       : L"Enter at least one address.",
+                       : L"Enter at least one enabled address.",
                    L"Connection Properties",
                    MB_OK | MB_ICONWARNING);
         return;
@@ -159,24 +192,15 @@ bool ProfileEditDialog::readFields(Profile &profile, CString &error) const
     CString username = m_username;
     username.Trim();
     profile.username = static_cast<LPCWSTR>(username);
+    CString description = m_description;
+    description.Trim();
+    profile.description = static_cast<LPCWSTR>(description);
     profile.password = static_cast<LPCWSTR>(m_password);
 
 
     const ProfileAddressListParse parsed =
         parseProfileAddressLines(static_cast<LPCWSTR>(m_addresses));
-    if (parsed.addresses.empty()) {
-        profile.host.clear();
-        profile.port = 3389;
-        profile.extraAddresses.clear();
-    } else {
-        profile.host = parsed.addresses.front().host;
-        profile.port = parsed.addresses.front().port;
-        profile.extraAddresses.clear();
-        for (std::size_t i = 1; i < parsed.addresses.size(); ++i) {
-            profile.extraAddresses.push_back(
-                formatProfileAddress(parsed.addresses[i].host, parsed.addresses[i].port));
-        }
-    }
+    applyProfileAddressLines(profile, parsed);
 
     if (parsed.badLine != 0) {
         error.Format(L"Line %d: \"%s\" is not a valid address. Use host or host:port.",
@@ -201,6 +225,7 @@ void ProfileEditDialog::setProfile(const Profile &profile)
     m_addresses = addresses;
 
     m_username = profile.username.c_str();
+    m_description = profile.description.c_str();
     m_password = profile.password.c_str();
 }
 

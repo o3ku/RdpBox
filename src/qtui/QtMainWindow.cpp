@@ -253,12 +253,26 @@ QString profileTitle(const Profile &profile)
 
 QString profileSubtitle(const Profile &profile)
 {
-    QString subtitle = QString::fromStdWString(profile.host);
-    if (!subtitle.isEmpty() && profile.port != 3389)
-        subtitle += QStringLiteral(":%1").arg(profile.port);
+    // First enabled address (port only when non-default) plus a (+N)
+    // count of further enabled fallbacks, matching the MFC table.
+    QString subtitle = QString::fromStdWString(profileAddressSummary(profile));
     if (!profile.username.empty())
         subtitle += QStringLiteral("  %1").arg(QString::fromStdWString(profile.username));
+    if (!profile.description.empty())
+        subtitle += QStringLiteral("  %1").arg(QString::fromStdWString(profile.description));
     return subtitle;
+}
+
+// Every address line in try order (disabled keeping '#'), then the
+// description; the row tooltip prepends the exact session state.
+QString profileTooltipDetail(const Profile &profile)
+{
+    QStringList lines;
+    for (const std::wstring &line : profileAddressLines(profile))
+        lines << QString::fromStdWString(line);
+    if (!profile.description.empty())
+        lines << QString::fromStdWString(profile.description);
+    return lines.join(QLatin1Char('\n'));
 }
 
 QString sessionStateText(FreeRdpProcess::State state)
@@ -306,14 +320,18 @@ class ProfileListRow final : public QWidget
 public:
     ProfileListRow(const Profile &profile, ConnectionSessionPhase phase)
         : m_baseText(profileTitle(profile) + QStringLiteral("\n") + profileSubtitle(profile))
+        , m_tooltipDetail(profileTooltipDetail(profile))
     {
         setObjectName(QStringLiteral("connectionRow"));
         auto *layout = new QHBoxLayout(this);
         layout->setContentsMargins(10, 4, 10, 4);
+        layout->setSpacing(8);
         m_dot->setFixedSize(10, 10);
-        layout->addWidget(m_textLabel, 1);
-        layout->addStretch();
+        // Dot before the name, like the MFC connections table; the
+        // exact state is in the tooltip, not appended to the text.
         layout->addWidget(m_dot, 0, Qt::AlignVCenter);
+        layout->addWidget(m_textLabel, 1);
+        m_textLabel->setText(m_baseText);
         setSessionPhase(phase);
     }
 
@@ -322,13 +340,20 @@ public:
         if (m_phase == phase)
             return;
         m_phase = phase;
-        m_textLabel->setText(phase == ConnectionSessionPhase::Connected
-                                 ? m_baseText + QStringLiteral("  ") + QObject::tr("Connected") : m_baseText);
         m_dot->setStyleSheet(connectionDotStyleSheet(phase));
+        const QString state = phase == ConnectionSessionPhase::Connected
+            ? QObject::tr("Connected")
+            : phase == ConnectionSessionPhase::Connecting
+                ? QObject::tr("Connecting")
+                : QObject::tr("Disconnected");
+        setToolTip(m_tooltipDetail.isEmpty()
+                       ? state
+                       : state + QStringLiteral("\n") + m_tooltipDetail);
     }
 
 private:
     const QString m_baseText;
+    const QString m_tooltipDetail;
     QLabel *m_textLabel = new QLabel(this);
     QLabel *m_dot = new QLabel(this);
     std::optional<ConnectionSessionPhase> m_phase = std::nullopt;

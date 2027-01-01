@@ -24,6 +24,7 @@ public:
 
 protected:
     void accept() override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     Profile profileFrom(const ProfileAddressListParse &parsed) const;
@@ -33,5 +34,6 @@ private:
     QLineEdit *m_nameEdit = nullptr;
     QLineEdit *m_usernameEdit = nullptr;
     QLineEdit *m_passwordEdit = nullptr;
+    QLineEdit *m_descriptionEdit = nullptr;
     QPlainTextEdit *m_addressesEdit = nullptr;
 };

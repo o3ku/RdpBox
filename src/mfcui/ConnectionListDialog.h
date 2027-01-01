@@ -19,12 +19,26 @@ class ProfileRepository;
 // hairline bottom border instead of the themed raised buttons.
 class ModernListHeader : public CHeaderCtrl
 {
+public:
+    // Column showing the sort triangle (-1: none) and its direction.
+    void setSortIndicator(int column, bool ascending)
+    {
+        m_sortColumn = column;
+        m_sortAscending = ascending;
+        if (GetSafeHwnd())
+            Invalidate(FALSE);
+    }
+
 protected:
     afx_msg void OnPaint();
     afx_msg BOOL OnEraseBkgnd(CDC *dc);
     afx_msg LRESULT OnLayout(WPARAM wParam, LPARAM lParam);
 
     DECLARE_MESSAGE_MAP()
+
+private:
+    int m_sortColumn = -1;
+    bool m_sortAscending = true;
 };
 
 class ConnectionListDialog : public CDialogEx
@@ -64,6 +78,8 @@ protected:
     afx_msg void OnDuplicateClicked();
     afx_msg void OnItemChanged(NMHDR *notify, LRESULT *result);
     afx_msg void OnBeginDragList(NMHDR *notify, LRESULT *result);
+    afx_msg void OnColumnClicked(NMHDR *notify, LRESULT *result);
+    afx_msg void OnGetInfoTip(NMHDR *notify, LRESULT *result);
     afx_msg void OnCustomDrawList(NMHDR *notify, LRESULT *result);
     afx_msg void OnMouseMove(UINT flags, CPoint point);
     afx_msg void OnLButtonUp(UINT flags, CPoint point);
@@ -88,7 +104,7 @@ private:
     std::size_t repositoryTargetIndexForVisibleInsertIndex(int insertIndex) const;
     void selectProfilesByName(const std::vector<std::wstring> &names);
     void selectSingleRow(int row);
-    void refreshStatusTexts(const std::vector<ConnectionSessionState> &previous);
+    void refreshStatusDots(const std::vector<ConnectionSessionState> &previous);
     void clearSearchFilter();
     bool searchHasText() const;
     bool isListFocused() const;
@@ -124,6 +140,8 @@ private:
     FlatButton m_btnConnect;
     ConnectionListShiftSelection m_shiftSelection;
     bool m_columnsReady = false;
+    int m_sortColumn = -1; // -1: repository (manual) order
+    bool m_sortAscending = true;
     bool m_draggingList = false;
     int m_dragSourceIndex = -1;
     int m_dragInsertIndex = -1;
