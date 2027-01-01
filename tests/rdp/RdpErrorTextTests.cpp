@@ -22,6 +22,15 @@ int main()
                .find("locked out") != std::string::npos);
     assert(humanizeRdpError("ERRINFO_RPC_INITIATED_DISCONNECT")
                .find("Disconnected by the server") == 0);
+    // Replaced by another connection, in code form and in the sentence form
+    // FreeRDP reports without a code: actionable, no sentence in parentheses.
+    assert(humanizeRdpError("ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION [0x00010005]")
+               .find("Another connection took over") == 0);
+    const std::string replaced = humanizeRdpError(
+        "Another user connected to the server, forcing the disconnection of "
+        "the current connection.");
+    assert(replaced.find("Another connection took over") == 0);
+    assert(replaced.find("(Another user") == std::string::npos);
 
     // Specific codes win over the generic certificate prefix.
     assert(humanizeRdpError("ERRCONNECT_CERTIFICATE_CHANGED")

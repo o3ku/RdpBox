@@ -65,6 +65,10 @@ inline std::string humanizeRdpError(const std::string &errorText)
           "Connection dropped while the session was starting" },
         { "ERRCONNECT_CONNECT_CANCELLED",
           "Connection cancelled" },
+        { "ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION",
+          "Another connection took over this session - close the other tab or client (mstsc/console) for this account, then reconnect" },
+        { "Another user connected to the server",
+          "Another connection took over this session - close the other tab or client (mstsc/console) for this account, then reconnect" },
         { "ERRINFO_RPC_INITIATED_DISCONNECT",
           "Disconnected by the server (another session or an administrator)" },
         { "ERRINFO_RPC_INITIATED_LOGOFF",
@@ -80,8 +84,13 @@ inline std::string humanizeRdpError(const std::string &errorText)
     };
 
     for (const auto &[code, human] : kKnownErrors) {
-        if (errorText.find(code) != std::string::npos)
+        if (errorText.find(code) != std::string::npos) {
+            // Sentence-form keys (FreeRDP sometimes reports the errinfo text
+            // without its code) carry no code worth keeping in parentheses.
+            if (std::string(code).rfind("ERR", 0) != 0)
+                return human;
             return std::string(human) + " (" + code + ")";
+        }
     }
     return errorText;
 }

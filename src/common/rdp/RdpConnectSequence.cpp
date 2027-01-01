@@ -87,10 +87,18 @@ bool ConnectSequence::noteFailure(const std::string &errorText)
     // The same credentials go to every address, so a refused logon would be
     // refused everywhere; retrying it only risks locking the account.
     // FreeRDP reports it as ERRCONNECT_AUTH_FAILED.
+    //
+    // A session replaced by another connection ends the sequence too: the
+    // host was reached and logged on to, so the next address (often the same
+    // host by another name) would only log on again and force-disconnect
+    // whichever connection now holds the session - on a single-session host
+    // that ping-pongs with the other client instead of falling back.
     if (errorText.find("ERRCONNECT_AUTH_FAILED") != std::string::npos
         || errorText.find("ERRCONNECT_AUTHENTICATION_FAILED") != std::string::npos
         || errorText.find("ERRCONNECT_LOGON_FAILURE") != std::string::npos
-        || errorText.find("Logon failed") != std::string::npos)
+        || errorText.find("Logon failed") != std::string::npos
+        || errorText.find("ERRINFO_DISCONNECTED_BY_OTHER_CONNECTION") != std::string::npos
+        || errorText.find("Another user connected to the server") != std::string::npos)
         m_index = m_entries.size();
     return !exhausted();
 }

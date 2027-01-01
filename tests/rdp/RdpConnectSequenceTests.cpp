@@ -110,6 +110,21 @@ int main()
         assert(t.find(L"\x2022  pc.example.com") != std::wstring::npos);   // never tried
         assert(t.find(L"reconnect") != std::wstring::npos);
     }
+    // Replaced by another connection ends the sequence: the host was
+    // reached, and the next address would only log on again and
+    // force-disconnect whoever now holds the single session.
+    {
+        ConnectSequence replaced;
+        replaced.reset(profile);
+        replaced.markConnecting();
+        assert(!replaced.noteFailure(
+            "Another user connected to the server, forcing the disconnection "
+            "of the current connection."));
+        assert(replaced.exhausted());
+        const std::wstring t = replaced.overlayText();
+        assert(t.find(L"Another connection took over") != std::wstring::npos);
+        assert(t.find(L"\x2022  pc.example.com") != std::wstring::npos);   // never tried
+    }
     // One address: one candidate. No valid host: nothing to try.
     Profile plain = Profile::create();
     plain.name = L"plain";
