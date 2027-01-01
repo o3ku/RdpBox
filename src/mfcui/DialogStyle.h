@@ -35,41 +35,65 @@ protected:
     LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override
     {
         if (message == WM_NCPAINT) {
-            CWindowDC dc(this);
-            CRect rect;
-            GetWindowRect(&rect);
-            rect.OffsetRect(-rect.left, -rect.top);
-            const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-            const int thickness = Win10Theme::scale(2, dpi);
-            CRect underline(rect.left, rect.bottom - thickness,
-                            rect.right, rect.bottom);
-            if (GetFocus() != this) {
-                // Erase the focused underline's inner row, which the
-                // 1px frame redraw alone leaves behind on kill-focus.
-                dc.FillSolidRect(underline, Win10Theme::kSurface);
-            }
-            CBrush brush(Win10Theme::kControlBorder);
-            dc.FrameRect(&rect, &brush);
-            if (GetFocus() == this)
-                dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
+            paintFrame();
             return 0;
         }
         const LRESULT result = CEdit::WindowProc(message, wParam, lParam);
-        if (message == WM_SETFOCUS || message == WM_KILLFOCUS
-            || (message == WM_SHOWWINDOW && wParam)) {
-            // Deferred: the initial themed NC paint can land after a
+        if (message == WM_PAINT || message == WM_ERASEBKGND) {
+            // Same defence as ModernListCtrl: a parent erase or a
+            // themed client paint must not leave the border erased
+            // (the dialogs also set WS_CLIPCHILDREN, see below).
+            paintFrame();
+        } else if (message == WM_SETFOCUS || message == WM_KILLFOCUS
+                   || message == WM_MOUSELEAVE
+                   || (message == WM_SHOWWINDOW && wParam)) {
+            // Deferred: themed hover/focus NC paint can land after a
             // synchronous frame redraw and paint over our border.
             PostMessage(kRepaintFrameMessage);
         } else if (message == kRepaintFrameMessage) {
-            RedrawWindow(nullptr, nullptr,
-                         RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+            paintFrame();
         }
         return result;
     }
 
 private:
+    void paintFrame()
+    {
+        if (!GetSafeHwnd() || !IsWindowVisible())
+            return;
+        CWindowDC dc(this);
+        CRect rect;
+        GetWindowRect(&rect);
+        rect.OffsetRect(-rect.left, -rect.top);
+        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+        const int thickness = Win10Theme::scale(2, dpi);
+        CRect underline(rect.left, rect.bottom - thickness,
+                        rect.right, rect.bottom);
+        if (GetFocus() != this) {
+            // Erase the focused underline's inner row, which the
+            // 1px frame redraw alone leaves behind on kill-focus.
+            dc.FillSolidRect(underline, Win10Theme::kSurface);
+        }
+        CBrush brush(Win10Theme::kControlBorder);
+        dc.FrameRect(&rect, &brush);
+        if (GetFocus() == this)
+            dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
+    }
+
     static constexpr UINT kRepaintFrameMessage = WM_APP + 0x52;
 };
+
+// The self-painted control borders sit in NC rings inside the
+// dialog's client area. Without WS_CLIPCHILDREN a parent
+// background erase white-fills over those rings and no child
+// repaint follows (the Connections list lost its left/bottom
+// border after filter hover this way). Clip parent painting to
+// exclude child windows on every dialog with flat controls.
+inline void clipChildren(CWnd *dialog)
+{
+    if (dialog && dialog->GetSafeHwnd())
+        dialog->ModifyStyle(0, WS_CLIPCHILDREN);
+}
 
 // Flat edit: drop the sunken themed edge and subclass for the
 // self-painted border above. `flatEdit` must outlive the dialog.

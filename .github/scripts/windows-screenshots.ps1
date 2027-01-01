@@ -29,6 +29,10 @@ public static class Win32Shot {
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")]
     public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+    [DllImport("user32.dll")]
+    public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")]
+    public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
     [DllImport("user32.dll")]
@@ -167,6 +171,22 @@ try {
     }
     [System.Windows.Forms.SendKeys]::SendWait('+{TAB}')
     Start-Sleep -Milliseconds 500
+
+    # Hover regression: sweep the cursor across the list, then park
+    # it on the filter box. On a real machine the table's left/
+    # bottom border vanished after this (parent erase overpainting
+    # the list's NC frame ring); the shot must show all four table
+    # borders and the filter border with the focus underline.
+    if ([Win32Shot]::GetWindowRect($dialog, [ref]$rect)) {
+        [Win32Shot]::SetCursorPos($rect.Left + 200, $rect.Top + 200) | Out-Null
+        [Win32Shot]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 500
+        [Win32Shot]::SetCursorPos($rect.Left + 120, $rect.Top + 58) | Out-Null
+        [Win32Shot]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Seconds 1
+        $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+        Save-Screenshot (Join-Path $OutDir 'connections-hover.png') $bounds
+    }
 
     # Filter, then Esc: the search text clears AND the full list must
     # come back (regression shot for the Esc-refresh bug, where

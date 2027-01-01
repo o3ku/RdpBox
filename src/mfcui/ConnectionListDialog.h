@@ -44,14 +44,23 @@ private:
 
 // Connection list with a self-painted outer border: WS_BORDER's
 // themed frame is nearly invisible on the white dialog (it only
-// darkened on hover repaints), so paint the NC frame in
+// darkened on hover repaints), so paint the frame in
 // kControlBorder like the edits. The list view's client area runs
 // to the window's left/right/bottom edges (only the header and the
-// scrollbar reserve space), so without reserved NC space the
-// client background paints over the frame on those sides -- the
-// left and bottom borders vanished below the header. Reserve 1px
-// of NC area on those sides in WM_NCCALCSIZE so the frame sits
-// outside the client area and cannot be overpainted.
+// scrollbar reserve space), so reserve 1px of NC area on those
+// sides in WM_NCCALCSIZE for the frame to sit in.
+//
+// Reserving NC space alone was not enough on a real machine: the
+// left/bottom borders still vanished after hovering the filter
+// (CI's static shot was fine). The frame ring lies inside the
+// dialog's client area, and the dialog has no WS_CLIPCHILDREN, so
+// a parent background erase (theme hover/focus state changes
+// invalidate the parent) white-fills over the ring without the
+// list ever getting a repaint -- top/right survive only because
+// the header/scrollbar children repaint over them. The dialog now
+// sets WS_CLIPCHILDREN, and as a second line of defence the frame
+// is repainted after every client paint/erase and on
+// mouse-leave/focus changes, so no paint path can leave it erased.
 class ModernListCtrl : public CListCtrl
 {
 protected:
@@ -71,27 +80,39 @@ protected:
             return result;
         }
         if (message == WM_NCPAINT) {
-            CWindowDC dc(this);
-            CRect rect;
-            GetWindowRect(&rect);
-            rect.OffsetRect(-rect.left, -rect.top);
-            CBrush brush(Win10Theme::kControlBorder);
-            dc.FrameRect(&rect, &brush);
+            paintFrame();
             return 0;
         }
         const LRESULT result = CListCtrl::WindowProc(message, wParam, lParam);
-        if (message == WM_SHOWWINDOW && wParam) {
-            // Deferred past the initial themed NC paint, which can
-            // otherwise land after us and paint over the border.
+        if (message == WM_PAINT || message == WM_ERASEBKGND) {
+            // Any client paint that overpainted the ring is undone
+            // in the same message, before the result is visible.
+            paintFrame();
+        } else if (message == WM_MOUSELEAVE || message == WM_SETFOCUS
+                   || message == WM_KILLFOCUS
+                   || (message == WM_SHOWWINDOW && wParam)) {
+            // Deferred past themed hover/focus NC repaints, which
+            // can otherwise land after us and paint over the border.
             PostMessage(kRepaintFrameMessage);
         } else if (message == kRepaintFrameMessage) {
-            RedrawWindow(nullptr, nullptr,
-                         RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+            paintFrame();
         }
         return result;
     }
 
 private:
+    void paintFrame()
+    {
+        if (!GetSafeHwnd() || !IsWindowVisible())
+            return;
+        CWindowDC dc(this);
+        CRect rect;
+        GetWindowRect(&rect);
+        rect.OffsetRect(-rect.left, -rect.top);
+        CBrush brush(Win10Theme::kControlBorder);
+        dc.FrameRect(&rect, &brush);
+    }
+
     static constexpr UINT kRepaintFrameMessage = WM_APP + 0x53;
 };
 

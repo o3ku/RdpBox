@@ -266,6 +266,7 @@ void ConnectionListDialog::DoDataExchange(CDataExchange *dx)
 BOOL ConnectionListDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
+    DialogStyle::clipChildren(this);
 
     m_dialogBrush.CreateSolidBrush(Win10Theme::kSurface);
 

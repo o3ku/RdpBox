@@ -22,6 +22,8 @@ protected:
     afx_msg void OnSetFocus(CWnd *oldWindow);
     afx_msg void OnKillFocus(CWnd *newWindow);
     afx_msg void OnShowWindow(BOOL show, UINT status);
+    afx_msg void OnMouseLeave();
+    afx_msg BOOL OnEraseBkgnd(CDC *dc);
     afx_msg LRESULT OnRepaintFrame(WPARAM wParam, LPARAM lParam);
 
     DECLARE_MESSAGE_MAP()

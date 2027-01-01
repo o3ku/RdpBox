@@ -20,6 +20,8 @@ BEGIN_MESSAGE_MAP(SearchEdit, CEdit)
     ON_WM_SETFOCUS()
     ON_WM_KILLFOCUS()
     ON_WM_SHOWWINDOW()
+    ON_WM_MOUSELEAVE()
+    ON_WM_ERASEBKGND()
     ON_MESSAGE(kRepaintFrameMessage, &SearchEdit::OnRepaintFrame)
 END_MESSAGE_MAP()
 
@@ -109,6 +111,24 @@ void SearchEdit::OnPaint()
         dc.SetBkMode(oldBkMode);
         dc.SelectObject(oldFont);
     }
+    // A parent erase / themed paint must not leave the border
+    // erased; repaint it after every client paint (the dialog
+    // also sets WS_CLIPCHILDREN).
+    OnNcPaint();
+}
+
+BOOL SearchEdit::OnEraseBkgnd(CDC *dc)
+{
+    const BOOL result = CEdit::OnEraseBkgnd(dc);
+    OnNcPaint();
+    return result;
+}
+
+void SearchEdit::OnMouseLeave()
+{
+    CEdit::OnMouseLeave();
+    // Themed hover NC paint can land after a synchronous redraw.
+    PostMessage(kRepaintFrameMessage);
 }
 
 void SearchEdit::OnNcPaint()
