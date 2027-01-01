@@ -130,14 +130,53 @@ std::wstring formatProfileAddress(const std::wstring &host, int port)
     return out;
 }
 
+namespace
+{
+// Splits a stored/edited line into its '#' disabled marker and the address
+// text. Leading whitespace is tolerated, as are repeated markers with
+// whitespace between/after them ("##host", "# # host"): any run of '#'
+// means disabled, and normalization stores back a single '#', so a stray
+// second '#' can never become part of the host name.
+bool splitDisabledMarker(const std::wstring &line, std::wstring &addressText)
+{
+    std::size_t pos = line.find_first_not_of(L" \t\r");
+    if (pos == std::wstring::npos) {
+        addressText.clear();
+        return false;
+    }
+    bool disabled = false;
+    while (pos < line.size() && line[pos] == L'#') {
+        disabled = true;
+        const std::size_t rest = line.find_first_not_of(L" \t\r", pos + 1);
+        pos = rest == std::wstring::npos ? line.size() : rest;
+    }
+    addressText = line.substr(pos);
+    return disabled;
+}
+
+std::wstring normalizedAddressLine(const std::wstring &line)
+{
+    std::wstring addressText;
+    const bool disabled = splitDisabledMarker(line, addressText);
+    const ProfileAddress parsed = parseProfileAddress(addressText);
+    if (parsed.host.empty())
+        return {};
+    return (disabled ? L"#" : L"") + formatProfileAddress(parsed.host, parsed.port);
+}
+}
+
 std::vector<ProfileAddress> profileAddresses(const Profile &profile)
 {
     std::vector<ProfileAddress> out;
     out.reserve(1 + profile.extraAddresses.size());
-    if (!profile.host.empty())
+    std::wstring hostText;
+    if (!profile.host.empty() && !splitDisabledMarker(profile.host, hostText))
         out.push_back({ profile.host, profile.port });
     for (const std::wstring &extra : profile.extraAddresses) {
-        const ProfileAddress parsed = parseProfileAddress(extra);
+        std::wstring addressText;
+        if (splitDisabledMarker(extra, addressText))
+            continue;
+        const ProfileAddress parsed = parseProfileAddress(addressText);
         if (!parsed.host.empty())
             out.push_back(parsed);
     }
@@ -148,12 +187,16 @@ std::vector<std::wstring> profileAddressLines(const Profile &profile)
 {
     std::vector<std::wstring> lines;
     lines.reserve(1 + profile.extraAddresses.size());
-    if (!profile.host.empty())
-        lines.push_back(formatProfileAddress(profile.host, profile.port));
+    if (!profile.host.empty()) {
+        std::wstring hostText;
+        const bool disabled = splitDisabledMarker(profile.host, hostText);
+        lines.push_back((disabled ? L"#" : L"")
+                        + formatProfileAddress(hostText, profile.port));
+    }
     for (const std::wstring &extra : profile.extraAddresses) {
-        const ProfileAddress parsed = parseProfileAddress(extra);
-        if (!parsed.host.empty())
-            lines.push_back(formatProfileAddress(parsed.host, parsed.port));
+        const std::wstring line = normalizedAddressLine(extra);
+        if (!line.empty())
+            lines.push_back(line);
     }
     return lines;
 }
@@ -173,13 +216,18 @@ ProfileAddressListParse parseProfileAddressLines(const std::wstring &text)
         if (first != std::wstring::npos) {
             const std::size_t last = line.find_last_not_of(L" \t\r");
             line = line.substr(first, last - first + 1);
-            const ProfileAddress parsed = parseProfileAddress(line);
+            std::wstring addressText;
+            const bool disabled = splitDisabledMarker(line, addressText);
+            const ProfileAddress parsed = parseProfileAddress(addressText);
             if (parsed.host.empty()) {
                 result.badLine = lineNumber;
                 result.badText = line;
                 return result;
             }
-            result.addresses.push_back(parsed);
+            result.lines.push_back(
+                (disabled ? L"#" : L"") + formatProfileAddress(parsed.host, parsed.port));
+            if (!disabled)
+                result.addresses.push_back(parsed);
         }
 
         if (newline == std::wstring::npos)
@@ -187,6 +235,42 @@ ProfileAddressListParse parseProfileAddressLines(const std::wstring &text)
         start = newline + 1;
     }
     return result;
+}
+
+void applyProfileAddressLines(Profile &profile, const ProfileAddressListParse &parsed)
+{
+    if (parsed.lines.empty()) {
+        profile.host.clear();
+        profile.port = 3389;
+        profile.extraAddresses.clear();
+        return;
+    }
+    std::wstring firstText;
+    const bool firstDisabled = splitDisabledMarker(parsed.lines.front(), firstText);
+    const ProfileAddress first = parseProfileAddress(firstText);
+    profile.host = (firstDisabled ? L"#" : L"") + first.host;
+    profile.port = first.port;
+    profile.extraAddresses.assign(parsed.lines.begin() + 1, parsed.lines.end());
+}
+
+std::wstring profileDisplayAddress(const Profile &profile)
+{
+    const std::vector<ProfileAddress> addresses = profileAddresses(profile);
+    if (addresses.empty())
+        return {};
+    return formatProfileAddress(addresses.front().host, addresses.front().port);
+}
+
+std::wstring profileAddressSummary(const Profile &profile)
+{
+    const std::vector<ProfileAddress> addresses = profileAddresses(profile);
+    if (addresses.empty())
+        return {};
+    std::wstring summary =
+        formatProfileAddress(addresses.front().host, addresses.front().port);
+    if (addresses.size() > 1)
+        summary += L" (+" + std::to_wstring(addresses.size() - 1) + L")";
+    return summary;
 }
 
 void to_json(nlohmann::json &j, const Profile &p)
@@ -200,6 +284,10 @@ void to_json(nlohmann::json &j, const Profile &p)
         {"lastConnectedAt", p.lastConnectedAt},
         {"extraAddresses", utf8Strings(p.extraAddresses)},
     };
+    // Optional: omitted when empty so files stay identical for profiles
+    // that never set one; older versions ignore the key either way.
+    if (!p.description.empty())
+        j["description"] = utf8FromWide(p.description);
     if (PasswordProtection::mode() == PasswordProtection::Mode::Portable)
         j["passwordPortable"] = PasswordProtection::protectPortable(p.password);
     else
@@ -212,6 +300,7 @@ void from_json(const nlohmann::json &j, Profile &p)
     p.host = wideFromUtf8(j.value("host", ""));
     p.port = j.value("port", 3389);
     p.username = wideFromUtf8(j.value("username", ""));
+    p.description = wideFromUtf8(j.value("description", ""));
     // Legacy domain/clipboardEnabled/ignoreCertificate keys are ignored:
     // clipboard redirection is always on and certificates are not verified
     // (deliberate posture, no UI option). Unknown keys drop on save.
@@ -372,6 +461,7 @@ bool sameProfilesIgnoringVolatile(const std::vector<Profile> &left, const std::v
         const Profile &b = right[i];
         if (a.name != b.name || a.host != b.host || a.port != b.port
             || a.username != b.username || a.password != b.password
+            || a.description != b.description
             || a.fullScreenOnConnect != b.fullScreenOnConnect
             || a.extraAddresses != b.extraAddresses)
             return false;
@@ -489,7 +579,8 @@ std::vector<Profile> ProfileRepository::search(const std::wstring &query) const
     for (const Profile &profile : m_profiles) {
         bool matches = containsInsensitive(profile.name, query)
             || containsInsensitive(profile.host, query)
-            || containsInsensitive(profile.username, query);
+            || containsInsensitive(profile.username, query)
+            || containsInsensitive(profile.description, query);
         for (const std::wstring &extra : profile.extraAddresses) {
             if (matches)
                 break;

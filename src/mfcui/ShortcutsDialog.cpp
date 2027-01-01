@@ -133,7 +133,7 @@ BOOL ShortcutsDialog::PreTranslateMessage(MSG *msg)
 BOOL ShortcutsDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
-    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurfaceSubtle);
+    m_dialogBrush.CreateSolidBrush(Win10Theme::kSurface);
     DialogStyle::makeFlatOwnerDraw(m_btnOK, true);
     DialogStyle::makeFlatOwnerDraw(m_btnCancel);
     for (const CaptureEdit &capture : m_captures)

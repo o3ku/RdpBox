@@ -6,12 +6,21 @@
 
 IMPLEMENT_DYNAMIC(SearchEdit, CEdit)
 
+namespace
+{
+// Posted frame repaint: runs after the dialog is visible and the
+// initial themed NC paint has settled.
+constexpr UINT kRepaintFrameMessage = WM_APP + 0x51;
+}
+
 BEGIN_MESSAGE_MAP(SearchEdit, CEdit)
     ON_WM_PAINT()
     ON_WM_NCPAINT()
     ON_WM_SIZE()
     ON_WM_SETFOCUS()
     ON_WM_KILLFOCUS()
+    ON_WM_SHOWWINDOW()
+    ON_MESSAGE(kRepaintFrameMessage, &SearchEdit::OnRepaintFrame)
 END_MESSAGE_MAP()
 
 SearchEdit::SearchEdit() = default;
@@ -149,11 +158,36 @@ void SearchEdit::drawMagnifier(CDC &dc, const CRect & /*clientRect*/) const
 void SearchEdit::OnSetFocus(CWnd *oldWindow)
 {
     CEdit::OnSetFocus(oldWindow);
-    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
+    RedrawWindow(nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+    PostMessage(kRepaintFrameMessage);
 }
 
 void SearchEdit::OnKillFocus(CWnd *newWindow)
 {
     CEdit::OnKillFocus(newWindow);
-    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
+    RedrawWindow(nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+}
+
+void SearchEdit::OnShowWindow(BOOL show, UINT status)
+{
+    CEdit::OnShowWindow(show, status);
+    if (show) {
+        // The dialog manager focuses this first control before the
+        // dialog is visible, so the frame paint that ran then had no
+        // focus underline and the set-focus redraw was swallowed.
+        // The underline then only appeared on the first hover-driven
+        // NC repaint and looked like a sticky hover effect. Repaint
+        // the frame once visible so focus state is right from the
+        // start.
+        PostMessage(kRepaintFrameMessage);
+    }
+}
+
+LRESULT SearchEdit::OnRepaintFrame(WPARAM /*wParam*/, LPARAM /*lParam*/)
+{
+    RedrawWindow(nullptr, nullptr,
+                 RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+    return 0;
 }

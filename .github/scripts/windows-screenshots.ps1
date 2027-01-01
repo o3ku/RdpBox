@@ -66,10 +66,10 @@ $exeDir = Split-Path -Parent $ExePath
 $profiles = @{
     portableMode = $true
     profiles = @(
-        @{ name = 'office-pc';   host = '192.168.1.10';  port = 3389;  username = 'alice' }
+        @{ name = 'office-pc';   host = '192.168.1.10';  port = 3389;  username = 'alice'; description = 'Desk by the window'; extraAddresses = @('office-pc.lan', '#10.0.0.10') }
         @{ name = 'build-box';   host = '192.168.1.20';  port = 3389;  username = 'dev' }
         @{ name = 'nas';         host = 'nas.lan';       port = 3389;  username = 'admin' }
-        @{ name = 'cloud-vm';    host = 'vm.example.com'; port = 13389; username = 'ubuntu' }
+        @{ name = 'cloud-vm';    host = 'vm.example.com'; port = 13389; username = 'ubuntu'; description = 'CI runner, do not reboot' }
         @{ name = 'lab-server';  host = '10.10.1.189';   port = 3389;  username = 'administrator' }
         # Extra rows so the vertical scrollbar renders in the shot.
         @{ name = 'vm-01'; host = '192.168.1.31'; port = 3389; username = 'dev' }

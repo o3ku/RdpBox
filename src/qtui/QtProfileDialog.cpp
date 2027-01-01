@@ -1,5 +1,6 @@
 #include "qtui/QtProfileDialog.h"
 
+#include "common/profiles/AddressLineEdit.h"
 #include "common/ui/ProfileEditBehavior.h"
 #include "qtui/QtDialogButtons.h"
 
@@ -7,6 +8,7 @@
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QGridLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -74,14 +76,17 @@ QtProfileDialog::QtProfileDialog(QWidget *parent)
     m_passwordEdit = new QLineEdit(this);
     m_passwordEdit->setEchoMode(QLineEdit::Password);
     addPasswordEye(m_passwordEdit);
+    m_descriptionEdit = new QLineEdit(this);
     m_addressesEdit = new QPlainTextEdit(this);
     m_addressesEdit->setPlaceholderText(tr("host or host:port"));
     m_addressesEdit->setTabChangesFocus(true);
     m_addressesEdit->setFixedHeight(72);
     m_addressesEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_addressesEdit->installEventFilter(this);
 
     auto *addressesHint = new QLabel(
-        tr("One per line, tried top to bottom."), this);
+        tr("One per line, tried top to bottom. # disables a line; "
+           "Ctrl+/ toggles, Ctrl+Up/Down reorders."), this);
     addressesHint->setObjectName(QStringLiteral("mutedLabel"));
     addressesHint->setWordWrap(true);
 
@@ -103,6 +108,8 @@ QtProfileDialog::QtProfileDialog(QWidget *parent)
     grid->addWidget(makeLabel(tr("Addresses"), this, true), 3, 0);
     grid->addWidget(m_addressesEdit, 3, 1);
     grid->addWidget(addressesHint, 4, 1);
+    grid->addWidget(makeLabel(tr("Description"), this), 5, 0);
+    grid->addWidget(m_descriptionEdit, 5, 1);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     arrangeDialogButtonsPrimaryRight(buttons);
@@ -131,6 +138,7 @@ void QtProfileDialog::setProfile(const Profile &profile)
     m_nameEdit->setText(QString::fromStdWString(profile.name));
     m_usernameEdit->setText(QString::fromStdWString(profile.username));
     m_passwordEdit->setText(QString::fromStdWString(profile.password));
+    m_descriptionEdit->setText(QString::fromStdWString(profile.description));
 
     QStringList addresses;
     for (const std::wstring &line : profileAddressLines(profile))
@@ -151,20 +159,9 @@ Profile QtProfileDialog::profileFrom(const ProfileAddressListParse &parsed) cons
     profile.name = m_nameEdit->text().trimmed().toStdWString();
     profile.username = m_usernameEdit->text().trimmed().toStdWString();
     profile.password = m_passwordEdit->text().toStdWString();
+    profile.description = m_descriptionEdit->text().trimmed().toStdWString();
 
-    if (parsed.addresses.empty()) {
-        profile.host.clear();
-        profile.port = 3389;
-        profile.extraAddresses.clear();
-    } else {
-        profile.host = parsed.addresses.front().host;
-        profile.port = parsed.addresses.front().port;
-        profile.extraAddresses.clear();
-        for (std::size_t i = 1; i < parsed.addresses.size(); ++i) {
-            profile.extraAddresses.push_back(
-                formatProfileAddress(parsed.addresses[i].host, parsed.addresses[i].port));
-        }
-    }
+    applyProfileAddressLines(profile, parsed);
     return profile;
 }
 
@@ -186,14 +183,14 @@ void QtProfileDialog::accept()
 
     const Profile candidate = profileFrom(parsed);
     const ProfileEditValidationResult validation = validateProfileEditFields(
-        candidate.name, !candidate.host.empty(),
+        candidate.name, !profileAddresses(candidate).empty(),
         m_existingNames, m_profile.name);
 
     if (validation == ProfileEditValidationResult::MissingRequiredField) {
         QMessageBox::warning(this, tr("Connection Properties"),
                              candidate.name.empty()
                                  ? tr("Name is required.")
-                                 : tr("Enter at least one address."));
+                                 : tr("Enter at least one enabled address."));
         return;
     }
 
@@ -218,4 +215,42 @@ void QtProfileDialog::accept()
 
 
     QDialog::accept();
+}
+
+bool QtProfileDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    // Addresses editor only: Ctrl+/ toggles the '#' disabled marker,
+    // Ctrl+Up/Down moves whole lines. Scoped to this dialog's edit
+    // control, so remote-session keys are never touched.
+    if (watched == m_addressesEdit && event->type() == QEvent::KeyPress) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if ((key->modifiers() & Qt::ControlModifier) != 0
+            && (key->key() == Qt::Key_Slash || key->key() == Qt::Key_Up
+                || key->key() == Qt::Key_Down)) {
+            QTextCursor cursor = m_addressesEdit->textCursor();
+            const std::wstring text = m_addressesEdit->toPlainText().toStdWString();
+            const AddressTextEdit edit = key->key() == Qt::Key_Slash
+                ? toggleAddressLineComments(
+                      text,
+                      static_cast<std::size_t>(cursor.selectionStart()),
+                      static_cast<std::size_t>(cursor.selectionEnd()))
+                : moveAddressLines(
+                      text,
+                      static_cast<std::size_t>(cursor.selectionStart()),
+                      static_cast<std::size_t>(cursor.selectionEnd()),
+                      key->key() == Qt::Key_Up ? -1 : 1);
+            if (edit.changed) {
+                cursor.beginEditBlock();
+                cursor.select(QTextCursor::Document);
+                cursor.insertText(QString::fromStdWString(edit.text));
+                cursor.setPosition(static_cast<int>(edit.selectionStart));
+                cursor.setPosition(static_cast<int>(edit.selectionEnd),
+                                   QTextCursor::KeepAnchor);
+                cursor.endEditBlock();
+                m_addressesEdit->setTextCursor(cursor);
+            }
+            return true;
+        }
+    }
+    return QDialog::eventFilter(watched, event);
 }
