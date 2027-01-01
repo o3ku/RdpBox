@@ -122,15 +122,22 @@ void SearchEdit::OnNcPaint()
     // Flat 1px hairline. Focused: the bottom edge alone turns brand
     // orange (2px) instead of stacking an underline inside the gray
     // border, which read as a double line.
+    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+    const int thickness = Win10Theme::scale(2, dpi);
+    CRect underline(rect.left, rect.bottom - thickness,
+                    rect.right, rect.bottom);
+    if (GetFocus() == this) {
+        dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
+    } else {
+        // Erase the focused underline's inner row: the frame redraw
+        // on kill-focus only repaints the 1px frame, so without this
+        // the orange row above the bottom border stayed behind.
+        dc.FillSolidRect(underline, Win10Theme::kSurface);
+    }
     CBrush brush(Win10Theme::kControlBorder);
     dc.FrameRect(&rect, &brush);
-    if (GetFocus() == this) {
-        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-        const int thickness = Win10Theme::scale(2, dpi);
-        CRect underline(rect.left, rect.bottom - thickness,
-                        rect.right, rect.bottom);
+    if (GetFocus() == this)
         dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
-    }
 }
 
 void SearchEdit::drawMagnifier(CDC &dc, const CRect & /*clientRect*/) const

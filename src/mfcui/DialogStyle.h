@@ -39,15 +39,19 @@ protected:
             CRect rect;
             GetWindowRect(&rect);
             rect.OffsetRect(-rect.left, -rect.top);
+            const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+            const int thickness = Win10Theme::scale(2, dpi);
+            CRect underline(rect.left, rect.bottom - thickness,
+                            rect.right, rect.bottom);
+            if (GetFocus() != this) {
+                // Erase the focused underline's inner row, which the
+                // 1px frame redraw alone leaves behind on kill-focus.
+                dc.FillSolidRect(underline, Win10Theme::kSurface);
+            }
             CBrush brush(Win10Theme::kControlBorder);
             dc.FrameRect(&rect, &brush);
-            if (GetFocus() == this) {
-                const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-                const int thickness = Win10Theme::scale(2, dpi);
-                CRect underline(rect.left, rect.bottom - thickness,
-                                rect.right, rect.bottom);
+            if (GetFocus() == this)
                 dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
-            }
             return 0;
         }
         const LRESULT result = CEdit::WindowProc(message, wParam, lParam);
