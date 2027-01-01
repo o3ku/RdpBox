@@ -21,6 +21,7 @@ protected:
     afx_msg void OnSize(UINT type, int cx, int cy);
     afx_msg void OnSetFocus(CWnd *oldWindow);
     afx_msg void OnKillFocus(CWnd *newWindow);
+    afx_msg void OnShowWindow(BOOL show, UINT status);
 
     DECLARE_MESSAGE_MAP()
 
