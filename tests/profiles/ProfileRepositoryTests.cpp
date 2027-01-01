@@ -494,6 +494,44 @@ int main()
         assert(bad.badText == L"host:99999");
         assert(bad.addresses.size() == 1);
 
+        // '#' lines are disabled: kept in lines/storage order, skipped for
+        // connecting, still validated.
+        const ProfileAddressListParse toggled = parseProfileAddressLines(
+            L"#10.0.0.8:3390\n  # pc.example.com \n192.168.1.20\n");
+        assert(toggled.badLine == 0);
+        assert(toggled.addresses.size() == 1);
+        assert(toggled.addresses[0].host == L"192.168.1.20");
+        assert(toggled.lines.size() == 3);
+        assert(toggled.lines[0] == L"#10.0.0.8:3390");
+        assert(toggled.lines[1] == L"#pc.example.com");
+
+        Profile stored;
+        stored.name = L"toggled";
+        applyProfileAddressLines(stored, toggled);
+        assert(stored.host == L"#10.0.0.8" && stored.port == 3390);
+        assert(stored.extraAddresses.size() == 2);
+        assert(stored.extraAddresses[0] == L"#pc.example.com");
+        assert(stored.isValid());
+        assert(profileAddresses(stored).size() == 1);
+        assert(profileDisplayAddress(stored) == L"192.168.1.20");
+        const std::vector<std::wstring> roundTrip = profileAddressLines(stored);
+        assert(roundTrip == toggled.lines);
+
+        // All disabled: no enabled address, not valid, display empty.
+        const ProfileAddressListParse allOff =
+            parseProfileAddressLines(L"#a.example.com\n#b.example.com");
+        assert(allOff.addresses.empty() && allOff.lines.size() == 2);
+        Profile off;
+        off.name = L"off";
+        applyProfileAddressLines(off, allOff);
+        assert(!off.isValid());
+        assert(profileDisplayAddress(off).empty());
+
+        // A malformed disabled line is still reported.
+        const ProfileAddressListParse badDisabled =
+            parseProfileAddressLines(L"10.0.0.8\n#host:99999");
+        assert(badDisabled.badLine == 2);
+
         // Empty text parses to no addresses.
         const ProfileAddressListParse none = parseProfileAddressLines(L"  \r\n\n");
         assert(none.badLine == 0 && none.addresses.empty());

@@ -24,6 +24,7 @@ public:
 
 protected:
     void accept() override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     Profile profileFrom(const ProfileAddressListParse &parsed) const;

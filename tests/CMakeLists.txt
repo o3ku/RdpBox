@@ -801,6 +801,17 @@ target_include_directories(ProfileEditBehaviorTests PRIVATE
 
 add_test(NAME ProfileEditBehaviorTests COMMAND ProfileEditBehaviorTests)
 
+add_executable(AddressLineEditTests
+    profiles/AddressLineEditTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/profiles/AddressLineEdit.cpp
+)
+
+target_include_directories(AddressLineEditTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_test(NAME AddressLineEditTests COMMAND AddressLineEditTests)
+
 add_executable(BrowserTabBehaviorTests
     ui/BrowserTabBehaviorTests.cpp
 )

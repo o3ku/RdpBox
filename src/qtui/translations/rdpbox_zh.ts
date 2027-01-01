@@ -355,6 +355,14 @@
         <source>Connection name cannot contain &apos;,&apos; or &apos;&quot;&apos;.</source>
         <translation>连接名称不能包含 &apos;,&apos; 或 &apos;&quot;&apos;。</translation>
     </message>
+    <message>
+        <source>One per line, tried top to bottom. # disables a line; Ctrl+/ toggles, Ctrl+Up/Down reorders.</source>
+        <translation>每行一个地址，自上而下尝试。# 开头禁用该行；Ctrl+/ 切换，Ctrl+↑/↓ 调序。</translation>
+    </message>
+    <message>
+        <source>Enter at least one enabled address.</source>
+        <translation>请至少启用一个地址。</translation>
+    </message>
 </context>
 <context>
     <name>QtRdpSessionWidget</name>

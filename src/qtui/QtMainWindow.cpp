@@ -253,9 +253,8 @@ QString profileTitle(const Profile &profile)
 
 QString profileSubtitle(const Profile &profile)
 {
-    QString subtitle = QString::fromStdWString(profile.host);
-    if (!subtitle.isEmpty() && profile.port != 3389)
-        subtitle += QStringLiteral(":%1").arg(profile.port);
+    // First enabled address: the stored first line may be '#' disabled.
+    QString subtitle = QString::fromStdWString(profileDisplayAddress(profile));
     if (!profile.username.empty())
         subtitle += QStringLiteral("  %1").arg(QString::fromStdWString(profile.username));
     return subtitle;

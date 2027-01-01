@@ -130,14 +130,49 @@ std::wstring formatProfileAddress(const std::wstring &host, int port)
     return out;
 }
 
+namespace
+{
+// Splits a stored/edited line into its '#' disabled marker and the address
+// text. Leading whitespace and whitespace after '#' are tolerated.
+bool splitDisabledMarker(const std::wstring &line, std::wstring &addressText)
+{
+    const std::size_t first = line.find_first_not_of(L" \t\r");
+    if (first == std::wstring::npos) {
+        addressText.clear();
+        return false;
+    }
+    if (line[first] != L'#') {
+        addressText = line.substr(first);
+        return false;
+    }
+    const std::size_t rest = line.find_first_not_of(L" \t\r", first + 1);
+    addressText = rest == std::wstring::npos ? std::wstring() : line.substr(rest);
+    return true;
+}
+
+std::wstring normalizedAddressLine(const std::wstring &line)
+{
+    std::wstring addressText;
+    const bool disabled = splitDisabledMarker(line, addressText);
+    const ProfileAddress parsed = parseProfileAddress(addressText);
+    if (parsed.host.empty())
+        return {};
+    return (disabled ? L"#" : L"") + formatProfileAddress(parsed.host, parsed.port);
+}
+}
+
 std::vector<ProfileAddress> profileAddresses(const Profile &profile)
 {
     std::vector<ProfileAddress> out;
     out.reserve(1 + profile.extraAddresses.size());
-    if (!profile.host.empty())
+    std::wstring hostText;
+    if (!profile.host.empty() && !splitDisabledMarker(profile.host, hostText))
         out.push_back({ profile.host, profile.port });
     for (const std::wstring &extra : profile.extraAddresses) {
-        const ProfileAddress parsed = parseProfileAddress(extra);
+        std::wstring addressText;
+        if (splitDisabledMarker(extra, addressText))
+            continue;
+        const ProfileAddress parsed = parseProfileAddress(addressText);
         if (!parsed.host.empty())
             out.push_back(parsed);
     }
@@ -148,12 +183,16 @@ std::vector<std::wstring> profileAddressLines(const Profile &profile)
 {
     std::vector<std::wstring> lines;
     lines.reserve(1 + profile.extraAddresses.size());
-    if (!profile.host.empty())
-        lines.push_back(formatProfileAddress(profile.host, profile.port));
+    if (!profile.host.empty()) {
+        std::wstring hostText;
+        const bool disabled = splitDisabledMarker(profile.host, hostText);
+        lines.push_back((disabled ? L"#" : L"")
+                        + formatProfileAddress(hostText, profile.port));
+    }
     for (const std::wstring &extra : profile.extraAddresses) {
-        const ProfileAddress parsed = parseProfileAddress(extra);
-        if (!parsed.host.empty())
-            lines.push_back(formatProfileAddress(parsed.host, parsed.port));
+        const std::wstring line = normalizedAddressLine(extra);
+        if (!line.empty())
+            lines.push_back(line);
     }
     return lines;
 }
@@ -173,13 +212,18 @@ ProfileAddressListParse parseProfileAddressLines(const std::wstring &text)
         if (first != std::wstring::npos) {
             const std::size_t last = line.find_last_not_of(L" \t\r");
             line = line.substr(first, last - first + 1);
-            const ProfileAddress parsed = parseProfileAddress(line);
+            std::wstring addressText;
+            const bool disabled = splitDisabledMarker(line, addressText);
+            const ProfileAddress parsed = parseProfileAddress(addressText);
             if (parsed.host.empty()) {
                 result.badLine = lineNumber;
                 result.badText = line;
                 return result;
             }
-            result.addresses.push_back(parsed);
+            result.lines.push_back(
+                (disabled ? L"#" : L"") + formatProfileAddress(parsed.host, parsed.port));
+            if (!disabled)
+                result.addresses.push_back(parsed);
         }
 
         if (newline == std::wstring::npos)
@@ -187,6 +231,30 @@ ProfileAddressListParse parseProfileAddressLines(const std::wstring &text)
         start = newline + 1;
     }
     return result;
+}
+
+void applyProfileAddressLines(Profile &profile, const ProfileAddressListParse &parsed)
+{
+    if (parsed.lines.empty()) {
+        profile.host.clear();
+        profile.port = 3389;
+        profile.extraAddresses.clear();
+        return;
+    }
+    std::wstring firstText;
+    const bool firstDisabled = splitDisabledMarker(parsed.lines.front(), firstText);
+    const ProfileAddress first = parseProfileAddress(firstText);
+    profile.host = (firstDisabled ? L"#" : L"") + first.host;
+    profile.port = first.port;
+    profile.extraAddresses.assign(parsed.lines.begin() + 1, parsed.lines.end());
+}
+
+std::wstring profileDisplayAddress(const Profile &profile)
+{
+    const std::vector<ProfileAddress> addresses = profileAddresses(profile);
+    if (addresses.empty())
+        return {};
+    return formatProfileAddress(addresses.front().host, addresses.front().port);
 }
 
 void to_json(nlohmann::json &j, const Profile &p)

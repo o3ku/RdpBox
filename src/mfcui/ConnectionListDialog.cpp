@@ -595,11 +595,13 @@ void ConnectionListDialog::refreshList(const std::vector<Profile> &profiles)
     for (int idx = 0; idx < static_cast<int>(profiles.size()); ++idx) {
         const auto &p = profiles[idx];
         const CString name(p.name.c_str());
-        const CString host(p.host.c_str());
+        // First enabled address: the stored first line may be '#' disabled.
+        const std::vector<ProfileAddress> enabled = profileAddresses(p);
+        const CString host(enabled.empty() ? L"" : enabled.front().host.c_str());
         const CString user(p.username.c_str());
         CString portStr;
-        if (!p.host.empty())
-            portStr.Format(L"%d", p.port);
+        if (!enabled.empty())
+            portStr.Format(L"%d", enabled.front().port);
 
         list->InsertItem(idx, name);
         list->SetItemText(idx, kColumnHost, host);
