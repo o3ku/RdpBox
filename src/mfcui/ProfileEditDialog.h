@@ -46,6 +46,7 @@ private:
     CString m_addresses;
     CString m_username;
     CString m_password;
+    CString m_description;
 
     CBrush m_dialogBrush;
     FlatButton m_btnOK;

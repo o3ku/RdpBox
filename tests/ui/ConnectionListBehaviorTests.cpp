@@ -273,5 +273,37 @@ int main()
         assert(!targetSelectionIndex(1, 3, 0).has_value());
     }
 
+    // Header sort: case-insensitive, Address by first enabled address
+    // (disabled first line skipped, port breaks host ties, no enabled
+    // address last in both directions), Description plain text.
+    {
+        Profile b = profile(L"bravo", L"#10.0.0.1");
+        b.extraAddresses = {L"10.0.0.2"};
+        b.description = L"zeta";
+        Profile a = profile(L"Alpha", L"10.0.0.2");
+        a.port = 3390;
+        a.description = L"Beta note";
+        Profile c = profile(L"charlie", L"#10.0.0.3");
+        c.description = L"alpha note";
+        std::vector<Profile> rows = {b, a, c};
+
+        sortConnectionListProfiles(rows, ConnectionListColumn::Name, true);
+        assert(rows[0].name == L"Alpha" && rows[2].name == L"charlie");
+        sortConnectionListProfiles(rows, ConnectionListColumn::Name, false);
+        assert(rows[0].name == L"charlie" && rows[2].name == L"Alpha");
+
+        // bravo's first enabled is 10.0.0.2:3389, Alpha's 10.0.0.2:3390.
+        sortConnectionListProfiles(rows, ConnectionListColumn::Address, true);
+        assert(rows[0].name == L"bravo" && rows[1].name == L"Alpha"
+               && rows[2].name == L"charlie");
+        sortConnectionListProfiles(rows, ConnectionListColumn::Address, false);
+        assert(rows[0].name == L"Alpha" && rows[1].name == L"bravo"
+               && rows[2].name == L"charlie");
+
+        sortConnectionListProfiles(rows, ConnectionListColumn::Description, true);
+        assert(rows[0].name == L"charlie" && rows[1].name == L"Alpha"
+               && rows[2].name == L"bravo");
+    }
+
     return 0;
 }

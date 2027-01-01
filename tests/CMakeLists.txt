@@ -781,6 +781,8 @@ add_executable(ConnectionListBehaviorTests
     ui/ConnectionListBehaviorTests.cpp
     ${CMAKE_SOURCE_DIR}/src/common/ui/ConnectionListBehavior.cpp
 )
+# sortConnectionListProfiles uses profileAddresses from ProfileRepository.cpp.
+target_link_libraries(ConnectionListBehaviorTests PRIVATE rdpbox_test_support)
 
 target_include_directories(ConnectionListBehaviorTests PRIVATE
     ${CMAKE_SOURCE_DIR}/src

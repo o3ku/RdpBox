@@ -50,6 +50,23 @@ int main()
         assert(edit.selectionStart == 4);
     }
 
+    // Repeated markers: one toggle removes the whole run, and
+    // commenting a mixed selection normalizes "##" to a single '#'
+    // instead of stacking a third.
+    {
+        assert(toggleAddressLineComments(L"##a", 3, 3).text == L"a");
+        assert(toggleAddressLineComments(L"# # a", 5, 5).text == L"a");
+        assert(toggleAddressLineComments(L"  ##a", 5, 5).text == L"  a");
+        const AddressTextEdit on = toggleAddressLineComments(L"##a\nb", 0, 5);
+        assert(on.text == L"#a\n#b");
+        const AddressTextEdit off = toggleAddressLineComments(on.text, 0, 6);
+        assert(off.text == L"a\nb");
+        // Round trip from a hand-typed double marker.
+        const AddressTextEdit roundTrip = toggleAddressLineComments(
+            toggleAddressLineComments(L"##a", 0, 0).text, 0, 0);
+        assert(roundTrip.text == L"#a");
+    }
+
     // Move single line down/up, cursor follows.
     {
         const AddressTextEdit down = moveAddressLines(L"a\nbb\nc", 0, 0, 1);

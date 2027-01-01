@@ -29,6 +29,7 @@ void ProfileEditDialog::DoDataExchange(CDataExchange *dx)
     DDX_Text(dx, IDC_PROFILE_ADDRESSES, m_addresses);
     DDX_Text(dx, IDC_PROFILE_USERNAME, m_username);
     DDX_Text(dx, IDC_PROFILE_PASSWORD, m_password);
+    DDX_Text(dx, IDC_PROFILE_DESCRIPTION, m_description);
     DDX_Control(dx, IDOK, m_btnOK);
     DDX_Control(dx, IDCANCEL, m_btnCancel);
     DDX_Control(dx, IDC_PROFILE_PASSWORD_EYE, m_passwordEye);
@@ -42,7 +43,8 @@ BOOL ProfileEditDialog::OnInitDialog()
     DialogStyle::makeFlatOwnerDraw(m_btnOK, true);
     DialogStyle::makeFlatOwnerDraw(m_btnCancel);
     for (UINT editId : {IDC_PROFILE_NAME, IDC_PROFILE_USERNAME,
-                        IDC_PROFILE_PASSWORD, IDC_PROFILE_ADDRESSES})
+                        IDC_PROFILE_PASSWORD, IDC_PROFILE_ADDRESSES,
+                        IDC_PROFILE_DESCRIPTION})
         DialogStyle::flattenEdit(GetDlgItem(editId));
     SendDlgItemMessage(IDC_PROFILE_ADDRESSES, EM_SETCUEBANNER, FALSE,
                        reinterpret_cast<LPARAM>(L"host or host:port"));
@@ -190,6 +192,9 @@ bool ProfileEditDialog::readFields(Profile &profile, CString &error) const
     CString username = m_username;
     username.Trim();
     profile.username = static_cast<LPCWSTR>(username);
+    CString description = m_description;
+    description.Trim();
+    profile.description = static_cast<LPCWSTR>(description);
     profile.password = static_cast<LPCWSTR>(m_password);
 
 
@@ -220,6 +225,7 @@ void ProfileEditDialog::setProfile(const Profile &profile)
     m_addresses = addresses;
 
     m_username = profile.username.c_str();
+    m_description = profile.description.c_str();
     m_password = profile.password.c_str();
 }
 

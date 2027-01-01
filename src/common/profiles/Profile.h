@@ -11,6 +11,9 @@ struct Profile
     int port = 3389;
     std::wstring username;
     std::wstring password;
+    // Free-form note shown in the connections list; optional in
+    // profiles.json (absent in files written by older versions).
+    std::wstring description;
     bool fullScreenOnConnect = false;
     std::string lastConnectedAt;
 
@@ -105,3 +108,7 @@ void applyProfileAddressLines(Profile &profile, const ProfileAddressListParse &p
 
 // First enabled address formatted for display, empty when none is enabled.
 std::wstring profileDisplayAddress(const Profile &profile);
+
+// First enabled address plus a " (+N)" suffix when further enabled
+// addresses follow (disabled fallbacks do not count), for list display.
+std::wstring profileAddressSummary(const Profile &profile);

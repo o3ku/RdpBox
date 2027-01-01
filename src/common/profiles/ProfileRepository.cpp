@@ -133,21 +133,25 @@ std::wstring formatProfileAddress(const std::wstring &host, int port)
 namespace
 {
 // Splits a stored/edited line into its '#' disabled marker and the address
-// text. Leading whitespace and whitespace after '#' are tolerated.
+// text. Leading whitespace is tolerated, as are repeated markers with
+// whitespace between/after them ("##host", "# # host"): any run of '#'
+// means disabled, and normalization stores back a single '#', so a stray
+// second '#' can never become part of the host name.
 bool splitDisabledMarker(const std::wstring &line, std::wstring &addressText)
 {
-    const std::size_t first = line.find_first_not_of(L" \t\r");
-    if (first == std::wstring::npos) {
+    std::size_t pos = line.find_first_not_of(L" \t\r");
+    if (pos == std::wstring::npos) {
         addressText.clear();
         return false;
     }
-    if (line[first] != L'#') {
-        addressText = line.substr(first);
-        return false;
+    bool disabled = false;
+    while (pos < line.size() && line[pos] == L'#') {
+        disabled = true;
+        const std::size_t rest = line.find_first_not_of(L" \t\r", pos + 1);
+        pos = rest == std::wstring::npos ? line.size() : rest;
     }
-    const std::size_t rest = line.find_first_not_of(L" \t\r", first + 1);
-    addressText = rest == std::wstring::npos ? std::wstring() : line.substr(rest);
-    return true;
+    addressText = line.substr(pos);
+    return disabled;
 }
 
 std::wstring normalizedAddressLine(const std::wstring &line)
@@ -257,6 +261,18 @@ std::wstring profileDisplayAddress(const Profile &profile)
     return formatProfileAddress(addresses.front().host, addresses.front().port);
 }
 
+std::wstring profileAddressSummary(const Profile &profile)
+{
+    const std::vector<ProfileAddress> addresses = profileAddresses(profile);
+    if (addresses.empty())
+        return {};
+    std::wstring summary =
+        formatProfileAddress(addresses.front().host, addresses.front().port);
+    if (addresses.size() > 1)
+        summary += L" (+" + std::to_wstring(addresses.size() - 1) + L")";
+    return summary;
+}
+
 void to_json(nlohmann::json &j, const Profile &p)
 {
     j = nlohmann::json{
@@ -268,6 +284,10 @@ void to_json(nlohmann::json &j, const Profile &p)
         {"lastConnectedAt", p.lastConnectedAt},
         {"extraAddresses", utf8Strings(p.extraAddresses)},
     };
+    // Optional: omitted when empty so files stay identical for profiles
+    // that never set one; older versions ignore the key either way.
+    if (!p.description.empty())
+        j["description"] = utf8FromWide(p.description);
     if (PasswordProtection::mode() == PasswordProtection::Mode::Portable)
         j["passwordPortable"] = PasswordProtection::protectPortable(p.password);
     else
@@ -280,6 +300,7 @@ void from_json(const nlohmann::json &j, Profile &p)
     p.host = wideFromUtf8(j.value("host", ""));
     p.port = j.value("port", 3389);
     p.username = wideFromUtf8(j.value("username", ""));
+    p.description = wideFromUtf8(j.value("description", ""));
     // Legacy domain/clipboardEnabled/ignoreCertificate keys are ignored:
     // clipboard redirection is always on and certificates are not verified
     // (deliberate posture, no UI option). Unknown keys drop on save.
@@ -440,6 +461,7 @@ bool sameProfilesIgnoringVolatile(const std::vector<Profile> &left, const std::v
         const Profile &b = right[i];
         if (a.name != b.name || a.host != b.host || a.port != b.port
             || a.username != b.username || a.password != b.password
+            || a.description != b.description
             || a.fullScreenOnConnect != b.fullScreenOnConnect
             || a.extraAddresses != b.extraAddresses)
             return false;
@@ -557,7 +579,8 @@ std::vector<Profile> ProfileRepository::search(const std::wstring &query) const
     for (const Profile &profile : m_profiles) {
         bool matches = containsInsensitive(profile.name, query)
             || containsInsensitive(profile.host, query)
-            || containsInsensitive(profile.username, query);
+            || containsInsensitive(profile.username, query)
+            || containsInsensitive(profile.description, query);
         for (const std::wstring &extra : profile.extraAddresses) {
             if (matches)
                 break;

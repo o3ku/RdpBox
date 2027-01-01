@@ -76,6 +76,7 @@ QtProfileDialog::QtProfileDialog(QWidget *parent)
     m_passwordEdit = new QLineEdit(this);
     m_passwordEdit->setEchoMode(QLineEdit::Password);
     addPasswordEye(m_passwordEdit);
+    m_descriptionEdit = new QLineEdit(this);
     m_addressesEdit = new QPlainTextEdit(this);
     m_addressesEdit->setPlaceholderText(tr("host or host:port"));
     m_addressesEdit->setTabChangesFocus(true);
@@ -107,6 +108,8 @@ QtProfileDialog::QtProfileDialog(QWidget *parent)
     grid->addWidget(makeLabel(tr("Addresses"), this, true), 3, 0);
     grid->addWidget(m_addressesEdit, 3, 1);
     grid->addWidget(addressesHint, 4, 1);
+    grid->addWidget(makeLabel(tr("Description"), this), 5, 0);
+    grid->addWidget(m_descriptionEdit, 5, 1);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     arrangeDialogButtonsPrimaryRight(buttons);
@@ -135,6 +138,7 @@ void QtProfileDialog::setProfile(const Profile &profile)
     m_nameEdit->setText(QString::fromStdWString(profile.name));
     m_usernameEdit->setText(QString::fromStdWString(profile.username));
     m_passwordEdit->setText(QString::fromStdWString(profile.password));
+    m_descriptionEdit->setText(QString::fromStdWString(profile.description));
 
     QStringList addresses;
     for (const std::wstring &line : profileAddressLines(profile))
@@ -155,6 +159,7 @@ Profile QtProfileDialog::profileFrom(const ProfileAddressListParse &parsed) cons
     profile.name = m_nameEdit->text().trimmed().toStdWString();
     profile.username = m_usernameEdit->text().trimmed().toStdWString();
     profile.password = m_passwordEdit->text().toStdWString();
+    profile.description = m_descriptionEdit->text().trimmed().toStdWString();
 
     applyProfileAddressLines(profile, parsed);
     return profile;

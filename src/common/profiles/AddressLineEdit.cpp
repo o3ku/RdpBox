@@ -86,6 +86,23 @@ bool isCommented(const std::wstring &line)
     const std::size_t first = line.find_first_not_of(L" \t");
     return first != std::wstring::npos && line[first] == L'#';
 }
+
+// Removes every leading '#' marker (with whitespace between/after them,
+// "##host" / "# # host"), keeping the indent before the first marker.
+// Returns the number of characters removed.
+std::size_t stripCommentMarkers(std::wstring &line)
+{
+    const std::size_t indent = line.find_first_not_of(L" \t");
+    if (indent == std::wstring::npos || line[indent] != L'#')
+        return 0;
+    std::size_t pos = indent;
+    while (pos < line.size() && line[pos] == L'#') {
+        const std::size_t rest = line.find_first_not_of(L" \t", pos + 1);
+        pos = rest == std::wstring::npos ? line.size() : rest;
+    }
+    line.erase(indent, pos - indent);
+    return pos - indent;
+}
 }
 
 AddressTextEdit toggleAddressLineComments(const std::wstring &text,
@@ -122,20 +139,26 @@ AddressTextEdit toggleAddressLineComments(const std::wstring &text,
     long long endShift = 0;
     for (std::size_t i = first; i <= last; ++i) {
         std::wstring &line = lines.lines[i];
-        if (isBlank(line) || (comment && isCommented(line)))
+        if (isBlank(line))
             continue;
         long long delta = 0;
         if (comment) {
-            line.insert(line.begin(), L'#');
-            delta = 1;
-        } else {
-            const std::size_t hash = line.find_first_not_of(L" \t");
-            line.erase(hash, 1);
-            delta = -1;
-            if (hash < line.size() && line[hash] == L' ') {
-                line.erase(hash, 1);
-                delta = -2;
+            if (isCommented(line)) {
+                // Already disabled: normalize a stray "##" run to the
+                // single stored marker instead of stacking another.
+                const std::size_t removed = stripCommentMarkers(line);
+                line.insert(line.begin(), L'#');
+                delta = 1 - static_cast<long long>(removed);
+                if (delta == 0)
+                    continue;
+            } else {
+                line.insert(line.begin(), L'#');
+                delta = 1;
             }
+        } else {
+            // One toggle removes the whole marker run, however the
+            // line was typed ("##host", "# # host").
+            delta = -static_cast<long long>(stripCommentMarkers(line));
         }
         if (starts[i] <= selectionStart)
             startShift += delta;

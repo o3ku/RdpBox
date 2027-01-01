@@ -34,5 +34,6 @@ private:
     QLineEdit *m_nameEdit = nullptr;
     QLineEdit *m_usernameEdit = nullptr;
     QLineEdit *m_passwordEdit = nullptr;
+    QLineEdit *m_descriptionEdit = nullptr;
     QPlainTextEdit *m_addressesEdit = nullptr;
 };

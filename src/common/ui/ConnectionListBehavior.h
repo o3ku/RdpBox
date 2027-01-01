@@ -165,3 +165,20 @@ std::size_t repositoryTargetIndexForVisibleInsertIndex(
     int insertIndex);
 
 std::optional<int> targetSelectionIndex(int currentIndex, int itemCount, int delta);
+
+// Connections table columns, in display order. The status dot lives in
+// the Name cell; there is no separate status column.
+enum class ConnectionListColumn
+{
+    Name,
+    Address,
+    User,
+    Description
+};
+
+// View-only header sort: stable, case-insensitive, ties broken by name
+// ascending in both directions. Address sorts by the first enabled
+// address (host, then port); profiles without one sort last either way.
+void sortConnectionListProfiles(std::vector<Profile> &profiles,
+                                ConnectionListColumn column,
+                                bool ascending);
