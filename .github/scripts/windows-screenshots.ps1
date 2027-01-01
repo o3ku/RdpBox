@@ -155,6 +155,19 @@ try {
         Save-Screenshot (Join-Path $OutDir 'connections-dialog.png') $bounds
     }
 
+    # Unfocused filter: Tab moves focus from the search box to the
+    # list, so the shot shows the search box's four gray borders
+    # with no orange focus underline. Shift+Tab returns focus for
+    # the filter shot below.
+    [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+    Start-Sleep -Seconds 1
+    if ([Win32Shot]::GetWindowRect($dialog, [ref]$rect)) {
+        $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+        Save-Screenshot (Join-Path $OutDir 'connections-unfocused.png') $bounds
+    }
+    [System.Windows.Forms.SendKeys]::SendWait('+{TAB}')
+    Start-Sleep -Milliseconds 500
+
     # Filter, then Esc: the search text clears AND the full list must
     # come back (regression shot for the Esc-refresh bug, where
     # WM_SETTEXT sent no EN_CHANGE and the filtered list stayed).

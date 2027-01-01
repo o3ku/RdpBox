@@ -45,12 +45,31 @@ private:
 // Connection list with a self-painted outer border: WS_BORDER's
 // themed frame is nearly invisible on the white dialog (it only
 // darkened on hover repaints), so paint the NC frame in
-// kControlBorder like the edits.
+// kControlBorder like the edits. The list view's client area runs
+// to the window's left/right/bottom edges (only the header and the
+// scrollbar reserve space), so without reserved NC space the
+// client background paints over the frame on those sides -- the
+// left and bottom borders vanished below the header. Reserve 1px
+// of NC area on those sides in WM_NCCALCSIZE so the frame sits
+// outside the client area and cannot be overpainted.
 class ModernListCtrl : public CListCtrl
 {
 protected:
     LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override
     {
+        if (message == WM_NCCALCSIZE) {
+            const LRESULT result =
+                CListCtrl::WindowProc(message, wParam, lParam);
+            const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+            const int border = Win10Theme::scale(1, dpi);
+            RECT *client = wParam
+                ? &reinterpret_cast<NCCALCSIZE_PARAMS *>(lParam)->rgrc[0]
+                : reinterpret_cast<RECT *>(lParam);
+            client->left += border;
+            client->right -= border;
+            client->bottom -= border;
+            return result;
+        }
         if (message == WM_NCPAINT) {
             CWindowDC dc(this);
             CRect rect;
