@@ -125,6 +125,24 @@ int main()
         assert(t.find(L"Another connection took over") != std::wstring::npos);
         assert(t.find(L"\x2022  pc.example.com") != std::wstring::npos);   // never tried
     }
+    // Connected on the first address, then disconnected by another
+    // connection: the sequence must not fall back to the next address.
+    // That next logon would force-disconnect whoever holds the session
+    // now (on a single-session host, possibly this session itself).
+    {
+        ConnectSequence cameUp;
+        cameUp.reset(profile);
+        cameUp.markConnecting();
+        cameUp.noteConnected();
+        assert(!cameUp.noteFailure(
+            "Another user connected to the server, forcing the disconnection "
+            "of the current connection."));
+        assert(!cameUp.exhausted());
+        assert(cameUp.current()->host == L"10.0.0.8");   // never advanced
+        const std::wstring t = cameUp.overlayText();
+        assert(t.find(L"\x2713  10.0.0.8:3390") != std::wstring::npos);
+        assert(t.find(L"\x2715") == std::wstring::npos);
+    }
     // One address: one candidate. No valid host: nothing to try.
     Profile plain = Profile::create();
     plain.name = L"plain";

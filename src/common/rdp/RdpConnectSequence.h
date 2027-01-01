@@ -84,5 +84,11 @@ private:
     ConnectAttemptSettings m_settings;
     std::vector<Entry> m_entries;
     std::size_t m_index = 0;
+    // Once a candidate connected the sequence is done for good: a later
+    // disconnect is the end of a session, never a reason to try the next
+    // address. The views already gate on that, but the sequence itself
+    // must not advance either - on a single-session host the next address
+    // logging on would force-disconnect the session that just came up.
+    bool m_connected = false;
 };
 }

@@ -32,6 +32,7 @@ void ConnectSequence::reset(const Profile &profile, bool consoleSession)
 {
     m_entries.clear();
     m_index = 0;
+    m_connected = false;
     m_settings = { profile.username, profile.password, consoleSession };
 
     for (const ProfileAddress &address : profileAddresses(profile)) {
@@ -79,7 +80,7 @@ void ConnectSequence::markConnecting()
 
 bool ConnectSequence::noteFailure(const std::string &errorText)
 {
-    if (exhausted())
+    if (exhausted() || m_connected)
         return false;
     m_entries[m_index].outcome = CandidateOutcome::Failed;
     m_entries[m_index].error = errorText;
@@ -107,6 +108,7 @@ void ConnectSequence::noteConnected()
 {
     if (exhausted())
         return;
+    m_connected = true;
     m_entries[m_index].outcome = CandidateOutcome::Connected;
 }
 

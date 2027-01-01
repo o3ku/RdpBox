@@ -209,6 +209,9 @@ public:
     // a session: it holds a real connection that has to be torn down properly,
     // not an attempt that already failed.
     std::atomic_bool everConnected{false};
+    // "host:port" for the session log, set before the worker starts so the
+    // connected/abandoned lines can name the attempt they belong to.
+    std::string hostLabel;
     // Cleared by the worker once it has released everything it holds.
     std::shared_ptr<FreeRdpProcess::Abandoned> alive;
 
@@ -376,6 +379,11 @@ void FreeRdpProcess::start(const std::wstring &host,
         // what /admin and /console set, and what .rdp administrative
         // session maps to. Session-level only; never persisted.
         freerdp_settings_set_bool(settings, FreeRDP_ConsoleSession, consoleSession ? TRUE : FALSE) &&
+        // Nothing reconnects on its own: FreeRDP's auto-reconnect (ARC
+        // cookie) must stay off explicitly, not just by default, so a
+        // dropped session can never log on a second time behind the UI
+        // and force-disconnect whoever holds the single session now.
+        freerdp_settings_set_bool(settings, FreeRDP_AutoReconnectEnabled, FALSE) &&
         freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, TRUE);
 
     if (configured) {
@@ -424,6 +432,7 @@ void FreeRdpProcess::start(const std::wstring &host,
     // Last chance to give up: from here on the context belongs to the worker,
     // which releases it exactly once whether or not a stop() races this call.
     std::shared_ptr<FreeRdpBackend> backend = std::make_shared<FreeRdpBackend>(this, context);
+    backend->hostLabel = hostUtf8 + ":" + std::to_string(serverPort);
     {
         std::scoped_lock lock(m_d->mutex);
         backend->desktopSize = m_d->desktopSize;
@@ -524,6 +533,16 @@ void FreeRdpProcess::runWorker(std::shared_ptr<FreeRdpBackend> backend)
     // to be torn down from an attempt that failed and has nothing to release.
     if (connected)
         backend->everConnected.store(true);
+    {
+        // The logon completing after stop() gave up on this attempt is the
+        // one invisible second logon: it can force-disconnect the attempt
+        // that replaced it on a single-session host, then unwinds itself.
+        // Name it in the log so that sequence is recognisable after the fact.
+        std::scoped_lock lock(backend->mutex);
+        if (connected && backend->stopRequested)
+            sessionLog("session connect completed after stop requested " + backend->hostLabel
+                       + " (abandoned attempt may have taken over the session)");
+    }
 
     // Every path out of the loop names itself here; the generic freerdp
     // "connection was cancelled" text hides which of these fired.
@@ -721,7 +740,8 @@ void FreeRdpProcess::stop()
             // keeps publishing into its own object and releases the freerdp
             // context when it finally unwinds. Leaking one dead session beats
             // freezing the window or freeing memory a live thread still uses.
-            sessionLog("session teardown: worker still running after its grace; abandoning it");
+            sessionLog("session teardown: worker still running after its grace; abandoning it "
+                       + backend->hostLabel);
             std::fprintf(stderr, "RdpBox: FreeRDP worker still running after %lldms grace; "
                                  "abandoning this session.\n",
                          static_cast<long long>(grace / 1ms));
@@ -802,6 +822,12 @@ void FreeRdpProcess::publishFromWorker(FreeRdpBackend &backend, State state, con
         m_d->state = state;
         callback = m_d->stateChanged;
     }
+
+    // PostConnect reached: this attempt holds the session and the address
+    // sequence is over. Logging the transition separates "failed before
+    // logon, fell back" from "came up, then was disconnected" in the log.
+    if (state == State::Running)
+        sessionLog("session connected " + backend.hostLabel);
 
     m_d->post(callback, state);
 }
