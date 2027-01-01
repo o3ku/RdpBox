@@ -383,7 +383,7 @@ void FreeRdpProcess::start(const std::wstring &host,
         // cookie) must stay off explicitly, not just by default, so a
         // dropped session can never log on a second time behind the UI
         // and force-disconnect whoever holds the single session now.
-        freerdp_settings_set_bool(settings, FreeRDP_AutoReconnectEnabled, FALSE) &&
+        freerdp_settings_set_bool(settings, FreeRDP_AutoReconnectionEnabled, FALSE) &&
         freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, TRUE);
 
     if (configured) {
