@@ -163,7 +163,7 @@ BOOL FlatMessageDialog::OnInitDialog()
         dluToPx(kMaxDialogWidth - 2 * kMargin - kIconSize - kIconTextGap, 0).cx;
     CRect measure(0, 0, maxTextWidthPx, 0);
     dc.DrawText(m_text, &measure, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
-    const int textWidthPx = std::max(measure.Width(), dluToPx(120, 0).cx);
+    const int textWidthPx = std::max(static_cast<int>(measure.Width()), dluToPx(120, 0).cx);
     CRect wrapped(0, 0, textWidthPx, 0);
     dc.DrawText(m_text, &wrapped, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
     const int textHeightPx = wrapped.Height();
