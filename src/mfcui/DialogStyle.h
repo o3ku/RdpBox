@@ -23,14 +23,59 @@ inline void makeFlatOwnerDraw(FlatButton &button, bool isDefault = false)
     button.setDefault(isDefault);
 }
 
-// Flat edit: drop the sunken themed edge, keep WS_BORDER's 1px hairline
-// (same treatment as the Connections search box and list).
-inline void flattenEdit(CWnd *edit)
+// Edit control with a self-painted flat border. WS_BORDER alone lets
+// the visual style draw the frame: on the white dialog that themed
+// hairline is nearly invisible until a hover repaint darkens it.
+// Painting the NC frame ourselves (kControlBorder, brand-orange
+// bottom edge on focus, same as the Connections search box) keeps
+// the border plainly visible in every state.
+class FlatEdit : public CEdit
+{
+protected:
+    LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override
+    {
+        if (message == WM_NCPAINT) {
+            CWindowDC dc(this);
+            CRect rect;
+            GetWindowRect(&rect);
+            rect.OffsetRect(-rect.left, -rect.top);
+            CBrush brush(Win10Theme::kControlBorder);
+            dc.FrameRect(&rect, &brush);
+            if (GetFocus() == this) {
+                const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+                const int thickness = Win10Theme::scale(2, dpi);
+                CRect underline(rect.left, rect.bottom - thickness,
+                                rect.right, rect.bottom);
+                dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
+            }
+            return 0;
+        }
+        const LRESULT result = CEdit::WindowProc(message, wParam, lParam);
+        if (message == WM_SETFOCUS || message == WM_KILLFOCUS
+            || (message == WM_SHOWWINDOW && wParam)) {
+            // Deferred: the initial themed NC paint can land after a
+            // synchronous frame redraw and paint over our border.
+            PostMessage(kRepaintFrameMessage);
+        } else if (message == kRepaintFrameMessage) {
+            RedrawWindow(nullptr, nullptr,
+                         RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+        }
+        return result;
+    }
+
+private:
+    static constexpr UINT kRepaintFrameMessage = WM_APP + 0x52;
+};
+
+// Flat edit: drop the sunken themed edge and subclass for the
+// self-painted border above. `flatEdit` must outlive the dialog.
+inline void flattenEdit(CWnd *edit, FlatEdit &flatEdit)
 {
     if (!edit || !edit->GetSafeHwnd())
         return;
     edit->ModifyStyleEx(WS_EX_CLIENTEDGE, 0, SWP_FRAMECHANGED);
     edit->ModifyStyle(0, WS_BORDER, SWP_FRAMECHANGED);
+    (flatEdit.SubclassWindow)(edit->GetSafeHwnd());
 }
 
 inline bool isEditControl(CWnd *window)

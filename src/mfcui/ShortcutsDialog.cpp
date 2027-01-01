@@ -137,8 +137,9 @@ BOOL ShortcutsDialog::OnInitDialog()
     m_dialogBrush.CreateSolidBrush(Win10Theme::kSurface);
     DialogStyle::makeFlatOwnerDraw(m_btnOK, true);
     DialogStyle::makeFlatOwnerDraw(m_btnCancel);
-    for (const CaptureEdit &capture : m_captures)
-        DialogStyle::flattenEdit(GetDlgItem(capture.controlId));
+    for (int i = 0; i < 3; ++i)
+        DialogStyle::flattenEdit(GetDlgItem(m_captures[i].controlId),
+                                 m_flatEdits[i]);
     refreshEditTexts();
     return TRUE;
 }

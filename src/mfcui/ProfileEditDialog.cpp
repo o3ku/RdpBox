@@ -43,10 +43,11 @@ BOOL ProfileEditDialog::OnInitDialog()
     m_dialogBrush.CreateSolidBrush(Win10Theme::kSurface);
     DialogStyle::makeFlatOwnerDraw(m_btnOK, true);
     DialogStyle::makeFlatOwnerDraw(m_btnCancel);
-    for (UINT editId : {IDC_PROFILE_NAME, IDC_PROFILE_USERNAME,
-                        IDC_PROFILE_PASSWORD, IDC_PROFILE_ADDRESSES,
-                        IDC_PROFILE_DESCRIPTION})
-        DialogStyle::flattenEdit(GetDlgItem(editId));
+    const UINT editIds[] = {IDC_PROFILE_NAME, IDC_PROFILE_USERNAME,
+                            IDC_PROFILE_PASSWORD, IDC_PROFILE_ADDRESSES,
+                            IDC_PROFILE_DESCRIPTION};
+    for (int i = 0; i < 5; ++i)
+        DialogStyle::flattenEdit(GetDlgItem(editIds[i]), m_flatEdits[i]);
     SendDlgItemMessage(IDC_PROFILE_ADDRESSES, EM_SETCUEBANNER, FALSE,
                        reinterpret_cast<LPARAM>(L"host or host:port"));
     if (CWnd *password = GetDlgItem(IDC_PROFILE_PASSWORD))

@@ -122,7 +122,7 @@ void SearchEdit::OnNcPaint()
     // Flat 1px hairline. Focused: the bottom edge alone turns brand
     // orange (2px) instead of stacking an underline inside the gray
     // border, which read as a double line.
-    CBrush brush(Win10Theme::kBorder);
+    CBrush brush(Win10Theme::kControlBorder);
     dc.FrameRect(&rect, &brush);
     if (GetFocus() == this) {
         const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());

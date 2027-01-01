@@ -67,6 +67,10 @@ struct ThemeColors
     // Dialog background: white in the light theme (matching the MFC
     // dialogs), the window color in the dark theme.
     QColor dialog;
+    // Input-control outer border on the white dialog: `border`
+    // (#c9ced6 light) all but vanished there, matching the MFC
+    // kControlBorder fix.
+    QColor controlBorder;
     QColor accent = QColor(0xcb, 0x83, 0x06);
 };
 
@@ -92,6 +96,7 @@ const ThemeColors &lightThemeColors()
         QColor(0xcb, 0xd5, 0xe1),   // sessionText
         QColor(0xcb, 0x83, 0x06),   // winOutline (light theme): brand orange
         QColor(0xff, 0xff, 0xff),   // dialog
+        QColor(0xa6, 0xa6, 0xa6),   // controlBorder (MFC kControlBorder)
     };
     return colors;
 }
@@ -118,6 +123,7 @@ const ThemeColors &darkThemeColors()
         QColor(0xcb, 0xd5, 0xe1),   // sessionText
         QColor(0xcb, 0x83, 0x06),   // winOutline (dark theme): brand orange
         QColor(0x1b, 0x21, 0x29),   // dialog (same as window)
+        QColor(0x5a, 0x65, 0x77),   // controlBorder
     };
     return colors;
 }
@@ -239,8 +245,10 @@ QString themeStyleSheet(const ThemeColors &colors)
         "#addButton { background: transparent; border: 0; border-radius: 4px; }"
         "#addButton:hover { background: %HOVER%; }"
         "QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox { background: %FIELD%;"
-        " border: 1px solid %BORDER%; border-radius: 4px; padding: 6px;"
+        " border: 1px solid %CONTROLBORDER%; border-radius: 4px; padding: 6px;"
         " selection-background-color: %SELECT%; }"
+        "QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus,"
+        " QSpinBox:focus, QDoubleSpinBox:focus { border-color: #cb8306; }"
         "QGroupBox { border: 1px solid %BORDER%; border-radius: 6px;"
         " margin-top: 10px; padding-top: 10px; background: transparent; }"
         "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left;"
@@ -257,7 +265,7 @@ QString themeStyleSheet(const ThemeColors &colors)
         " width: 10px; height: 12px; }"
         "QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(%SPIN_DOWN%);"
         " width: 10px; height: 12px; }"
-        "QListWidget { background: %PANEL%; border: 1px solid %BORDER%; outline: 0; }"
+        "QListWidget { background: %PANEL%; border: 1px solid %CONTROLBORDER%; outline: 0; }"
         "QListWidget::item { border-bottom: 1px solid %ROWSEP%; }"
         "QListWidget::item:selected { background: %SELECT%; color: %SELECTTEXT%; }"
         "#connectionRow, #connectionRow QLabel { background: transparent; }"
@@ -307,6 +315,7 @@ QString themeStyleSheet(const ThemeColors &colors)
         {QStringLiteral("%TEXT%"), colors.text},
         {QStringLiteral("%TITLE%"), colors.title},
         {QStringLiteral("%BORDER%"), colors.border},
+        {QStringLiteral("%CONTROLBORDER%"), colors.controlBorder},
         {QStringLiteral("%PANEL%"), colors.panel},
         {QStringLiteral("%FIELD%"), colors.field},
         {QStringLiteral("%HOVER%"), colors.hover},

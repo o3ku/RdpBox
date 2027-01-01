@@ -8,6 +8,7 @@
 #include "common/ui/ConnectionListBehavior.h"
 #include "mfcui/FlatButton.h"
 #include "mfcui/SearchEdit.h"
+#include "mfcui/Win10Theme.h"
 
 #include <functional>
 #include <string>
@@ -39,6 +40,40 @@ protected:
 private:
     int m_sortColumn = -1;
     bool m_sortAscending = true;
+};
+
+// Connection list with a self-painted outer border: WS_BORDER's
+// themed frame is nearly invisible on the white dialog (it only
+// darkened on hover repaints), so paint the NC frame in
+// kControlBorder like the edits.
+class ModernListCtrl : public CListCtrl
+{
+protected:
+    LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override
+    {
+        if (message == WM_NCPAINT) {
+            CWindowDC dc(this);
+            CRect rect;
+            GetWindowRect(&rect);
+            rect.OffsetRect(-rect.left, -rect.top);
+            CBrush brush(Win10Theme::kControlBorder);
+            dc.FrameRect(&rect, &brush);
+            return 0;
+        }
+        const LRESULT result = CListCtrl::WindowProc(message, wParam, lParam);
+        if (message == WM_SHOWWINDOW && wParam) {
+            // Deferred past the initial themed NC paint, which can
+            // otherwise land after us and paint over the border.
+            PostMessage(kRepaintFrameMessage);
+        } else if (message == kRepaintFrameMessage) {
+            RedrawWindow(nullptr, nullptr,
+                         RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+        }
+        return result;
+    }
+
+private:
+    static constexpr UINT kRepaintFrameMessage = WM_APP + 0x53;
 };
 
 class ConnectionListDialog : public CDialogEx
@@ -131,6 +166,7 @@ private:
 
     SearchEdit m_searchEdit;
     ModernListHeader m_listHeader;
+    ModernListCtrl m_listCtrl;
     CImageList m_rowHeightImages;
     CBrush m_dialogBrush;
     FlatButton m_btnNew;

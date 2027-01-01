@@ -19,6 +19,10 @@ constexpr COLORREF kBrandAccentPressed = RGB(240, 220, 182);
 constexpr COLORREF kSurface = RGB(255, 255, 255);
 constexpr COLORREF kSurfaceMuted = RGB(243, 243, 243);
 constexpr COLORREF kBorder = RGB(204, 204, 204);
+// Outer border of input controls (edits, list) on the white dialog:
+// kBorder (#cccccc) all but vanished on white and only showed once a
+// hover repaint drew it; #a6a6a6 stays flat but is plainly visible.
+constexpr COLORREF kControlBorder = RGB(166, 166, 166);
 constexpr COLORREF kBorderSubtle = RGB(229, 229, 229);
 constexpr COLORREF kText = RGB(33, 33, 33);
 constexpr COLORREF kBrandAccentText = RGB(244, 234, 204);
