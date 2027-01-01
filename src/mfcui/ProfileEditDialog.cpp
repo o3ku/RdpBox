@@ -1,4 +1,5 @@
 #include "ProfileEditDialog.h"
+#include "mfcui/FlatMessageDialog.h"
 
 
 #include "common/profiles/AddressLineEdit.h"
@@ -52,6 +53,7 @@ BOOL ProfileEditDialog::OnInitDialog()
         m_passwordChar = static_cast<WCHAR>(
             password->SendMessage(EM_GETPASSWORDCHAR, 0, 0));
     if (m_tooltip.Create(this)) {
+        DialogStyle::styleTooltip(m_tooltip);
         m_tooltip.AddTool(&m_passwordEye, L"Show password");
     }
     return TRUE;
@@ -141,7 +143,7 @@ void ProfileEditDialog::OnOK()
     // A malformed line leaves the address list empty, so report the line
     // itself before the "nothing to connect to" check below.
     if (!addressesValid) {
-        MessageBox(addressError, L"Invalid Address", MB_OK | MB_ICONWARNING);
+        flatMessageBox(this, addressError, L"Invalid Address", MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -150,7 +152,7 @@ void ProfileEditDialog::OnOK()
         m_existingNames, m_profile.name);
 
     if (validation == ProfileEditValidationResult::MissingRequiredField) {
-        MessageBox(candidate.name.empty()
+        flatMessageBox(this, candidate.name.empty()
                        ? L"Name is required."
                        : L"Enter at least one enabled address.",
                    L"Connection Properties",
@@ -159,7 +161,7 @@ void ProfileEditDialog::OnOK()
     }
 
     if (validation == ProfileEditValidationResult::InvalidNameCharacter) {
-        MessageBox(L"Connection name cannot contain ',' or '\"'.",
+        flatMessageBox(this, L"Connection name cannot contain ',' or '\"'.",
                    L"Invalid Connection Name",
                    MB_OK | MB_ICONWARNING);
         return;
@@ -168,7 +170,7 @@ void ProfileEditDialog::OnOK()
     if (validation == ProfileEditValidationResult::DuplicateName) {
         CString message;
         message.Format(L"A connection named \"%s\" already exists.", candidate.name.c_str());
-        MessageBox(message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
+        flatMessageBox(this, message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
         if (CWnd *nameEdit = GetDlgItem(IDC_PROFILE_NAME)) {
             nameEdit->SetFocus();
             nameEdit->SendMessage(EM_SETSEL, 0, -1);

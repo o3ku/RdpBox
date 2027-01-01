@@ -4,6 +4,7 @@
 
 #include "BrowserTabBehavior.h"
 #include "ParentResizeForwarder.h"
+#include "DialogStyle.h"
 #include "Win10Theme.h"
 
 #include <algorithm>
@@ -66,6 +67,7 @@ bool BrowserTabBar::create(CWnd *parent, const CRect &rect, UINT id)
     if (created) {
         ensureFonts();
         m_tooltip.Create(this, TTS_NOPREFIX | TTS_ALWAYSTIP);
+        DialogStyle::styleTooltip(m_tooltip);
         m_tooltip.SetMaxTipWidth(400);
         m_tooltip.AddTool(this, L"");
         m_tooltip.Activate(TRUE);

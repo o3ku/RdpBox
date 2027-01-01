@@ -1,4 +1,5 @@
 #include "mfcui/ShortcutsDialog.h"
+#include "mfcui/FlatMessageDialog.h"
 
 
 #include "mfcui/DialogStyle.h"
@@ -217,7 +218,7 @@ bool ShortcutsDialog::validateAndReport()
                            L"Use a key with Ctrl, Shift or Alt, or a function key.",
                            rowNames[i],
                            ui::shortcutChordText(chords[i]).c_str());
-            MessageBox(message, L"Shortcuts", MB_OK | MB_ICONWARNING);
+            flatMessageBox(this, message, L"Shortcuts", MB_OK | MB_ICONWARNING);
             return false;
         }
     }
@@ -227,7 +228,7 @@ bool ShortcutsDialog::validateAndReport()
             continue;  // disabled shortcuts never collide
         for (int j = i + 1; j < 3; ++j) {
             if (chords[j].virtualKey != 0 && chords[i] == chords[j]) {
-                MessageBox(L"Two actions use the same shortcut.",
+                flatMessageBox(this, L"Two actions use the same shortcut.",
                            L"Shortcuts", MB_OK | MB_ICONWARNING);
                 return false;
             }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <afxwin.h>
+#include <afxcmn.h>
 
 #include "mfcui/FlatButton.h"
 #include "mfcui/Win10Theme.h"
@@ -60,6 +61,19 @@ inline HBRUSH ctlColor(CDC *dc, CWnd *window, UINT ctlColor, CBrush &brush)
             return static_cast<HBRUSH>(brush.GetSafeHandle());
     }
     return nullptr;
+}
+
+// Tooltips in the dialog style: white, kText, 9pt Segoe UI instead of
+// the native pale-yellow system tip. The font is process-lifetime.
+inline void styleTooltip(CToolTipCtrl &tooltip)
+{
+    if (!tooltip.GetSafeHwnd())
+        return;
+    tooltip.SetTipBkColor(Win10Theme::kSurface);
+    tooltip.SetTipTextColor(Win10Theme::kText);
+    static HFONT font = Win10Theme::createUiFont(9);
+    if (font)
+        tooltip.SetFont(CFont::FromHandle(font));
 }
 
 } // namespace DialogStyle

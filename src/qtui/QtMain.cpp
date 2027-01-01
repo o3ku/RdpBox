@@ -1,4 +1,5 @@
 #include "qtui/QtMainWindow.h"
+#include "qtui/QtFlatMessageBox.h"
 
 #include "common/AppPaths.h"
 #include "common/ConnectionLaunchArgs.h"
@@ -78,12 +79,12 @@ const ThemeColors &lightThemeColors()
         QColor(0xc9, 0xce, 0xd6),   // border
         QColor(0xff, 0xff, 0xff),   // panel
         QColor(0xff, 0xff, 0xff),   // field
-        QColor(0xe8, 0xed, 0xf4),   // hover
-        QColor(0xdb, 0xea, 0xfe),   // select
+        QColor(0xf3, 0xf4, 0xf6),   // hover
+        QColor(0xf7, 0xec, 0xd4),   // select (brand light, MFC kBrandAccentLight)
         QColor(0x11, 0x18, 0x27),   // selectText
         QColor(0xff, 0xff, 0xff),   // button
-        QColor(0xee, 0xf4, 0xff),   // buttonHover
-        QColor(0xdc, 0xea, 0xfe),   // buttonPressed
+        QColor(0xf7, 0xec, 0xd4),   // buttonHover (brand light)
+        QColor(0xf0, 0xdc, 0xb6),   // buttonPressed (brand pressed)
         QColor(0xb8, 0xc0, 0xcc),   // buttonBorder
         QColor(0x6b, 0x72, 0x80),   // muted
         QColor(0xed, 0xf0, 0xf3),   // rowSep
@@ -264,7 +265,13 @@ QString themeStyleSheet(const ThemeColors &colors)
         " border-radius: 4px; padding: 7px 10px; }"
         "QPushButton:hover { background: %BUTTONHOVER%; }"
         "QPushButton:pressed { background: %BUTTONPRESSED%; }"
-        "QPushButton:default { border-color: #cb8306; }"
+        "QPushButton:default { background: #cb8306; border-color: #cb8306; color: #212121; }"
+        "QPushButton:default:hover { background: #ba7805; border-color: #ba7805; }"
+        "QMessageBox { background: %DIALOG%; }"
+        "QMessageBox QLabel { background: transparent; color: %TEXT%; }"
+        "QDialog QPushButton { border-radius: 0; }"
+        "QMessageBox QPushButton { border-radius: 0; min-width: 96px; min-height: 28px; padding: 4px 10px; }"
+        "QToolTip { background: %DIALOG%; color: %TEXT%; border: 1px solid %BORDER%; padding: 4px 6px; }"
         "QPushButton:disabled { color: %MUTED%; background: %ROWSEP%; }"
         "QMenu { background: %PANEL%; border: 1px solid %BORDER%; }"
         "QMenu::item { padding: 6px 24px; }"
@@ -471,7 +478,7 @@ int main(int argc, char *argv[])
         // Accurate only now: the flag really could not be persisted, so settings
         // and profiles fall back to APPDATA with the DPAPI password mode.
         if (AppPaths::portableModeEnableFailed()) {
-            QMessageBox::warning(
+            qtFlatWarning(
                 &window, QCoreApplication::translate("RdpBox", "Portable mode"),
                 QCoreApplication::translate("RdpBox",
                                             "Portable mode is unavailable: %1 is not writable. "

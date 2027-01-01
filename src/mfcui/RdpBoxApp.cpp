@@ -5,6 +5,7 @@
 #include "common/rdp/RdpSessionKeyboardHook.h"
 #include "common/PasswordProtectionStartup.h"
 #include "MainWindow.h"
+#include "mfcui/FlatMessageDialog.h"
 
 #include <objbase.h>
 #include <winsock2.h>
@@ -88,7 +89,7 @@ BOOL CRdpBoxApp::InitInstance()
         message.Format(L"Portable mode is unavailable: %s is not writable. "
                        L"Settings and profiles fall back to your user profile directory.",
                        executableDirectory.c_str());
-        frame->MessageBox(message, L"Portable mode", MB_OK | MB_ICONWARNING);
+        flatMessageBox(frame, message, L"Portable mode", MB_OK | MB_ICONWARNING);
     }
     frame->PostMessage(m_startupConnectionNames.empty()
                            ? MainWindow::WM_APP_OPEN_CONNECTIONS

@@ -1,4 +1,5 @@
 #include "ConnectionListDialog.h"
+#include "mfcui/FlatMessageDialog.h"
 
 #include "common/ui/ConnectionListBehavior.h"
 #include "DialogStyle.h"
@@ -296,6 +297,8 @@ BOOL ConnectionListDialog::OnInitDialog()
         // and row colors still come from custom draw below, which
         // repaints every cell, so the themed selection never shows.
         ::SetWindowTheme(list->GetSafeHwnd(), L"Explorer", nullptr);
+        if (CToolTipCtrl *tips = list->GetToolTips())
+            DialogStyle::styleTooltip(*tips);
         list->SetBkColor(Win10Theme::kSurface);
         list->SetTextBkColor(CLR_NONE);
         list->SetTextColor(Win10Theme::kText);
@@ -496,7 +499,7 @@ void ConnectionListDialog::OnDeleteClicked()
     else
         message.Format(L"Delete %d connections?", count);
 
-    if (MessageBox(message, L"Delete Connection", MB_YESNO | MB_ICONQUESTION) != IDYES)
+    if (flatMessageBox(this, message, L"Delete Connection", MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
 
     if (!m_repo)
@@ -530,7 +533,7 @@ void ConnectionListDialog::OnConnectClicked()
 
     if (m_selectedProfileNames.empty()) {
         if (!indices.empty())
-            MessageBox(L"Selected connections are already connected.",
+            flatMessageBox(this, L"Selected connections are already connected.",
                        L"Connect", MB_OK | MB_ICONINFORMATION);
         return;
     }
@@ -695,7 +698,7 @@ void ConnectionListDialog::showNameConflictMessage(const CString &name)
 {
     CString message;
     message.Format(L"Connection name \"%s\" already exists.", static_cast<LPCWSTR>(name));
-    MessageBox(message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
+    flatMessageBox(this, message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
 }
 
 std::vector<int> ConnectionListDialog::selectedIndices() const

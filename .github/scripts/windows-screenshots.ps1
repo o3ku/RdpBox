@@ -178,7 +178,7 @@ try {
     # PostMessage, not SendMessage, because each opens a modal dialog
     # that would block a synchronous send until closed. Fragile if the
     # ids are renumbered or the dialog titles change; Esc closes each.
-    function Save-DialogShot([string]$Title, [string]$File) {
+    function Save-DialogShot([string]$Title, [string]$File, [string]$CloseKeys = '{ESC}') {
         $hwnd = Wait-Window $Title 15
         [Win32Shot]::SetForegroundWindow($hwnd) | Out-Null
         Start-Sleep -Seconds 1
@@ -187,11 +187,20 @@ try {
             $b = New-Object System.Drawing.Rectangle $r.Left, $r.Top, ($r.Right - $r.Left), ($r.Bottom - $r.Top)
             Save-Screenshot (Join-Path $OutDir $File) $b
         }
-        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+        [System.Windows.Forms.SendKeys]::SendWait($CloseKeys)
         Start-Sleep -Seconds 1
     }
     [Win32Shot]::PostMessage($dialog, 0x0111, [IntPtr]1102, [IntPtr]::Zero) | Out-Null
     Save-DialogShot 'Connection Properties' 'profile-edit.png'
+
+    # Flat message dialog: Delete on the selected row opens the
+    # Yes/No confirmation (1104 = IDC_CONNECTION_DELETE). Esc is
+    # inert there by design, so close with Alt+N (the &No mnemonic);
+    # nothing is deleted.
+    [Win32Shot]::SetForegroundWindow($dialog) | Out-Null
+    Start-Sleep -Milliseconds 500
+    [Win32Shot]::PostMessage($dialog, 0x0111, [IntPtr]1104, [IntPtr]::Zero) | Out-Null
+    Save-DialogShot 'Delete Connection' 'message-dialog.png' '%n'
 
     # Close the dialog and shoot the bare main window.
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')

@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "mfcui/FlatMessageDialog.h"
 
 #include "common/AppPaths.h"
 #include "common/UpdateClient.h"
@@ -28,68 +29,6 @@ struct UpdateDownloadResult
     bool success = false;
     std::wstring errorMessage;
 };
-
-struct MessageBoxCenterContext
-{
-    HWND owner = nullptr;
-    HHOOK hook = nullptr;
-};
-
-thread_local MessageBoxCenterContext *g_messageBoxCenterContext = nullptr;
-
-LRESULT CALLBACK centerMessageBoxHook(int code, WPARAM wParam, LPARAM lParam)
-{
-    if (code != HCBT_ACTIVATE || !g_messageBoxCenterContext || !g_messageBoxCenterContext->owner)
-        return ::CallNextHookEx(g_messageBoxCenterContext ? g_messageBoxCenterContext->hook : nullptr,
-                                code, wParam, lParam);
-
-    HWND dialog = reinterpret_cast<HWND>(wParam);
-    RECT ownerRect = {};
-    RECT dialogRect = {};
-    bool haveOwnerRect = false;
-    if (::IsIconic(g_messageBoxCenterContext->owner)) {
-        // GetWindowRect on a minimized window returns the off-screen iconic
-        // placeholder (-32000,-32000); center on the restore position instead.
-        WINDOWPLACEMENT placement = {};
-        placement.length = sizeof(placement);
-        if (::GetWindowPlacement(g_messageBoxCenterContext->owner, &placement)) {
-            ownerRect = placement.rcNormalPosition;
-            haveOwnerRect = true;
-        }
-    }
-    if (!haveOwnerRect)
-        haveOwnerRect = ::GetWindowRect(g_messageBoxCenterContext->owner, &ownerRect) != FALSE;
-    if (haveOwnerRect && ::GetWindowRect(dialog, &dialogRect)) {
-        const int dialogWidth = dialogRect.right - dialogRect.left;
-        const int dialogHeight = dialogRect.bottom - dialogRect.top;
-        const int x = ownerRect.left + ((ownerRect.right - ownerRect.left) - dialogWidth) / 2;
-        const int y = ownerRect.top + ((ownerRect.bottom - ownerRect.top) - dialogHeight) / 2;
-        ::SetWindowPos(dialog, nullptr, x, y, 0, 0,
-                       SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    }
-
-    if (g_messageBoxCenterContext->hook) {
-        ::UnhookWindowsHookEx(g_messageBoxCenterContext->hook);
-        g_messageBoxCenterContext->hook = nullptr;
-    }
-    return 0;
-}
-
-int centeredMessageBox(HWND owner, const CString &text, const wchar_t *caption, UINT type)
-{
-    MessageBoxCenterContext context;
-    context.owner = owner;
-    g_messageBoxCenterContext = &context;
-    context.hook = ::SetWindowsHookExW(WH_CBT,
-                                       centerMessageBoxHook,
-                                       nullptr,
-                                       ::GetCurrentThreadId());
-    const int result = ::MessageBoxW(owner, text, caption, type);
-    if (context.hook)
-        ::UnhookWindowsHookEx(context.hook);
-    g_messageBoxCenterContext = nullptr;
-    return result;
-}
 
 }
 
@@ -180,7 +119,7 @@ bool MainWindow::confirmLaunchDownloadedUpdate()
 {
     const CString prompt = ui::downloadedUpdatePrompt(m_updateRelease.tagName).c_str();
 
-    if (centeredMessageBox(GetSafeHwnd(),
+    if (flatMessageBox(this,
                            prompt,
                            L"Update Downloaded",
                            MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) != IDYES)
@@ -191,7 +130,7 @@ bool MainWindow::confirmLaunchDownloadedUpdate()
         return true;
     }
 
-    MessageBox(L"Failed to launch downloaded update.", L"Update Launch Failed", MB_OK | MB_ICONERROR);
+    flatMessageBox(this, L"Failed to launch downloaded update.", L"Update Launch Failed", MB_OK | MB_ICONERROR);
     return false;
 }
 
@@ -303,7 +242,7 @@ LRESULT MainWindow::OnUpdateCheckCompleted(WPARAM, LPARAM lParam)
 
     if (!result->success) {
         if (manualCheck)
-            centeredMessageBox(GetSafeHwnd(),
+            flatMessageBox(this,
                                result->errorMessage.c_str(),
                                L"Update Check Failed",
                                MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
@@ -320,7 +259,7 @@ LRESULT MainWindow::OnUpdateCheckCompleted(WPARAM, LPARAM lParam)
         if (manualCheck) {
             CString upToDate;
             upToDate.Format(L"You are running the latest version (%s).", RDPBOX_VERSION);
-            centeredMessageBox(GetSafeHwnd(),
+            flatMessageBox(this,
                                upToDate,
                                L"Up to Date",
                                MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
@@ -344,7 +283,7 @@ LRESULT MainWindow::OnUpdateCheckCompleted(WPARAM, LPARAM lParam)
             CString available;
             available.Format(L"A new version (%s) is available. Download it now?",
                              m_updateRelease.tagName.c_str());
-            if (centeredMessageBox(GetSafeHwnd(),
+            if (flatMessageBox(this,
                                    available,
                                    L"Update Available",
                                    MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) == IDYES)
@@ -362,7 +301,7 @@ LRESULT MainWindow::OnUpdateDownloadCompleted(WPARAM, LPARAM lParam)
         return 0;
 
     if (!result->success) {
-        MessageBox(result->errorMessage.c_str(), L"Update Download Failed", MB_OK | MB_ICONERROR);
+        flatMessageBox(this, result->errorMessage.c_str(), L"Update Download Failed", MB_OK | MB_ICONERROR);
         m_updateButtonState = UpdateButtonState::Available;
         m_updateDownloadProgress = -1;
         updateCaptionTooltip();

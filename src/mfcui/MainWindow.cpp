@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "mfcui/FlatMessageDialog.h"
 
 #include "common/Win32String.h"
 #include "common/profiles/ProfileRepository.h"
@@ -108,7 +109,7 @@ void MainWindow::OnClose()
             CString message;
             message.Format(L"%u connection(s) are still active. Close RdpBox anyway?",
                            static_cast<unsigned>(connected.size()));
-            if (MessageBox(message, L"Active Connections", MB_OKCANCEL | MB_ICONWARNING) != IDOK)
+            if (flatMessageBox(this, message, L"Active Connections", MB_OKCANCEL | MB_ICONWARNING) != IDOK)
                 return;
         }
     }
