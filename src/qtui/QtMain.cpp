@@ -1,4 +1,5 @@
 #include "qtui/QtMainWindow.h"
+#include "qtui/QtFlatMessageBox.h"
 
 #include "common/AppPaths.h"
 #include "common/ConnectionLaunchArgs.h"
@@ -66,6 +67,10 @@ struct ThemeColors
     // Dialog background: white in the light theme (matching the MFC
     // dialogs), the window color in the dark theme.
     QColor dialog;
+    // Input-control outer border on the white dialog: `border`
+    // (#c9ced6 light) all but vanished there, matching the MFC
+    // kControlBorder fix.
+    QColor controlBorder;
     QColor accent = QColor(0xcb, 0x83, 0x06);
 };
 
@@ -78,12 +83,12 @@ const ThemeColors &lightThemeColors()
         QColor(0xc9, 0xce, 0xd6),   // border
         QColor(0xff, 0xff, 0xff),   // panel
         QColor(0xff, 0xff, 0xff),   // field
-        QColor(0xe8, 0xed, 0xf4),   // hover
-        QColor(0xdb, 0xea, 0xfe),   // select
+        QColor(0xf3, 0xf4, 0xf6),   // hover
+        QColor(0xf7, 0xec, 0xd4),   // select (brand light, MFC kBrandAccentLight)
         QColor(0x11, 0x18, 0x27),   // selectText
         QColor(0xff, 0xff, 0xff),   // button
-        QColor(0xee, 0xf4, 0xff),   // buttonHover
-        QColor(0xdc, 0xea, 0xfe),   // buttonPressed
+        QColor(0xf7, 0xec, 0xd4),   // buttonHover (brand light)
+        QColor(0xf0, 0xdc, 0xb6),   // buttonPressed (brand pressed)
         QColor(0xb8, 0xc0, 0xcc),   // buttonBorder
         QColor(0x6b, 0x72, 0x80),   // muted
         QColor(0xed, 0xf0, 0xf3),   // rowSep
@@ -91,6 +96,7 @@ const ThemeColors &lightThemeColors()
         QColor(0xcb, 0xd5, 0xe1),   // sessionText
         QColor(0xcb, 0x83, 0x06),   // winOutline (light theme): brand orange
         QColor(0xff, 0xff, 0xff),   // dialog
+        QColor(0xa6, 0xa6, 0xa6),   // controlBorder (MFC kControlBorder)
     };
     return colors;
 }
@@ -117,6 +123,7 @@ const ThemeColors &darkThemeColors()
         QColor(0xcb, 0xd5, 0xe1),   // sessionText
         QColor(0xcb, 0x83, 0x06),   // winOutline (dark theme): brand orange
         QColor(0x1b, 0x21, 0x29),   // dialog (same as window)
+        QColor(0x5a, 0x65, 0x77),   // controlBorder
     };
     return colors;
 }
@@ -238,8 +245,10 @@ QString themeStyleSheet(const ThemeColors &colors)
         "#addButton { background: transparent; border: 0; border-radius: 4px; }"
         "#addButton:hover { background: %HOVER%; }"
         "QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox { background: %FIELD%;"
-        " border: 1px solid %BORDER%; border-radius: 4px; padding: 6px;"
+        " border: 1px solid %CONTROLBORDER%; border-radius: 4px; padding: 6px;"
         " selection-background-color: %SELECT%; }"
+        "QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus,"
+        " QSpinBox:focus, QDoubleSpinBox:focus { border-color: #cb8306; }"
         "QGroupBox { border: 1px solid %BORDER%; border-radius: 6px;"
         " margin-top: 10px; padding-top: 10px; background: transparent; }"
         "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left;"
@@ -256,7 +265,7 @@ QString themeStyleSheet(const ThemeColors &colors)
         " width: 10px; height: 12px; }"
         "QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(%SPIN_DOWN%);"
         " width: 10px; height: 12px; }"
-        "QListWidget { background: %PANEL%; border: 1px solid %BORDER%; outline: 0; }"
+        "QListWidget { background: %PANEL%; border: 1px solid %CONTROLBORDER%; outline: 0; }"
         "QListWidget::item { border-bottom: 1px solid %ROWSEP%; }"
         "QListWidget::item:selected { background: %SELECT%; color: %SELECTTEXT%; }"
         "#connectionRow, #connectionRow QLabel { background: transparent; }"
@@ -264,7 +273,13 @@ QString themeStyleSheet(const ThemeColors &colors)
         " border-radius: 4px; padding: 7px 10px; }"
         "QPushButton:hover { background: %BUTTONHOVER%; }"
         "QPushButton:pressed { background: %BUTTONPRESSED%; }"
-        "QPushButton:default { border-color: #cb8306; }"
+        "QPushButton:default { background: #cb8306; border-color: #cb8306; color: #212121; }"
+        "QPushButton:default:hover { background: #ba7805; border-color: #ba7805; }"
+        "QMessageBox { background: %DIALOG%; }"
+        "QMessageBox QLabel { background: transparent; color: %TEXT%; }"
+        "QDialog QPushButton { border-radius: 0; }"
+        "QMessageBox QPushButton { border-radius: 0; min-width: 96px; min-height: 28px; padding: 4px 10px; }"
+        "QToolTip { background: %DIALOG%; color: %TEXT%; border: 1px solid %BORDER%; padding: 4px 6px; }"
         "QPushButton:disabled { color: %MUTED%; background: %ROWSEP%; }"
         "QMenu { background: %PANEL%; border: 1px solid %BORDER%; }"
         "QMenu::item { padding: 6px 24px; }"
@@ -300,6 +315,7 @@ QString themeStyleSheet(const ThemeColors &colors)
         {QStringLiteral("%TEXT%"), colors.text},
         {QStringLiteral("%TITLE%"), colors.title},
         {QStringLiteral("%BORDER%"), colors.border},
+        {QStringLiteral("%CONTROLBORDER%"), colors.controlBorder},
         {QStringLiteral("%PANEL%"), colors.panel},
         {QStringLiteral("%FIELD%"), colors.field},
         {QStringLiteral("%HOVER%"), colors.hover},
@@ -471,7 +487,7 @@ int main(int argc, char *argv[])
         // Accurate only now: the flag really could not be persisted, so settings
         // and profiles fall back to APPDATA with the DPAPI password mode.
         if (AppPaths::portableModeEnableFailed()) {
-            QMessageBox::warning(
+            qtFlatWarning(
                 &window, QCoreApplication::translate("RdpBox", "Portable mode"),
                 QCoreApplication::translate("RdpBox",
                                             "Portable mode is unavailable: %1 is not writable. "

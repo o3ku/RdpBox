@@ -80,7 +80,7 @@ void FlatButton::DrawItem(LPDRAWITEMSTRUCT drawItem)
     } else {
         background = Win10Theme::kSurface;
         textColor = m_danger ? Win10Theme::kDanger : Win10Theme::kText;
-        border = Win10Theme::kBorder;
+        border = Win10Theme::kControlBorder;
     }
 
     // Square corners, 1px hairline, solid fill: no raised/shadow

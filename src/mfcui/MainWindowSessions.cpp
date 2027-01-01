@@ -1,4 +1,6 @@
 #include "MainWindow.h"
+#include "mfcui/DialogStyle.h"
+#include "mfcui/FlatMessageDialog.h"
 
 #include "common/AppPaths.h"
 #include "common/profiles/Profile.h"
@@ -116,6 +118,7 @@ int MainWindow::OnCreate(LPCREATESTRUCT createStruct)
     SetTimer(kTabStatusTimerId, 2000, nullptr);
     if (!m_captionTooltip.GetSafeHwnd()) {
         m_captionTooltip.Create(this, TTS_NOPREFIX | TTS_ALWAYSTIP);
+        DialogStyle::styleTooltip(m_captionTooltip);
         m_captionTooltip.SetMaxTipWidth(500);
         m_captionTooltip.AddTool(this, L"");
         m_captionTooltip.Activate(TRUE);
@@ -156,7 +159,7 @@ void MainWindow::OnMainNew()
     if (!m_profileRepository->addProfile(dialog.profile())) {
         CString message;
         message.Format(L"Connection name \"%s\" already exists.", dialog.profile().name.c_str());
-        MessageBox(message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
+        flatMessageBox(this, message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -203,7 +206,7 @@ void MainWindow::editProfileForSession(const std::string &sessionId)
     if (!m_profileRepository->updateProfile(currentName, profile)) {
         CString message;
         message.Format(L"Connection name \"%s\" already exists.", profile.name.c_str());
-        MessageBox(message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
+        flatMessageBox(this, message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -211,7 +214,7 @@ void MainWindow::editProfileForSession(const std::string &sessionId)
     m_sessionManager->updateSessionProfile(sessionId, profile);
 
     if (profileConnectionFieldsChanged(before, profile)) {
-        if (MessageBox(L"Connection settings changed. Reconnect now to apply them?",
+        if (flatMessageBox(this, L"Connection settings changed. Reconnect now to apply them?",
                        L"Connection", MB_YESNO | MB_ICONQUESTION) == IDYES) {
             m_sessionManager->reconnectSession(sessionId);
         }
@@ -231,7 +234,7 @@ void MainWindow::duplicateProfileByName(const std::wstring &name)
     if (!m_profileRepository->addProfile(duplicate)) {
         CString message;
         message.Format(L"Connection name \"%s\" already exists.", duplicate.name.c_str());
-        MessageBox(message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
+        flatMessageBox(this, message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
     }
 }
 
@@ -404,7 +407,7 @@ void MainWindow::openConnectionDialog()
             const std::string sessionId =
                 m_sessionManager->updateSessionProfileByName(before.name, profile);
             if (!sessionId.empty() && profileConnectionFieldsChanged(before, profile)) {
-                if (MessageBox(L"Connection settings changed. Reconnect now to apply them?",
+                if (flatMessageBox(this, L"Connection settings changed. Reconnect now to apply them?",
                                L"Connection", MB_YESNO | MB_ICONQUESTION) == IDYES) {
                     m_sessionManager->reconnectSession(sessionId);
                 }

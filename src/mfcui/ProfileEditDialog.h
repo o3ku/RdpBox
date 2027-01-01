@@ -4,6 +4,7 @@
 #include <afxdialogex.h>
 
 #include "common/profiles/Profile.h"
+#include "mfcui/DialogStyle.h"
 #include "mfcui/FlatButton.h"
 #include "mfcui/PasswordEyeButton.h"
 
@@ -52,5 +53,6 @@ private:
     FlatButton m_btnOK;
     FlatButton m_btnCancel;
     PasswordEyeButton m_passwordEye;
+    DialogStyle::FlatEdit m_flatEdits[5];
     CToolTipCtrl m_tooltip;
 };

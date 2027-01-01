@@ -8,6 +8,7 @@
 #include "common/ui/ConnectionListBehavior.h"
 #include "mfcui/FlatButton.h"
 #include "mfcui/SearchEdit.h"
+#include "mfcui/Win10Theme.h"
 
 #include <functional>
 #include <string>
@@ -39,6 +40,80 @@ protected:
 private:
     int m_sortColumn = -1;
     bool m_sortAscending = true;
+};
+
+// Connection list with a self-painted outer border: WS_BORDER's
+// themed frame is nearly invisible on the white dialog (it only
+// darkened on hover repaints), so paint the frame in
+// kControlBorder like the edits. The list view's client area runs
+// to the window's left/right/bottom edges (only the header and the
+// scrollbar reserve space), so reserve 1px of NC area on those
+// sides in WM_NCCALCSIZE for the frame to sit in.
+//
+// Reserving NC space alone was not enough on a real machine: the
+// left/bottom borders still vanished after hovering the filter
+// (CI's static shot was fine). The frame ring lies inside the
+// dialog's client area, and the dialog has no WS_CLIPCHILDREN, so
+// a parent background erase (theme hover/focus state changes
+// invalidate the parent) white-fills over the ring without the
+// list ever getting a repaint -- top/right survive only because
+// the header/scrollbar children repaint over them. The dialog now
+// sets WS_CLIPCHILDREN, and as a second line of defence the frame
+// is repainted after every client paint/erase and on
+// mouse-leave/focus changes, so no paint path can leave it erased.
+class ModernListCtrl : public CListCtrl
+{
+protected:
+    LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override
+    {
+        if (message == WM_NCCALCSIZE) {
+            const LRESULT result =
+                CListCtrl::WindowProc(message, wParam, lParam);
+            const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+            const int border = Win10Theme::scale(1, dpi);
+            RECT *client = wParam
+                ? &reinterpret_cast<NCCALCSIZE_PARAMS *>(lParam)->rgrc[0]
+                : reinterpret_cast<RECT *>(lParam);
+            client->left += border;
+            client->right -= border;
+            client->bottom -= border;
+            return result;
+        }
+        if (message == WM_NCPAINT) {
+            paintFrame();
+            return 0;
+        }
+        const LRESULT result = CListCtrl::WindowProc(message, wParam, lParam);
+        if (message == WM_PAINT || message == WM_ERASEBKGND) {
+            // Any client paint that overpainted the ring is undone
+            // in the same message, before the result is visible.
+            paintFrame();
+        } else if (message == WM_MOUSELEAVE || message == WM_SETFOCUS
+                   || message == WM_KILLFOCUS
+                   || (message == WM_SHOWWINDOW && wParam)) {
+            // Deferred past themed hover/focus NC repaints, which
+            // can otherwise land after us and paint over the border.
+            PostMessage(kRepaintFrameMessage);
+        } else if (message == kRepaintFrameMessage) {
+            paintFrame();
+        }
+        return result;
+    }
+
+private:
+    void paintFrame()
+    {
+        if (!GetSafeHwnd() || !IsWindowVisible())
+            return;
+        CWindowDC dc(this);
+        CRect rect;
+        GetWindowRect(&rect);
+        rect.OffsetRect(-rect.left, -rect.top);
+        CBrush brush(Win10Theme::kControlBorder);
+        dc.FrameRect(&rect, &brush);
+    }
+
+    static constexpr UINT kRepaintFrameMessage = WM_APP + 0x53;
 };
 
 class ConnectionListDialog : public CDialogEx
@@ -131,6 +206,7 @@ private:
 
     SearchEdit m_searchEdit;
     ModernListHeader m_listHeader;
+    ModernListCtrl m_listCtrl;
     CImageList m_rowHeightImages;
     CBrush m_dialogBrush;
     FlatButton m_btnNew;

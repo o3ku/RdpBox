@@ -29,6 +29,10 @@ public static class Win32Shot {
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")]
     public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
+    [DllImport("user32.dll")]
+    public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")]
+    public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
     [DllImport("user32.dll")]
@@ -155,6 +159,35 @@ try {
         Save-Screenshot (Join-Path $OutDir 'connections-dialog.png') $bounds
     }
 
+    # Unfocused filter: Tab moves focus from the search box to the
+    # list, so the shot shows the search box's four gray borders
+    # with no orange focus underline. Shift+Tab returns focus for
+    # the filter shot below.
+    [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+    Start-Sleep -Seconds 1
+    if ([Win32Shot]::GetWindowRect($dialog, [ref]$rect)) {
+        $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+        Save-Screenshot (Join-Path $OutDir 'connections-unfocused.png') $bounds
+    }
+    [System.Windows.Forms.SendKeys]::SendWait('+{TAB}')
+    Start-Sleep -Milliseconds 500
+
+    # Hover regression: sweep the cursor across the list, then park
+    # it on the filter box. On a real machine the table's left/
+    # bottom border vanished after this (parent erase overpainting
+    # the list's NC frame ring); the shot must show all four table
+    # borders and the filter border with the focus underline.
+    if ([Win32Shot]::GetWindowRect($dialog, [ref]$rect)) {
+        [Win32Shot]::SetCursorPos($rect.Left + 200, $rect.Top + 200) | Out-Null
+        [Win32Shot]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 500
+        [Win32Shot]::SetCursorPos($rect.Left + 120, $rect.Top + 58) | Out-Null
+        [Win32Shot]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Seconds 1
+        $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
+        Save-Screenshot (Join-Path $OutDir 'connections-hover.png') $bounds
+    }
+
     # Filter, then Esc: the search text clears AND the full list must
     # come back (regression shot for the Esc-refresh bug, where
     # WM_SETTEXT sent no EN_CHANGE and the filtered list stayed).
@@ -178,7 +211,7 @@ try {
     # PostMessage, not SendMessage, because each opens a modal dialog
     # that would block a synchronous send until closed. Fragile if the
     # ids are renumbered or the dialog titles change; Esc closes each.
-    function Save-DialogShot([string]$Title, [string]$File) {
+    function Save-DialogShot([string]$Title, [string]$File, [string]$CloseKeys = '{ESC}') {
         $hwnd = Wait-Window $Title 15
         [Win32Shot]::SetForegroundWindow($hwnd) | Out-Null
         Start-Sleep -Seconds 1
@@ -187,11 +220,20 @@ try {
             $b = New-Object System.Drawing.Rectangle $r.Left, $r.Top, ($r.Right - $r.Left), ($r.Bottom - $r.Top)
             Save-Screenshot (Join-Path $OutDir $File) $b
         }
-        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+        [System.Windows.Forms.SendKeys]::SendWait($CloseKeys)
         Start-Sleep -Seconds 1
     }
     [Win32Shot]::PostMessage($dialog, 0x0111, [IntPtr]1102, [IntPtr]::Zero) | Out-Null
     Save-DialogShot 'Connection Properties' 'profile-edit.png'
+
+    # Flat message dialog: Delete on the selected row opens the
+    # Yes/No confirmation (1104 = IDC_CONNECTION_DELETE). Esc is
+    # inert there by design, so close with Alt+N (the &No mnemonic);
+    # nothing is deleted.
+    [Win32Shot]::SetForegroundWindow($dialog) | Out-Null
+    Start-Sleep -Milliseconds 500
+    [Win32Shot]::PostMessage($dialog, 0x0111, [IntPtr]1104, [IntPtr]::Zero) | Out-Null
+    Save-DialogShot 'Delete Connection' 'message-dialog.png' '%n'
 
     # Close the dialog and shoot the bare main window.
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')

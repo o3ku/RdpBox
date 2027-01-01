@@ -3,6 +3,7 @@
 #include <afxdialogex.h>
 
 #include "common/ui/MainWindowShortcuts.h"
+#include "mfcui/DialogStyle.h"
 #include "mfcui/FlatButton.h"
 
 // Registry-backed persistence for the configurable main-window shortcuts.
@@ -45,4 +46,5 @@ private:
     FlatButton m_btnCancel;
     ui::MainWindowShortcutSettings m_settings;
     CaptureEdit m_captures[3];
+    DialogStyle::FlatEdit m_flatEdits[3];
 };

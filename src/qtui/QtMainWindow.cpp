@@ -1,4 +1,5 @@
 #include "qtui/QtMainWindow.h"
+#include "qtui/QtFlatMessageBox.h"
 #include "qtui/QtDialogButtons.h"
 
 void applyApplicationTheme(QApplication &application); // QtMain.cpp (global)
@@ -1654,7 +1655,7 @@ void QtMainWindow::addProfile(bool connectAfterAdd)
 
     const Profile profile = dialog.profile();
     if (!m_repository.addProfile(profile)) {
-        QMessageBox::warning(this, tr("Connection"), tr("A connection with this name already exists."));
+        qtFlatWarning(this, tr("Connection"), tr("A connection with this name already exists."));
         return;
     }
 
@@ -1695,7 +1696,7 @@ void QtMainWindow::editProfileByName(const std::wstring &currentName)
 
     const Profile profile = dialog.profile();
     if (!m_repository.updateProfile(currentName, profile)) {
-        QMessageBox::warning(this, tr("Connection"), tr("A connection with this name already exists."));
+        qtFlatWarning(this, tr("Connection"), tr("A connection with this name already exists."));
         return;
     }
 
@@ -1722,7 +1723,7 @@ void QtMainWindow::editProfileByName(const std::wstring &currentName)
     selectProfileByName(profile.name);
 
     if (!tabIndexes.empty() && profileConnectionFieldsChanged(before, profile)) {
-        const auto answer = QMessageBox::question(
+        const auto answer = qtFlatQuestion(
             this, tr("Connection"),
             tr("Connection settings changed. Reconnect now to apply them?"));
         if (answer == QMessageBox::Yes) {
@@ -1740,7 +1741,7 @@ void QtMainWindow::duplicateProfileByName(const std::wstring &currentName)
 
     const Profile duplicate = duplicateProfileDraft(source, existingProfileNames());
     if (!m_repository.addProfile(duplicate)) {
-        QMessageBox::warning(this, tr("Connection"), tr("A connection with this name already exists."));
+        qtFlatWarning(this, tr("Connection"), tr("A connection with this name already exists."));
         return;
     }
     refreshProfileList();
@@ -1765,7 +1766,7 @@ void QtMainWindow::duplicateSelectedProfile()
         const Profile duplicate = duplicateProfileDraft(visibleProfiles[static_cast<std::size_t>(row)],
                                                         takenNames);
         if (!m_repository.addProfile(duplicate)) {
-            QMessageBox::warning(
+            qtFlatWarning(
                 this,
                 tr("Connection"),
                 tr("A connection with this name already exists."));
@@ -1789,7 +1790,7 @@ void QtMainWindow::deleteSelectedProfile()
     const QString message = names.size() == 1
         ? tr("Delete \"%1\"?").arg(QString::fromStdWString(names.front()))
         : tr("Delete %n connections?", nullptr, static_cast<int>(names.size()));
-    const QMessageBox::StandardButton result = QMessageBox::question(
+    const QMessageBox::StandardButton result = qtFlatQuestion(
         this,
         tr("Delete Connection"),
         message,
@@ -2092,7 +2093,7 @@ void QtMainWindow::showSettingsDialog()
         for (int i = 0; i < 3; ++i) {
             for (int j = i + 1; j < 3; ++j) {
                 if (!keys[i].isEmpty() && keys[i] == keys[j]) {
-                    QMessageBox::warning(&dialog, tr("Shortcuts"),
+                    qtFlatWarning(&dialog, tr("Shortcuts"),
                                          tr("Two actions use the same shortcut."));
                     return;
                 }
@@ -2256,7 +2257,7 @@ void QtMainWindow::handleUpdateCheckCompleted(std::uint64_t generation,
 
     if (!success) {
         if (userInitiated) {
-            QMessageBox::warning(this,
+            qtFlatWarning(this,
                                  tr("Update Check Failed"),
                                  QString::fromStdWString(errorMessage.empty()
                                      ? std::wstring(L"Failed to check for updates.")
@@ -2272,7 +2273,7 @@ void QtMainWindow::handleUpdateCheckCompleted(std::uint64_t generation,
         m_updateDownloadProgress = -1;
         refreshUpdateButton();
         if (userInitiated)
-            QMessageBox::information(this, tr("RdpBox"), tr("RdpBox is up to date."));
+            qtFlatInformation(this, tr("RdpBox"), tr("RdpBox is up to date."));
         warnProfilePersistFailed();
         return;
     }
@@ -2304,7 +2305,7 @@ void QtMainWindow::handleUpdateDownloadCompleted(std::uint64_t generation,
         return;
 
     if (!success) {
-        QMessageBox::warning(this,
+        qtFlatWarning(this,
                              tr("Update Download Failed"),
                              QString::fromStdWString(errorMessage.empty()
                                  ? std::wstring(L"Failed to download update.")
@@ -2367,18 +2368,12 @@ std::vector<ConnectionSessionState> QtMainWindow::profileSessionStates() const
 
 bool QtMainWindow::confirmLaunchDownloadedUpdate()
 {
-    QMessageBox box(QMessageBox::Question,
-                    tr("Update Downloaded"),
-                    QString::fromStdWString(ui::downloadedUpdatePrompt(m_updateRelease.tagName)),
-                    QMessageBox::Yes | QMessageBox::No,
-                    this);
-    box.setDefaultButton(QMessageBox::Yes);
     // The prompt often fires while RdpBox is in the background; stay on top so it is seen.
-    box.setWindowFlag(Qt::WindowStaysOnTopHint, true);
-    box.show();
-    box.raise();
-    box.activateWindow();
-    if (box.exec() != QMessageBox::Yes)
+    if (qtFlatMessageBox(this, QMessageBox::Question, tr("Update Downloaded"),
+                         QString::fromStdWString(ui::downloadedUpdatePrompt(m_updateRelease.tagName)),
+                         QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes,
+                         /*staysOnTop=*/true)
+        != QMessageBox::Yes)
         return false;
 
     if (launchDownloadedUpdate()) {
@@ -2386,7 +2381,7 @@ bool QtMainWindow::confirmLaunchDownloadedUpdate()
         return true;
     }
 
-    QMessageBox::warning(this, tr("Update Launch Failed"), tr("Failed to launch downloaded update."));
+    qtFlatWarning(this, tr("Update Launch Failed"), tr("Failed to launch downloaded update."));
     return false;
 }
 
@@ -2687,7 +2682,7 @@ void QtMainWindow::warnProfilePersistFailed()
         return;
     m_persistWarningShown = true;
     auto *messageBox = new QMessageBox(this);
-    messageBox->setIcon(QMessageBox::Warning);
+    messageBox->setIconPixmap(qtFlatMessageIcon(QMessageBox::Warning));
     messageBox->setWindowTitle(tr("Connection"));
     messageBox->setText(tr("Saving profiles failed. Recent changes may be lost on exit, "
                            "or a password could not be stored (check disk space, locks on "

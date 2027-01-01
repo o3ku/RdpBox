@@ -1,4 +1,5 @@
 #include "qtui/QtProfileDialog.h"
+#include "qtui/QtFlatMessageBox.h"
 
 #include "common/profiles/AddressLineEdit.h"
 #include "common/ui/ProfileEditBehavior.h"
@@ -173,7 +174,7 @@ void QtProfileDialog::accept()
     // A malformed line leaves the address list empty, so report the line
     // itself before the "nothing to connect to" check below.
     if (parsed.badLine != 0) {
-        QMessageBox::warning(
+        qtFlatWarning(
             this, tr("Invalid Address"),
             tr("Line %1: \"%2\" is not a valid address. Use host or host:port.")
                 .arg(parsed.badLine)
@@ -187,7 +188,7 @@ void QtProfileDialog::accept()
         m_existingNames, m_profile.name);
 
     if (validation == ProfileEditValidationResult::MissingRequiredField) {
-        QMessageBox::warning(this, tr("Connection Properties"),
+        qtFlatWarning(this, tr("Connection Properties"),
                              candidate.name.empty()
                                  ? tr("Name is required.")
                                  : tr("Enter at least one enabled address."));
@@ -195,7 +196,7 @@ void QtProfileDialog::accept()
     }
 
     if (validation == ProfileEditValidationResult::InvalidNameCharacter) {
-        QMessageBox::warning(
+        qtFlatWarning(
             this,
             tr("Invalid Connection Name"),
             tr("Connection name cannot contain ',' or '\"'."));
@@ -203,7 +204,7 @@ void QtProfileDialog::accept()
     }
 
     if (validation == ProfileEditValidationResult::DuplicateName) {
-        QMessageBox::warning(
+        qtFlatWarning(
             this,
             tr("Duplicate Connection Name"),
             tr("A connection named \"%1\" already exists.")

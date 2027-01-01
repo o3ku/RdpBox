@@ -20,6 +20,8 @@ BEGIN_MESSAGE_MAP(SearchEdit, CEdit)
     ON_WM_SETFOCUS()
     ON_WM_KILLFOCUS()
     ON_WM_SHOWWINDOW()
+    ON_WM_MOUSELEAVE()
+    ON_WM_ERASEBKGND()
     ON_MESSAGE(kRepaintFrameMessage, &SearchEdit::OnRepaintFrame)
 END_MESSAGE_MAP()
 
@@ -109,6 +111,24 @@ void SearchEdit::OnPaint()
         dc.SetBkMode(oldBkMode);
         dc.SelectObject(oldFont);
     }
+    // A parent erase / themed paint must not leave the border
+    // erased; repaint it after every client paint (the dialog
+    // also sets WS_CLIPCHILDREN).
+    OnNcPaint();
+}
+
+BOOL SearchEdit::OnEraseBkgnd(CDC *dc)
+{
+    const BOOL result = CEdit::OnEraseBkgnd(dc);
+    OnNcPaint();
+    return result;
+}
+
+void SearchEdit::OnMouseLeave()
+{
+    CEdit::OnMouseLeave();
+    // Themed hover NC paint can land after a synchronous redraw.
+    PostMessage(kRepaintFrameMessage);
 }
 
 void SearchEdit::OnNcPaint()
@@ -122,15 +142,22 @@ void SearchEdit::OnNcPaint()
     // Flat 1px hairline. Focused: the bottom edge alone turns brand
     // orange (2px) instead of stacking an underline inside the gray
     // border, which read as a double line.
-    CBrush brush(Win10Theme::kBorder);
-    dc.FrameRect(&rect, &brush);
+    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
+    const int thickness = Win10Theme::scale(2, dpi);
+    CRect underline(rect.left, rect.bottom - thickness,
+                    rect.right, rect.bottom);
     if (GetFocus() == this) {
-        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-        const int thickness = Win10Theme::scale(2, dpi);
-        CRect underline(rect.left, rect.bottom - thickness,
-                        rect.right, rect.bottom);
         dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
+    } else {
+        // Erase the focused underline's inner row: the frame redraw
+        // on kill-focus only repaints the 1px frame, so without this
+        // the orange row above the bottom border stayed behind.
+        dc.FillSolidRect(underline, Win10Theme::kSurface);
     }
+    CBrush brush(Win10Theme::kControlBorder);
+    dc.FrameRect(&rect, &brush);
+    if (GetFocus() == this)
+        dc.FillSolidRect(underline, Win10Theme::kBrandAccent);
 }
 
 void SearchEdit::drawMagnifier(CDC &dc, const CRect & /*clientRect*/) const

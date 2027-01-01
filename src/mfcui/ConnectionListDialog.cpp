@@ -1,4 +1,5 @@
 #include "ConnectionListDialog.h"
+#include "mfcui/FlatMessageDialog.h"
 
 #include "common/ui/ConnectionListBehavior.h"
 #include "DialogStyle.h"
@@ -102,7 +103,7 @@ void ModernListHeader::OnPaint()
         }
     }
 
-    CPen bottom(PS_SOLID, 1, Win10Theme::kBorderSubtle);
+    CPen bottom(PS_SOLID, 1, Win10Theme::kBorder);
     CPen *oldPen = dc.SelectObject(&bottom);
     dc.MoveTo(clientRect.left, clientRect.bottom - 1);
     dc.LineTo(clientRect.right, clientRect.bottom - 1);
@@ -265,6 +266,7 @@ void ConnectionListDialog::DoDataExchange(CDataExchange *dx)
 BOOL ConnectionListDialog::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
+    DialogStyle::clipChildren(this);
 
     m_dialogBrush.CreateSolidBrush(Win10Theme::kSurface);
 
@@ -279,7 +281,10 @@ BOOL ConnectionListDialog::OnInitDialog()
 
     CListCtrl *list = static_cast<CListCtrl*>(GetDlgItem(IDC_CONNECTION_LIST));
     if (list) {
-        // Flat: no sunken WS_EX_CLIENTEDGE; WS_BORDER's 1px hairline stays.
+        // Flat: no sunken WS_EX_CLIENTEDGE; the outer border is
+        // self-painted by ModernListCtrl (themed WS_BORDER vanished
+        // on white).
+        (m_listCtrl.SubclassWindow)(list->GetSafeHwnd());
         list->ModifyStyleEx(WS_EX_CLIENTEDGE, 0, SWP_FRAMECHANGED);
         list->ModifyStyle(LVS_SINGLESEL, 0);
         // No LVS_EX_DOUBLEBUFFER: with the Explorer theme and our
@@ -296,6 +301,8 @@ BOOL ConnectionListDialog::OnInitDialog()
         // and row colors still come from custom draw below, which
         // repaints every cell, so the themed selection never shows.
         ::SetWindowTheme(list->GetSafeHwnd(), L"Explorer", nullptr);
+        if (CToolTipCtrl *tips = list->GetToolTips())
+            DialogStyle::styleTooltip(*tips);
         list->SetBkColor(Win10Theme::kSurface);
         list->SetTextBkColor(CLR_NONE);
         list->SetTextColor(Win10Theme::kText);
@@ -496,7 +503,7 @@ void ConnectionListDialog::OnDeleteClicked()
     else
         message.Format(L"Delete %d connections?", count);
 
-    if (MessageBox(message, L"Delete Connection", MB_YESNO | MB_ICONQUESTION) != IDYES)
+    if (flatMessageBox(this, message, L"Delete Connection", MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
 
     if (!m_repo)
@@ -530,7 +537,7 @@ void ConnectionListDialog::OnConnectClicked()
 
     if (m_selectedProfileNames.empty()) {
         if (!indices.empty())
-            MessageBox(L"Selected connections are already connected.",
+            flatMessageBox(this, L"Selected connections are already connected.",
                        L"Connect", MB_OK | MB_ICONINFORMATION);
         return;
     }
@@ -695,7 +702,7 @@ void ConnectionListDialog::showNameConflictMessage(const CString &name)
 {
     CString message;
     message.Format(L"Connection name \"%s\" already exists.", static_cast<LPCWSTR>(name));
-    MessageBox(message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
+    flatMessageBox(this, message, L"Duplicate Connection Name", MB_OK | MB_ICONWARNING);
 }
 
 std::vector<int> ConnectionListDialog::selectedIndices() const
