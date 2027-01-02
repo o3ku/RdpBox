@@ -9,6 +9,7 @@
 
 #include <QMainWindow>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <thread>
@@ -93,6 +94,12 @@ private:
     std::vector<std::wstring> openProfileNames() const;
     std::vector<ConnectionSessionState> profileSessionStates() const;
     bool confirmLaunchDownloadedUpdate();
+    // Shared close policy (ui::closePlanForActiveSessionCount): asks before
+    // closing while sessions are connected. The update flow asks up front,
+    // before spawning the apply script, and sets the skip flag so the
+    // resulting close() does not ask a second time.
+    bool confirmCloseWithActiveSessions();
+    std::size_t activeSessionCount() const;
     bool launchDownloadedUpdate() const;
     void showTabContextMenu(const QPoint &tabBarPoint);
     void reconnectSessionTab(int index);
@@ -155,6 +162,7 @@ private:
     std::shared_ptr<updater::DownloadCancellation> m_updateCheckCancel;
     std::shared_ptr<updater::DownloadCancellation> m_updateDownloadCancel;
     bool m_persistWarningShown = false;
+    bool m_skipCloseConfirmationOnce = false;
     bool m_isFullScreen = false;
     bool m_wasMaximizedBeforeFullScreen = false;
 };

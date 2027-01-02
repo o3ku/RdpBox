@@ -108,6 +108,9 @@ private:
     void startBackgroundUpdateCheck();
     void startBackgroundUpdateDownload();
     bool confirmLaunchDownloadedUpdate();
+    // Shared close policy (ui::closePlanForActiveSessionCount), also asked
+    // up front by the update flow before the apply script is spawned.
+    bool confirmCloseWithActiveSessions();
     std::wstring downloadedUpdatePath() const;
     bool launchDownloadedUpdate() const;
 
@@ -146,6 +149,10 @@ private:
     // Set by the Logo-menu command so the next completion of a check (this
     // one or already in flight) reports to the user instead of only the button.
     bool m_manualUpdateCheckPending = false;
+    // Set when the update flow already confirmed closing with active
+    // sessions, so the WM_CLOSE it posts does not ask again (and a
+    // cancelled confirmation never leaves a script waiting, item 9).
+    bool m_skipCloseConfirmationOnce = false;
     bool m_updateDownloadInFlight = false;
     int m_updateDownloadProgress = -1;
     std::uint64_t m_updateCheckGeneration = 0;

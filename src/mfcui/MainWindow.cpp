@@ -7,6 +7,7 @@
 #include "mfcui/session/SessionManager.h"
 #include "mfcui/AboutDialog.h"
 #include "common/ui/MainWindowActivation.h"
+#include "common/ui/MainWindowSessionBehavior.h"
 #include "common/ui/MainWindowShortcuts.h"
 #include "mfcui/ShortcutsDialog.h"
 #include "mfcui/Win10Theme.h"
@@ -99,20 +100,25 @@ void MainWindow::OnSize(UINT type, int cx, int cy)
         saveWindowState();
 }
 
-void MainWindow::OnClose()
+bool MainWindow::confirmCloseWithActiveSessions()
 {
     // Warn before closing the window while connections are live; their RDP
     // sessions end with the process.
-    if (m_sessionManager) {
-        const std::vector<std::wstring> connected = m_sessionManager->connectedProfileNames();
-        if (!connected.empty()) {
-            CString message;
-            message.Format(L"%u connection(s) are still active. Close RdpBox anyway?",
-                           static_cast<unsigned>(connected.size()));
-            if (flatMessageBox(this, message, L"Active Connections", MB_OKCANCEL | MB_ICONWARNING) != IDOK)
-                return;
-        }
-    }
+    const std::size_t activeCount = m_sessionManager
+        ? m_sessionManager->connectedProfileNames().size()
+        : 0;
+    const ui::MainWindowClosePlan plan = ui::closePlanForActiveSessionCount(activeCount);
+    if (!plan.confirm)
+        return true;
+    return flatMessageBox(this, plan.message.c_str(), L"Active Connections",
+                          MB_OKCANCEL | MB_ICONWARNING) == IDOK;
+}
+
+void MainWindow::OnClose()
+{
+    if (!m_skipCloseConfirmationOnce && !confirmCloseWithActiveSessions())
+        return;
+    m_skipCloseConfirmationOnce = false;
 
     KillTimer(kTabStatusTimerId);
     saveWindowState();

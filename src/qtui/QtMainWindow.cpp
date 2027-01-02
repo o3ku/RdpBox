@@ -1082,8 +1082,36 @@ void QtMainWindow::retranslateUi()
     refreshSessionTabStatuses(); // tab titles/tooltips carry state words
 }
 
+std::size_t QtMainWindow::activeSessionCount() const
+{
+    std::size_t count = 0;
+    for (const ConnectionSessionState &state : profileSessionStates()) {
+        if (state.phase == ConnectionSessionPhase::Connected)
+            ++count;
+    }
+    return count;
+}
+
+bool QtMainWindow::confirmCloseWithActiveSessions()
+{
+    const ui::MainWindowClosePlan plan =
+        ui::closePlanForActiveSessionCount(activeSessionCount());
+    if (!plan.confirm)
+        return true;
+    return qtFlatMessageBox(this, QMessageBox::Warning, tr("Active Connections"),
+                            QString::fromStdWString(plan.message),
+                            QMessageBox::Ok | QMessageBox::Cancel,
+                            QMessageBox::Cancel)
+        == QMessageBox::Ok;
+}
+
 void QtMainWindow::closeEvent(QCloseEvent *event)
 {
+    if (!m_skipCloseConfirmationOnce && !confirmCloseWithActiveSessions()) {
+        event->ignore();
+        return;
+    }
+    m_skipCloseConfirmationOnce = false;
     saveWindowState();
     QMainWindow::closeEvent(event);
 }
@@ -2496,10 +2524,14 @@ void QtMainWindow::handleHostResume()
 
 void QtMainWindow::connectSelectedProfiles()
 {
+    // Exclude only connected profiles (as the MFC connection list does):
+    // a connecting tab is activated by addSessionTab's dedup and an ended
+    // tab is reconnected there. Passing every open tab name made Connect /
+    // Enter a silent no-op for a finished session (issue #34 item 3).
     const std::vector<std::wstring> names =
         connectableProfileNamesForSelection(currentVisibleProfiles(),
                                             selectedProfileRows(),
-                                            openProfileNames());
+                                            connectedProfileNamesForStates(profileSessionStates()));
     if (names.empty())
         return;
 
@@ -2598,13 +2630,26 @@ void QtMainWindow::addSessionTab(const Profile &profile, bool consoleSession)
         return;
 
     // One tab per profile and kind: a console tab coexists with the
-    // regular tab; asking for the same kind again activates it.
+    // regular tab; asking for the same kind again activates a live tab and
+    // reconnects an ended one in place (with the fresh profile snapshot),
+    // matching MFC SessionManager::openSession.
     for (int index = 0; index < m_tabs->count(); ++index) {
         if (!profileNamesEqual(m_tabBar->tabData(index).toString().toStdWString(),
                                profile.name))
             continue;
-        const QtRdpSessionWidget *existing = sessionWidgetForTab(index);
-        if (existing && existing->consoleSession() == consoleSession) {
+        QtRdpSessionWidget *existing = sessionWidgetForTab(index);
+        if (!existing || existing->consoleSession() != consoleSession)
+            continue;
+        const bool ended = existing->state() == FreeRdpProcess::State::Finished;
+        switch (ui::sessionTabOpenAction(true, ended)) {
+        case ui::SessionTabOpenAction::ReconnectEnded:
+            existing->setProfile(profile);
+            m_tabs->setCurrentIndex(index);
+            existing->reconnect();
+            refreshProfileSessionStatus(profile.name);
+            return;
+        case ui::SessionTabOpenAction::Activate:
+        case ui::SessionTabOpenAction::Create:
             m_tabs->setCurrentIndex(index);
             return;
         }
