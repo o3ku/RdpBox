@@ -167,6 +167,8 @@ set(RDPBOX_COMMON_SOURCES
 # old per-file REMOVE_ITEM hack is gone.
 set(RDPBOX_COMMON_WIN32_SOURCES
     common/rdp/ClipboardWindowReady.h
+    common/SingleInstance.h
+    common/SingleInstance.cpp
     common/rdp/RdpInputEventUtil.cpp
     common/rdp/WindowsClipboardBackend.cpp
     common/rdp/WindowsClipboardBackendDataObject.cpp

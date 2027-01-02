@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <utility>
 
 
 
@@ -27,15 +28,50 @@ std::wstring trimWhitespace(std::wstring value)
 
 namespace launch
 {
+namespace
+{
+bool tryParsePrefixedNamesArgument(const std::wstring &argument,
+                                   std::wstring_view prefix,
+                                   std::vector<std::wstring> &connectionNames)
+{
+    if (argument.rfind(prefix, 0) != 0)
+        return false;
+
+    connectionNames = parseConnectionsArgumentValue(
+        argument.substr(prefix.size()));
+    return true;
+}
+}
+
 bool tryParseConnectionsArgument(const std::wstring &argument,
                                  std::vector<std::wstring> &connectionNames)
 {
-    static constexpr wchar_t kPrefix[] = L"--connections=";
-    if (argument.rfind(kPrefix, 0) != 0)
-        return false;
+    return tryParsePrefixedNamesArgument(argument, L"--connections=", connectionNames);
+}
 
-    connectionNames = parseConnectionsArgumentValue(argument.substr(14));
-    return true;
+bool tryParseConsoleConnectionsArgument(const std::wstring &argument,
+                                        std::vector<std::wstring> &connectionNames)
+{
+    return tryParsePrefixedNamesArgument(argument, L"--console-connections=", connectionNames);
+}
+
+LaunchArguments parseLaunchArguments(const std::vector<std::wstring> &arguments)
+{
+    LaunchArguments parsed;
+    for (const std::wstring &argument : arguments) {
+        if (argument == L"--portable") {
+            parsed.portable = true;
+            continue;
+        }
+        std::vector<std::wstring> names;
+        if (tryParseConnectionsArgument(argument, names)) {
+            parsed.connectionNames = std::move(names);
+        } else if (tryParseConsoleConnectionsArgument(argument, names)) {
+            parsed.consoleConnectionNames = std::move(names);
+        }
+        // Unknown arguments are ignored on purpose (see header).
+    }
+    return parsed;
 }
 
 std::vector<std::wstring> parseConnectionsArgumentValue(const std::wstring &value)
@@ -73,6 +109,168 @@ std::wstring buildConnectionsArgumentValue(const std::vector<std::wstring> &conn
         value += trimmed;
     }
     return value;
+}
+
+namespace
+{
+// Caps for the forwarded-launch payload: generous for real profile lists,
+// small enough that a hostile WM_COPYDATA sender cannot make the receiver
+// allocate or open unbounded work.
+constexpr std::size_t kMaxForwardedPayloadChars = 65536;
+constexpr std::size_t kMaxForwardedNames = 256;
+constexpr std::size_t kMaxForwardedNameChars = 1024;
+
+void appendForwardedNames(std::wstring &payload, const wchar_t *label,
+                          const std::vector<std::wstring> &names)
+{
+    std::vector<std::wstring> kept;
+    for (const std::wstring &name : names) {
+        if (kept.size() >= kMaxForwardedNames)
+            break;
+        if (!name.empty() && name.size() <= kMaxForwardedNameChars
+            && name.find(L'\0') == std::wstring::npos)
+            kept.push_back(name);
+    }
+    payload += label;
+    payload += L'=';
+    payload += std::to_wstring(kept.size());
+    payload += L'\n';
+    for (const std::wstring &name : kept) {
+        payload += std::to_wstring(name.size());
+        payload += L':';
+        payload += name;
+        payload += L'\n';
+    }
+}
+
+bool consumeForwardedLine(std::wstring_view &rest, std::wstring_view expected)
+{
+    if (rest.size() <= expected.size() || rest.substr(0, expected.size()) != expected
+        || rest[expected.size()] != L'\n')
+        return false;
+    rest.remove_prefix(expected.size() + 1);
+    return true;
+}
+
+bool parseForwardedCount(std::wstring_view &rest, const wchar_t *label, std::size_t &count)
+{
+    const std::wstring prefix = std::wstring(label) + L'=';
+    if (rest.substr(0, prefix.size()) != prefix)
+        return false;
+    rest.remove_prefix(prefix.size());
+    const std::size_t newline = rest.find(L'\n');
+    if (newline == std::wstring_view::npos || newline == 0 || newline > 4)
+        return false;
+    count = 0;
+    for (std::size_t i = 0; i < newline; ++i) {
+        if (rest[i] < L'0' || rest[i] > L'9')
+            return false;
+        count = count * 10 + static_cast<std::size_t>(rest[i] - L'0');
+    }
+    if (count > kMaxForwardedNames)
+        return false;
+    rest.remove_prefix(newline + 1);
+    return true;
+}
+
+bool parseForwardedNames(std::wstring_view &rest, const wchar_t *label,
+                         std::vector<std::wstring> &names)
+{
+    std::size_t count = 0;
+    if (!parseForwardedCount(rest, label, count))
+        return false;
+    names.clear();
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t colon = rest.find(L':');
+        if (colon == std::wstring_view::npos || colon == 0 || colon > 5)
+            return false;
+        std::size_t length = 0;
+        for (std::size_t j = 0; j < colon; ++j) {
+            if (rest[j] < L'0' || rest[j] > L'9')
+                return false;
+            length = length * 10 + static_cast<std::size_t>(rest[j] - L'0');
+        }
+        if (length == 0 || length > kMaxForwardedNameChars)
+            return false;
+        rest.remove_prefix(colon + 1);
+        if (rest.size() <= length || rest[length] != L'\n')
+            return false;
+        std::wstring name(rest.substr(0, length));
+        if (name.find(L'\0') != std::wstring::npos)
+            return false;
+        names.push_back(std::move(name));
+        rest.remove_prefix(length + 1);
+    }
+    return true;
+}
+}
+
+std::wstring buildForwardedLaunchPayload(const LaunchArguments &arguments)
+{
+    std::wstring payload = L"RDPBOX-FORWARD-1\n";
+    payload += arguments.portable ? L"portable=1\n" : L"portable=0\n";
+    appendForwardedNames(payload, L"regular", arguments.connectionNames);
+    appendForwardedNames(payload, L"console", arguments.consoleConnectionNames);
+    return payload;
+}
+
+bool tryParseForwardedLaunchPayload(std::wstring_view payload, LaunchArguments &arguments)
+{
+    if (payload.empty() || payload.size() > kMaxForwardedPayloadChars)
+        return false;
+    std::wstring_view rest = payload;
+    LaunchArguments parsed;
+    if (!consumeForwardedLine(rest, L"RDPBOX-FORWARD-1"))
+        return false;
+    if (consumeForwardedLine(rest, L"portable=1")) {
+        parsed.portable = true;
+    } else if (!consumeForwardedLine(rest, L"portable=0")) {
+        return false;
+    }
+    if (!parseForwardedNames(rest, L"regular", parsed.connectionNames))
+        return false;
+    if (!parseForwardedNames(rest, L"console", parsed.consoleConnectionNames))
+        return false;
+    if (!rest.empty())
+        return false;
+    arguments = std::move(parsed);
+    return true;
+}
+
+ForwardedLaunchPlan forwardedLaunchPlan(const LaunchArguments &arguments, bool currentPortable)
+{
+    ForwardedLaunchPlan plan;
+    plan.warnPortableMismatch = arguments.portable && !currentPortable;
+    plan.openConnections = !plan.warnPortableMismatch;
+    return plan;
+}
+
+std::wstring buildUpdateLaunchParams(const std::vector<RestorableSession> &sessions,
+                                     bool portable)
+{
+    std::vector<std::wstring> regular;
+    std::vector<std::wstring> console;
+    for (const RestorableSession &session : sessions) {
+        if (session.consoleSession)
+            console.push_back(session.name);
+        else
+            regular.push_back(session.name);
+    }
+    std::wstring params;
+    const auto appendParam = [&params](const std::wstring &param) {
+        if (!params.empty())
+            params += L' ';
+        params += param;
+    };
+    if (portable)
+        appendParam(L"--portable");
+    const std::wstring regularValue = buildConnectionsArgumentValue(regular);
+    if (!regularValue.empty())
+        appendParam(L"--connections=\"" + regularValue + L'"');
+    const std::wstring consoleValue = buildConnectionsArgumentValue(console);
+    if (!consoleValue.empty())
+        appendParam(L"--console-connections=\"" + consoleValue + L'"');
+    return params;
 }
 
 std::wstring powerShellSingleQuotedLiteral(const std::wstring &value)

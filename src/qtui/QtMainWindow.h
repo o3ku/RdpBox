@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/ConnectionLaunchArgs.h"
 #include "common/profiles/Profile.h"
 #include "common/profiles/ProfileRepository.h"
 #include "common/UpdateClient.h"
@@ -36,8 +37,9 @@ class QtMainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit QtMainWindow(std::vector<std::wstring> startupConnectionNames,
-                          QWidget *parent = nullptr);
+    QtMainWindow(std::vector<std::wstring> startupConnectionNames,
+                 std::vector<std::wstring> startupConsoleConnectionNames,
+                 QWidget *parent = nullptr);
     ~QtMainWindow() override;
 
 protected:
@@ -106,7 +108,10 @@ private:
     void refreshSessionTabStatuses();
     void handleHostResume();
     void connectSelectedProfiles();
-    void openConnectionsByName(const std::vector<std::wstring> &connectionNames);
+    void openConnectionsByName(const std::vector<std::wstring> &connectionNames,
+                               bool consoleSession = false);
+    // Second launch forwarded its known arguments (WM_COPYDATA).
+    void handleForwardedLaunch(const launch::LaunchArguments &arguments);
     std::wstring selectedProfileName() const;
     std::vector<int> selectedProfileRows() const;
     std::vector<std::wstring> selectedProfileNames() const;
@@ -127,6 +132,7 @@ private:
 
     ProfileRepository m_repository;
     std::vector<std::wstring> m_startupConnectionNames;
+    std::vector<std::wstring> m_startupConsoleConnectionNames;
     QWidget *m_titleBar = nullptr;
     QWidget *m_connectionsHeader = nullptr;
     QLabel *m_connectionsTitle = nullptr;

@@ -20,10 +20,11 @@
 
 namespace
 {
-void openProfileSession(SessionManager *sessionManager, const Profile &profile)
+void openProfileSession(SessionManager *sessionManager, const Profile &profile,
+                        bool consoleSession = false)
 {
     if (sessionManager && shouldOpenProfileSession(profile))
-        sessionManager->openSession(profile);
+        sessionManager->openSession(profile, consoleSession);
 }
 
 ui::MainWindowConnectionInfo mainWindowConnectionInfo(const FreeRdpProcess::ConnectionInfo &info)
@@ -375,6 +376,7 @@ LRESULT MainWindow::OnOpenConnectionsMessage(WPARAM, LPARAM)
 LRESULT MainWindow::OnOpenStartupConnectionsMessage(WPARAM, LPARAM)
 {
     openConnectionsByName(m_startupConnectionNames);
+    openConnectionsByName(m_startupConsoleConnectionNames, true);
     return 0;
 }
 
@@ -420,7 +422,8 @@ void MainWindow::openConnectionDialog()
     openConnectionsByName(profileNames);
 }
 
-void MainWindow::openConnectionsByName(const std::vector<std::wstring> &connectionNames)
+void MainWindow::openConnectionsByName(const std::vector<std::wstring> &connectionNames,
+                                       bool consoleSession)
 {
     if (!m_profileRepository)
         return;
@@ -428,7 +431,7 @@ void MainWindow::openConnectionsByName(const std::vector<std::wstring> &connecti
     const ui::MainWindowOpenPlan plan =
         ui::openPlanForConnectionNames(connectionNames, m_profileRepository->profiles());
     for (const Profile &profile : plan.profilesToOpen)
-        openProfileSession(m_sessionManager.get(), profile);
+        openProfileSession(m_sessionManager.get(), profile, consoleSession);
 }
 
 void MainWindow::refreshTabStatuses()

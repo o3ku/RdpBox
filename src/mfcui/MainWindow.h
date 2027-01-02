@@ -35,7 +35,8 @@ public:
     ~MainWindow() override;
 
     bool createShell();
-    void setStartupConnectionNames(std::vector<std::wstring> connectionNames);
+    void setStartupConnectionNames(std::vector<std::wstring> connectionNames,
+                                   std::vector<std::wstring> consoleConnectionNames);
 
     BOOL PreTranslateMessage(MSG *msg) override;
 
@@ -43,6 +44,7 @@ protected:
     afx_msg int OnCreate(LPCREATESTRUCT createStruct);
     afx_msg void OnSize(UINT type, int cx, int cy);
     afx_msg void OnClose();
+    afx_msg BOOL OnCopyData(CWnd *sender, COPYDATASTRUCT *copyData);
     afx_msg void OnDestroy();
     afx_msg void OnActivate(UINT state, CWnd *otherWnd, BOOL minimized);
     afx_msg void OnPaint();
@@ -94,7 +96,8 @@ private:
     bool isMaximized() const;
     void saveWindowState() const;
     bool restoreWindowState();
-    void openConnectionsByName(const std::vector<std::wstring> &connectionNames);
+    void openConnectionsByName(const std::vector<std::wstring> &connectionNames,
+                               bool consoleSession = false);
     std::vector<std::wstring> existingProfileNames() const;
     void editProfileForSession(const std::string &sessionId);
     void duplicateProfileByName(const std::wstring &name);
@@ -141,6 +144,7 @@ private:
     bool m_logoHovered = false;
     bool m_inMoveOrSizeLoop = false;
     std::vector<std::wstring> m_startupConnectionNames;
+    std::vector<std::wstring> m_startupConsoleConnectionNames;
     CToolTipCtrl m_captionTooltip;
     CString m_captionTooltipText;
     UpdateButtonState m_updateButtonState = UpdateButtonState::Hidden;

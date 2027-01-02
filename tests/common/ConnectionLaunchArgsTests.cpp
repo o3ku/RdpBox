@@ -90,5 +90,79 @@ int main()
         assert(script.find(L"if (-not $launched)") != std::wstring::npos);
     }
 
+    {
+        // Only known arguments are understood; unknown ones are ignored and
+        // a repeated --connections= replaces the earlier value.
+        const launch::LaunchArguments parsed = launch::parseLaunchArguments(
+            {L"--portable", L"--connections=alpha,beta", L"--unknown=1",
+             L"--console-connections=gamma", L"--connections=delta", L"positional"});
+        assert(parsed.portable);
+        assert(parsed.connectionNames.size() == 1);
+        assert(parsed.connectionNames[0] == L"delta");
+        assert(parsed.consoleConnectionNames.size() == 1);
+        assert(parsed.consoleConnectionNames[0] == L"gamma");
+
+        const launch::LaunchArguments plain = launch::parseLaunchArguments({});
+        assert(!plain.portable);
+        assert(plain.connectionNames.empty());
+        assert(plain.consoleConnectionNames.empty());
+    }
+
+    {
+        // Forwarded payload round-trips, including names with spaces and a
+        // newline (length-prefixed framing), and rejects malformed input.
+        launch::LaunchArguments sent;
+        sent.portable = true;
+        sent.connectionNames = {L"dev box", L"line\nbreak"};
+        sent.consoleConnectionNames = {L"console one"};
+        launch::LaunchArguments received;
+        assert(launch::tryParseForwardedLaunchPayload(
+            launch::buildForwardedLaunchPayload(sent), received));
+        assert(received.portable);
+        assert(received.connectionNames == sent.connectionNames);
+        assert(received.consoleConnectionNames == sent.consoleConnectionNames);
+
+        assert(!launch::tryParseForwardedLaunchPayload(L"--connections=alpha", received));
+        assert(!launch::tryParseForwardedLaunchPayload(
+            L"RDPBOX-FORWARD-1\nportable=2\nregular=0\nconsole=0\n", received));
+        assert(!launch::tryParseForwardedLaunchPayload(
+            launch::buildForwardedLaunchPayload(sent) + L"junk", received));
+        assert(!launch::tryParseForwardedLaunchPayload(
+            L"RDPBOX-FORWARD-1\nportable=0\nregular=1\n9999:short\nconsole=0\n", received));
+        assert(!launch::tryParseForwardedLaunchPayload(
+            L"RDPBOX-FORWARD-1\nportable=0\nregular=257\nconsole=0\n", received));
+        assert(!launch::tryParseForwardedLaunchPayload(L"", received));
+    }
+
+    {
+        launch::LaunchArguments portableLaunch;
+        portableLaunch.portable = true;
+        portableLaunch.connectionNames = {L"alpha"};
+        const launch::ForwardedLaunchPlan mismatch =
+            launch::forwardedLaunchPlan(portableLaunch, false);
+        assert(mismatch.warnPortableMismatch);
+        assert(!mismatch.openConnections);
+        const launch::ForwardedLaunchPlan matching =
+            launch::forwardedLaunchPlan(portableLaunch, true);
+        assert(!matching.warnPortableMismatch);
+        assert(matching.openConnections);
+
+        launch::LaunchArguments plainLaunch;
+        plainLaunch.connectionNames = {L"alpha"};
+        assert(launch::forwardedLaunchPlan(plainLaunch, true).openConnections);
+        assert(launch::forwardedLaunchPlan(plainLaunch, false).openConnections);
+    }
+
+    {
+        // Update relaunch restores console tabs as console tabs.
+        const std::wstring params = launch::buildUpdateLaunchParams(
+            {{L"alpha", false}, {L"beta", true}, {L"gamma", false}}, true);
+        assert(params == L"--portable --connections=\"alpha,gamma\" "
+                         L"--console-connections=\"beta\"");
+        assert(launch::buildUpdateLaunchParams({}, false).empty());
+        assert(launch::buildUpdateLaunchParams({{L"beta", true}}, false)
+               == L"--console-connections=\"beta\"");
+    }
+
     return 0;
 }

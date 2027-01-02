@@ -12,6 +12,9 @@ QColor activeThemeOutlineColor();                    // QtMain.cpp (global)
 #include "qtui/QtShortcutSettings.h"
 #include "qtui/QtWindowChromeBehavior.h"
 #include "common/session/SessionResumePolicy.h"
+#ifdef _WIN32
+#include "common/SingleInstance.h"
+#endif
 #include "common/ui/MainWindowActivation.h"
 #include "common/ui/MainWindowSessionBehavior.h"
 #include "common/ui/MainWindowTabBehavior.h"
@@ -808,15 +811,21 @@ private:
 }
 
 QtMainWindow::QtMainWindow(std::vector<std::wstring> startupConnectionNames,
+                           std::vector<std::wstring> startupConsoleConnectionNames,
                            QWidget *parent)
     : QMainWindow(parent),
       m_repository(AppPaths::profilesFilePath()),
-      m_startupConnectionNames(std::move(startupConnectionNames))
+      m_startupConnectionNames(std::move(startupConnectionNames)),
+      m_startupConsoleConnectionNames(std::move(startupConsoleConnectionNames))
 {
     // Native frame styles survive (snap, double-click maximize, aero shake);
     // WM_NCCALCSIZE in FramelessWin.h removes the visible frame.
     frameless::apply(this);
     setWindowTitle(QStringLiteral("RdpBox"));
+#ifdef _WIN32
+    single_instance::markMainWindow(reinterpret_cast<HWND>(winId()),
+                                    single_instance::FrontEnd::Qt);
+#endif
     setWindowIcon(QApplication::windowIcon());
     resize(1180, 760);
     buildUi();
@@ -845,9 +854,10 @@ QtMainWindow::QtMainWindow(std::vector<std::wstring> startupConnectionNames,
     });
     m_tabStatusTimer->start();
 
-    if (!m_startupConnectionNames.empty()) {
+    if (!m_startupConnectionNames.empty() || !m_startupConsoleConnectionNames.empty()) {
         QTimer::singleShot(0, this, [this]() {
             openConnectionsByName(m_startupConnectionNames);
+            openConnectionsByName(m_startupConsoleConnectionNames, true);
         });
     }
 }
@@ -977,6 +987,25 @@ bool QtMainWindow::nativeEvent(const QByteArray &eventType, void *message, long 
     MSG *msg = static_cast<MSG *>(message);
     if (!msg)
         return QMainWindow::nativeEvent(eventType, message, result);
+
+    if (msg->message == WM_COPYDATA) {
+        // A second launch of this front end forwards its known arguments;
+        // anything else is rejected. Queue the work so a modal warning or
+        // session start does not block the sending process.
+        launch::LaunchArguments arguments;
+        if (!single_instance::tryParseCopyData(
+                reinterpret_cast<const COPYDATASTRUCT *>(msg->lParam), arguments)) {
+            if (result)
+                *result = FALSE;
+            return true;
+        }
+        QTimer::singleShot(0, this, [this, arguments]() {
+            handleForwardedLaunch(arguments);
+        });
+        if (result)
+            *result = TRUE;
+        return true;
+    }
 
     if (msg->message == WM_ACTIVATE) {
         if (ui::shouldFocusActiveSessionOnActivate(LOWORD(msg->wParam), HIWORD(msg->wParam) != 0)) {
@@ -2538,12 +2567,33 @@ void QtMainWindow::connectSelectedProfiles()
     openConnectionsByName(names);
 }
 
-void QtMainWindow::openConnectionsByName(const std::vector<std::wstring> &connectionNames)
+void QtMainWindow::handleForwardedLaunch(const launch::LaunchArguments &arguments)
+{
+#ifdef _WIN32
+    single_instance::bringToForeground(reinterpret_cast<HWND>(winId()));
+#endif
+    const launch::ForwardedLaunchPlan plan =
+        launch::forwardedLaunchPlan(arguments, AppPaths::isPortableMode());
+    if (plan.warnPortableMismatch) {
+        qtFlatWarning(this, tr("Portable mode"),
+                      tr("RdpBox is already running without portable mode, so the "
+                         "forwarded --portable launch was ignored. Close RdpBox "
+                         "first to start it in portable mode."));
+        return;
+    }
+    if (plan.openConnections) {
+        openConnectionsByName(arguments.connectionNames);
+        openConnectionsByName(arguments.consoleConnectionNames, true);
+    }
+}
+
+void QtMainWindow::openConnectionsByName(const std::vector<std::wstring> &connectionNames,
+                                         bool consoleSession)
 {
     const ui::MainWindowOpenPlan plan =
         ui::openPlanForConnectionNames(connectionNames, m_repository.profiles());
     for (const Profile &profile : plan.profilesToOpen)
-        addSessionTab(profile);
+        addSessionTab(profile, consoleSession);
 }
 
 std::wstring QtMainWindow::selectedProfileName() const
