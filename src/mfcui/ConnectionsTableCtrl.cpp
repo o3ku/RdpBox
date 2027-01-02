@@ -94,12 +94,12 @@ int ConnectionsTableCtrl::rowsTop() const
 
 int ConnectionsTableCtrl::rowsViewportHeight() const
 {
-    return std::max(0, contentRect().Height() - headerHeight());
+    return std::max(0, static_cast<int>(contentRect().Height()) - headerHeight());
 }
 
 int ConnectionsTableCtrl::columnsViewportWidth() const
 {
-    return std::max(0, contentRect().Width());
+    return std::max(0, static_cast<int>(contentRect().Width()));
 }
 
 std::vector<int> ConnectionsTableCtrl::columnWidths() const
@@ -563,7 +563,8 @@ CImageList *ConnectionsTableCtrl::createDragImage(int row)
     CClientDC clientDc(this);
     CDC memoryDc;
     CBitmap bitmap;
-    const int width = std::min(item.Width(), contentRect().Width());
+    const int width = std::min(static_cast<int>(item.Width()),
+                               static_cast<int>(contentRect().Width()));
     if (!memoryDc.CreateCompatibleDC(&clientDc)
         || !bitmap.CreateCompatibleBitmap(&clientDc, width, item.Height()))
         return nullptr;
@@ -619,7 +620,7 @@ void ConnectionsTableCtrl::updateScrollBars()
     if (verticalShown != needVertical)
         ShowScrollBar(SB_VERT, needVertical);
     if (horizontalShown != needHorizontal)
-        ShowScrollBar(SB_HSCROLL, needHorizontal);
+        ShowScrollBar(SB_HORZ, needHorizontal);
 
     m_scrollX = connectionsTable::clampScrollOffset(
         m_scrollX, contentWidth, columnsViewportWidth());
@@ -637,7 +638,7 @@ void ConnectionsTableCtrl::updateScrollBars()
     info.nMax = std::max(0, contentWidth - 1);
     info.nPage = static_cast<UINT>(std::max(0, columnsViewportWidth()));
     info.nPos = m_scrollX;
-    SetScrollInfo(SB_HSCROLL, &info, TRUE);
+    SetScrollInfo(SB_HORZ, &info, TRUE);
 
     m_updatingScrollBars = false;
 }
@@ -653,7 +654,7 @@ void ConnectionsTableCtrl::setScrollOffsets(int scrollX, int scrollY)
         return;
     m_scrollX = scrollX;
     m_scrollY = scrollY;
-    SetScrollPos(SB_HSCROLL, m_scrollX, TRUE);
+    SetScrollPos(SB_HORZ, m_scrollX, TRUE);
     SetScrollPos(SB_VERT, m_scrollY, TRUE);
     Invalidate(FALSE);
 }
@@ -711,7 +712,7 @@ void ConnectionsTableCtrl::OnHScroll(UINT code, UINT position,
         SCROLLINFO info = {};
         info.cbSize = sizeof(info);
         info.fMask = SIF_TRACKPOS;
-        GetScrollInfo(SB_HSCROLL, &info);
+        GetScrollInfo(SB_HORZ, &info);
         scrollX = info.nTrackPos;
         break;
     }
@@ -862,13 +863,13 @@ void ConnectionsTableCtrl::OnLButtonDblClk(UINT flags, CPoint point)
         std::wstring title = m_titles[static_cast<std::size_t>(divider)];
         for (wchar_t &ch : title)
             ch = static_cast<wchar_t>(std::towupper(ch));
-        width = std::max(width, dc.GetTextExtent(title.c_str(),
-                static_cast<int>(title.size())).cx);
+        width = std::max(width, static_cast<int>(dc.GetTextExtent(title.c_str(),
+                static_cast<int>(title.size())).cx));
         for (const Row &row : m_rows) {
             const std::wstring &cell =
                 row.cells[static_cast<std::size_t>(divider)];
-            width = std::max(width, dc.GetTextExtent(
-                cell.c_str(), static_cast<int>(cell.size())).cx);
+            width = std::max(width, static_cast<int>(dc.GetTextExtent(
+                cell.c_str(), static_cast<int>(cell.size())).cx));
         }
         int padding = Win10Theme::scale(12, dpi());
         if (divider == 0)
