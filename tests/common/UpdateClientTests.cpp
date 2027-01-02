@@ -28,5 +28,15 @@ int main()
     assert(message.find(L"12345") != std::wstring::npos);
     assert(message.find(L"0123456789ab...") != std::wstring::npos);
     assert(message.find(L"fedcba987654...") != std::wstring::npos);
+
+    const std::string digest(64, 'a');
+    assert(updater::detail::sha256SidecarMatches(digest + "\n", digest));
+    assert(updater::detail::sha256SidecarMatches(
+        std::string(64, 'A') + "  RdpBox.exe\n", digest));
+    assert(!updater::detail::sha256SidecarMatches(std::string(64, 'b'), digest));
+    assert(!updater::detail::sha256SidecarMatches("aaaa", digest));
+    assert(!updater::detail::sha256SidecarMatches("", digest));
+    assert(!updater::detail::sha256SidecarMatches(digest, "short"));
+    assert(!updater::detail::sha256SidecarMatches(std::string(64, 'z'), digest));
     return 0;
 }

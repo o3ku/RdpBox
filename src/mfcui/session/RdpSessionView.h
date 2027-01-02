@@ -20,7 +20,6 @@
 #include "common/rdp/RdpSessionMouseState.h"
 #include "common/rdp/RdpSessionViewBehavior.h"
 #include "mfcui/session/RdpProcessEventQueueBehavior.h"
-#include "mfcui/session/RdpResumeRecovery.h"
 #include "common/rdp/RdpKeyboardInputRouter.h"
 #include "common/rdp/RdpResizeBurstTracker.h"
 #include "common/rdp/RdpSessionKeyboardHook.h"
@@ -33,7 +32,7 @@ public:
     static constexpr UINT WM_APP_RDP_STATE = WM_APP + 101;
     static constexpr UINT WM_APP_RDP_FRAME = WM_APP + 102;
     static constexpr UINT WM_APP_RDP_CURSOR = WM_APP + 103;
-    static constexpr UINT_PTR kResumeRecoveryTimerId = 3;
+    static constexpr UINT_PTR kRecoveryTimerId = 3;
 
     CRdpSessionView();
     ~CRdpSessionView() override;
@@ -125,7 +124,12 @@ private:
     void disableLocalIme() const;
     void startProcess();
     void showSequenceFinished();
-    void stopProcess(bool showDisconnectedOverlay = true, bool closing = false);
+    // asyncStop retires the process through closeAsync (stop signalled
+    // synchronously, grace wait in the background) while keeping the tab and
+    // its disconnected overlay; used for inactive tabs on host resume, where
+    // no new attempt follows and a synchronous grace per tab froze the UI.
+    void stopProcess(bool showDisconnectedOverlay = true, bool closing = false,
+                     bool asyncStop = false);
     void onStateChanged(FreeRdpProcess::State state);
     void updateCursorFromProcess();
     void applyRemoteCursor();
@@ -134,8 +138,6 @@ private:
     void showOverlay(const CString &text);
     void clearOverlay();
     void beginResolutionUpdate();
-    void beginResumeRecovery();
-    void requestDeferredResumeRefreshIfNeeded();
     void syncRecoveryTimer();
     void syncMouseModifiers(UINT mouseFlags);
     RdpKeyboardPhysicalState currentKeyboardPhysicalState() const;
@@ -167,7 +169,6 @@ private:
     // Scale last sent with start/resize; see QtRdpSessionWidget.
     int m_lastSentScalePercent = 0;
     RdpResolutionRecovery m_resolutionRecovery;
-    RdpResumeRecovery m_resumeRecovery;
     Profile m_profile;
     // Session-level console/admin override; survives reconnect and Edit
     // profile sync (setProfile replaces only the profile snapshot).

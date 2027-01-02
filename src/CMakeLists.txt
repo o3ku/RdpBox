@@ -120,6 +120,7 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/RdpFrameWakeup.h
     common/rdp/RdpWorkerWakeup.h
     common/rdp/FreeRdpProcess.h
+    common/rdp/OleThreadInitialization.h
     common/rdp/FreeRdpProcess.cpp
     common/rdp/FreeRdpProcessNative.h
     common/rdp/FreeRdpProcessNative.cpp
@@ -186,7 +187,10 @@ set(RDPBOX_COMMON_SOURCES
 # Both UIs get them on Windows; the Qt Linux build never sees them, so the
 # old per-file REMOVE_ITEM hack is gone.
 set(RDPBOX_COMMON_WIN32_SOURCES
+    common/rdp/ClipboardThreadStopPolicy.h
     common/rdp/ClipboardWindowReady.h
+    common/SingleInstance.h
+    common/SingleInstance.cpp
     common/rdp/RdpInputEventUtil.cpp
     common/rdp/WindowsClipboardBackend.cpp
     common/rdp/WindowsClipboardBackendDataObject.cpp
@@ -245,8 +249,6 @@ set(RDPBOX_SOURCES
     mfcui/session/RdpProcessEventBehavior.cpp
     mfcui/session/RdpProcessEventQueueBehavior.h
     mfcui/session/RdpProcessEventQueueBehavior.cpp
-    mfcui/session/RdpResumeRecovery.h
-    mfcui/session/RdpResumeRecovery.cpp
     mfcui/session/RdpSessionView.h
     mfcui/session/RdpSessionView.cpp
     mfcui/session/RdpSessionViewInput.cpp

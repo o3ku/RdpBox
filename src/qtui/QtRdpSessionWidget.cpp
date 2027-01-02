@@ -268,7 +268,11 @@ void QtRdpSessionWidget::handleHostResume(bool autoReconnect)
         return;
     }
 
-    stopProcess(true);
+    // Inactive tab: nothing reconnects over this attempt, so it does not
+    // need the synchronous grace that protects a reconnect from a late
+    // logon. Retire it in the background instead of freezing the window for
+    // one grace per inactive tab after resume.
+    stopProcess(true, false, /*asyncStop=*/true);
 }
 
 void QtRdpSessionWidget::handleBecameVisible()
@@ -585,7 +589,7 @@ void QtRdpSessionWidget::clearProcessCallbacks()
     m_process->setCursorUpdatedCallback({});
 }
 
-void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay, bool closing)
+void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay, bool closing, bool asyncStop)
 {
     m_connectSequenceActive = false;
     if (m_connectElapsedTimer)
@@ -613,8 +617,17 @@ void QtRdpSessionWidget::stopProcess(bool showDisconnectedOverlay, bool closing)
     m_keyboardRouter.reset();
     m_remoteCursor.reset();
     unsetCursor();
-    if (closing) {
+    if (closing || asyncStop) {
+        const std::string lastError = m_process->lastDisconnectError();
         FreeRdpProcess::closeAsync(std::move(m_process));
+        if (asyncStop && showDisconnectedOverlay) {
+            updateState(FreeRdpProcess::State::Finished);
+            if (!lastError.empty()) {
+                m_overlayText =
+                    QString::fromStdWString(rdp::session_view::finishedOverlayText(lastError));
+                update();
+            }
+        }
         return;
     }
     // Close input forwarding before the teardown that can pump messages:

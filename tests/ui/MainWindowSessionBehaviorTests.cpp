@@ -1,6 +1,10 @@
 #include <cassert>
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "common/NativeTypes.h"
+#endif
 
 #include "common/ui/MainWindowSessionBehavior.h"
 
@@ -104,6 +108,30 @@ int main()
         assert(ui::powerBroadcastPlan(PBT_APMRESUMESUSPEND, true).handleHostResume);
         assert(!ui::powerBroadcastPlan(PBT_APMSUSPEND, true).handleHostResume);
         assert(!ui::powerBroadcastPlan(PBT_APMRESUMEAUTOMATIC, false).handleHostResume);
+    }
+
+    {
+        using ui::SessionTabOpenAction;
+        assert(ui::sessionTabOpenAction(false, false) == SessionTabOpenAction::Create);
+        assert(ui::sessionTabOpenAction(false, true) == SessionTabOpenAction::Create);
+        assert(ui::sessionTabOpenAction(true, false) == SessionTabOpenAction::Activate);
+        assert(ui::sessionTabOpenAction(true, true) == SessionTabOpenAction::ReconnectEnded);
+    }
+
+    {
+        const ui::MainWindowClosePlan none = ui::closePlanForActiveSessionCount(0);
+        assert(!none.confirm);
+        assert(none.activeCount == 0);
+        assert(none.message.empty());
+
+        const ui::MainWindowClosePlan one = ui::closePlanForActiveSessionCount(1);
+        assert(one.confirm);
+        assert(one.message == L"1 connection(s) are still active. Close RdpBox anyway?");
+
+        const ui::MainWindowClosePlan many = ui::closePlanForActiveSessionCount(3);
+        assert(many.confirm);
+        assert(many.activeCount == 3);
+        assert(many.message.rfind(L"3 connection(s)", 0) == 0);
     }
 
     return 0;

@@ -13,6 +13,9 @@ QColor activeThemeOutlineColor();                    // QtMain.cpp (global)
 #include "qtui/QtShortcutSettings.h"
 #include "qtui/QtWindowChromeBehavior.h"
 #include "common/session/SessionResumePolicy.h"
+#ifdef _WIN32
+#include "common/SingleInstance.h"
+#endif
 #include "common/ui/MainWindowActivation.h"
 #include "common/ui/MainWindowSessionBehavior.h"
 #include "common/ui/MainWindowTabBehavior.h"
@@ -81,6 +84,7 @@ QColor activeThemeOutlineColor();                    // QtMain.cpp (global)
 #include <functional>
 #include <memory>
 #include <optional>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -691,15 +695,21 @@ private:
 }
 
 QtMainWindow::QtMainWindow(std::vector<std::wstring> startupConnectionNames,
+                           std::vector<std::wstring> startupConsoleConnectionNames,
                            QWidget *parent)
     : QMainWindow(parent),
       m_repository(AppPaths::profilesFilePath()),
-      m_startupConnectionNames(std::move(startupConnectionNames))
+      m_startupConnectionNames(std::move(startupConnectionNames)),
+      m_startupConsoleConnectionNames(std::move(startupConsoleConnectionNames))
 {
     // Native frame styles survive (snap, double-click maximize, aero shake);
     // WM_NCCALCSIZE in FramelessWin.h removes the visible frame.
     frameless::apply(this);
     setWindowTitle(QStringLiteral("RdpBox"));
+#ifdef _WIN32
+    single_instance::markMainWindow(reinterpret_cast<HWND>(winId()),
+                                    single_instance::FrontEnd::Qt);
+#endif
     setWindowIcon(QApplication::windowIcon());
     resize(1180, 760);
     buildUi();
@@ -728,9 +738,10 @@ QtMainWindow::QtMainWindow(std::vector<std::wstring> startupConnectionNames,
     });
     m_tabStatusTimer->start();
 
-    if (!m_startupConnectionNames.empty()) {
+    if (!m_startupConnectionNames.empty() || !m_startupConsoleConnectionNames.empty()) {
         QTimer::singleShot(0, this, [this]() {
             openConnectionsByName(m_startupConnectionNames);
+            openConnectionsByName(m_startupConsoleConnectionNames, true);
         });
     }
 }
@@ -864,6 +875,25 @@ bool QtMainWindow::nativeEvent(const QByteArray &eventType, void *message, long 
     if (!msg)
         return QMainWindow::nativeEvent(eventType, message, result);
 
+    if (msg->message == WM_COPYDATA) {
+        // A second launch of this front end forwards its known arguments;
+        // anything else is rejected. Queue the work so a modal warning or
+        // session start does not block the sending process.
+        launch::LaunchArguments arguments;
+        if (!single_instance::tryParseCopyData(
+                reinterpret_cast<const COPYDATASTRUCT *>(msg->lParam), arguments)) {
+            if (result)
+                *result = FALSE;
+            return true;
+        }
+        QTimer::singleShot(0, this, [this, arguments]() {
+            handleForwardedLaunch(arguments);
+        });
+        if (result)
+            *result = TRUE;
+        return true;
+    }
+
     if (msg->message == WM_ACTIVATE) {
         if (ui::shouldFocusActiveSessionOnActivate(LOWORD(msg->wParam), HIWORD(msg->wParam) != 0)) {
             if (QtRdpSessionWidget *sessionWidget = sessionWidgetForTab(m_tabs ? m_tabs->currentIndex() : -1))
@@ -968,8 +998,36 @@ void QtMainWindow::retranslateUi()
     refreshSessionTabStatuses(); // tab titles/tooltips carry state words
 }
 
+std::size_t QtMainWindow::activeSessionCount() const
+{
+    std::size_t count = 0;
+    for (const ConnectionSessionState &state : profileSessionStates()) {
+        if (state.phase == ConnectionSessionPhase::Connected)
+            ++count;
+    }
+    return count;
+}
+
+bool QtMainWindow::confirmCloseWithActiveSessions()
+{
+    const ui::MainWindowClosePlan plan =
+        ui::closePlanForActiveSessionCount(activeSessionCount());
+    if (!plan.confirm)
+        return true;
+    return qtFlatMessageBox(this, QMessageBox::Warning, tr("Active Connections"),
+                            QString::fromStdWString(plan.message),
+                            QMessageBox::Ok | QMessageBox::Cancel,
+                            QMessageBox::Cancel)
+        == QMessageBox::Ok;
+}
+
 void QtMainWindow::closeEvent(QCloseEvent *event)
 {
+    if (!m_skipCloseConfirmationOnce && !confirmCloseWithActiveSessions()) {
+        event->ignore();
+        return;
+    }
+    m_skipCloseConfirmationOnce = false;
     saveWindowState();
     QMainWindow::closeEvent(event);
 }
@@ -2185,7 +2243,8 @@ void QtMainWindow::handleUpdateCheckCompleted(std::uint64_t generation,
 
     m_updateRelease = release;
     const std::wstring path = downloadedUpdatePath();
-    m_updateState = (!path.empty() && std::filesystem::exists(path))
+    std::error_code existsEc;
+    m_updateState = (!path.empty() && std::filesystem::exists(path, existsEc))
         ? ui::UpdateUiState::Downloaded
         : ui::UpdateUiState::Available;
     m_updateDownloadProgress = (m_updateState == ui::UpdateUiState::Downloaded) ? 100 : -1;
@@ -2236,18 +2295,21 @@ std::wstring QtMainWindow::downloadedUpdatePath() const
     return updateDir + L"\\" + ui::updateReleaseFileName(m_updateRelease.tagName);
 }
 
-std::vector<std::wstring> QtMainWindow::openProfileNames() const
+std::vector<launch::RestorableSession> QtMainWindow::restorableSessions() const
 {
-    std::vector<std::wstring> names;
+    std::vector<launch::RestorableSession> sessions;
     if (!m_tabBar)
-        return names;
+        return sessions;
 
     for (int index = 0; index < m_tabBar->count(); ++index) {
         const std::wstring name = m_tabBar->tabData(index).toString().toStdWString();
-        if (!name.empty())
-            names.push_back(name);
+        if (name.empty())
+            continue;
+        const QtRdpSessionWidget *sessionWidget = sessionWidgetForTab(index);
+        sessions.push_back(launch::RestorableSession{
+            name, sessionWidget && sessionWidget->consoleSession()});
     }
-    return names;
+    return sessions;
 }
 
 std::vector<ConnectionSessionState> QtMainWindow::profileSessionStates() const
@@ -2281,10 +2343,17 @@ bool QtMainWindow::confirmLaunchDownloadedUpdate()
         != QMessageBox::Yes)
         return false;
 
+    // Confirm closing with active sessions BEFORE spawning the apply
+    // script, so cancelling cannot leave it waiting on this process
+    // (issue #34 item 9, same as MFC).
+    if (!confirmCloseWithActiveSessions())
+        return false;
+    m_skipCloseConfirmationOnce = true;
     if (launchDownloadedUpdate()) {
         close();
         return true;
     }
+    m_skipCloseConfirmationOnce = false;
 
     qtFlatWarning(this, tr("Update Launch Failed"), tr("Failed to launch downloaded update."));
     return false;
@@ -2297,7 +2366,7 @@ bool QtMainWindow::launchDownloadedUpdate() const
     if (downloadedPath.empty() || currentExePath.empty())
         return false;
 
-    return updater::applyDownloadedUpdate(downloadedPath, currentExePath, openProfileNames());
+    return updater::applyDownloadedUpdate(downloadedPath, currentExePath, restorableSessions());
 }
 
 void QtMainWindow::showTabContextMenu(const QPoint &tabBarPoint)
@@ -2401,22 +2470,47 @@ void QtMainWindow::handleHostResume()
 
 void QtMainWindow::connectSelectedProfiles()
 {
+    // Exclude only connected profiles (as the MFC connection list does):
+    // a connecting tab is activated by addSessionTab's dedup and an ended
+    // tab is reconnected there. Passing every open tab name made Connect /
+    // Enter a silent no-op for a finished session (issue #34 item 3).
     const std::vector<std::wstring> names =
         connectableProfileNamesForSelection(currentVisibleProfiles(),
                                             selectedProfileRows(),
-                                            openProfileNames());
+                                            connectedProfileNamesForStates(profileSessionStates()));
     if (names.empty())
         return;
 
     openConnectionsByName(names);
 }
 
-void QtMainWindow::openConnectionsByName(const std::vector<std::wstring> &connectionNames)
+void QtMainWindow::handleForwardedLaunch(const launch::LaunchArguments &arguments)
+{
+#ifdef _WIN32
+    single_instance::bringToForeground(reinterpret_cast<HWND>(winId()));
+#endif
+    const launch::ForwardedLaunchPlan plan =
+        launch::forwardedLaunchPlan(arguments, AppPaths::isPortableMode());
+    if (plan.warnPortableMismatch) {
+        qtFlatWarning(this, tr("Portable mode"),
+                      tr("RdpBox is already running without portable mode, so the "
+                         "forwarded --portable launch was ignored. Close RdpBox "
+                         "first to start it in portable mode."));
+        return;
+    }
+    if (plan.openConnections) {
+        openConnectionsByName(arguments.connectionNames);
+        openConnectionsByName(arguments.consoleConnectionNames, true);
+    }
+}
+
+void QtMainWindow::openConnectionsByName(const std::vector<std::wstring> &connectionNames,
+                                         bool consoleSession)
 {
     const ui::MainWindowOpenPlan plan =
         ui::openPlanForConnectionNames(connectionNames, m_repository.profiles());
     for (const Profile &profile : plan.profilesToOpen)
-        addSessionTab(profile);
+        addSessionTab(profile, consoleSession);
 }
 
 std::wstring QtMainWindow::selectedProfileName() const
@@ -2503,13 +2597,26 @@ void QtMainWindow::addSessionTab(const Profile &profile, bool consoleSession)
         return;
 
     // One tab per profile and kind: a console tab coexists with the
-    // regular tab; asking for the same kind again activates it.
+    // regular tab; asking for the same kind again activates a live tab and
+    // reconnects an ended one in place (with the fresh profile snapshot),
+    // matching MFC SessionManager::openSession.
     for (int index = 0; index < m_tabs->count(); ++index) {
         if (!profileNamesEqual(m_tabBar->tabData(index).toString().toStdWString(),
                                profile.name))
             continue;
-        const QtRdpSessionWidget *existing = sessionWidgetForTab(index);
-        if (existing && existing->consoleSession() == consoleSession) {
+        QtRdpSessionWidget *existing = sessionWidgetForTab(index);
+        if (!existing || existing->consoleSession() != consoleSession)
+            continue;
+        const bool ended = existing->state() == FreeRdpProcess::State::Finished;
+        switch (ui::sessionTabOpenAction(true, ended)) {
+        case ui::SessionTabOpenAction::ReconnectEnded:
+            existing->setProfile(profile);
+            m_tabs->setCurrentIndex(index);
+            existing->reconnect();
+            refreshProfileSessionStatus(profile.name);
+            return;
+        case ui::SessionTabOpenAction::Activate:
+        case ui::SessionTabOpenAction::Create:
             m_tabs->setCurrentIndex(index);
             return;
         }

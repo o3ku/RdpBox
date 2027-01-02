@@ -7,6 +7,9 @@
 #ifndef PBT_APMRESUMESUSPEND
 #define PBT_APMRESUMESUSPEND 7
 #endif
+#ifndef PBT_APMSUSPEND
+#define PBT_APMSUSPEND 4
+#endif
 
 #include <cstdint>
 #include <vector>

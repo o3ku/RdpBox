@@ -82,7 +82,12 @@ private:
     bool shouldForwardMouseMove() const;
     void bindProcessCallbacks();
     void clearProcessCallbacks();
-    void stopProcess(bool showDisconnectedOverlay = false, bool closing = false);
+    // asyncStop retires the process through closeAsync (stop signalled
+    // synchronously, grace wait in the background) while keeping the tab and
+    // its disconnected overlay; used for inactive tabs on host resume, where
+    // no new attempt follows and a synchronous grace per tab froze the UI.
+    void stopProcess(bool showDisconnectedOverlay = false, bool closing = false,
+                     bool asyncStop = false);
     const rdp::ConnectCandidate *prepareCandidate();
     void startCandidate(const rdp::ConnectCandidate &candidate);
     // Only an intermediate failure returns a prepared candidate for the caller to start.

@@ -212,6 +212,30 @@ target_include_directories(ClipboardWindowReadyTests PRIVATE
 
 add_test(NAME ClipboardWindowReadyTests COMMAND ClipboardWindowReadyTests)
 
+add_executable(OleThreadInitializationTests
+    rdp/OleThreadInitializationTests.cpp
+)
+
+target_include_directories(OleThreadInitializationTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+if(WIN32)
+    target_link_libraries(OleThreadInitializationTests PRIVATE Ole32)
+endif()
+
+add_test(NAME OleThreadInitializationTests COMMAND OleThreadInitializationTests)
+
+add_executable(ClipboardThreadStopPolicyTests
+    rdp/ClipboardThreadStopPolicyTests.cpp
+)
+
+target_include_directories(ClipboardThreadStopPolicyTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_test(NAME ClipboardThreadStopPolicyTests COMMAND ClipboardThreadStopPolicyTests)
+
 add_executable(ClipboardImageTests
     rdp/ClipboardImageTests.cpp
 )
@@ -392,17 +416,6 @@ target_link_libraries(RdpCursorClassifierTests PRIVATE
 )
 
 add_test(NAME RdpCursorClassifierTests COMMAND RdpCursorClassifierTests)
-
-add_executable(RdpResumeRecoveryTests
-    rdp/RdpResumeRecoveryTests.cpp
-    ${CMAKE_SOURCE_DIR}/src/mfcui/session/RdpResumeRecovery.cpp
-)
-
-target_include_directories(RdpResumeRecoveryTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/src
-)
-
-add_test(NAME RdpResumeRecoveryTests COMMAND RdpResumeRecoveryTests)
 
 add_executable(RdpReconnectInteractionTests
     rdp/RdpReconnectInteractionTests.cpp
@@ -985,8 +998,7 @@ if(RDPBOX_BUILD_QT)
             ${CMAKE_SOURCE_DIR}/src/mfcui/session/RdpSessionViewMessages.cpp
             ${CMAKE_SOURCE_DIR}/src/mfcui/session/RdpSessionViewRendering.cpp
             ${CMAKE_SOURCE_DIR}/src/mfcui/session/RdpFocusNotification.cpp
-            ${CMAKE_SOURCE_DIR}/src/mfcui/session/RdpProcessEventQueueBehavior.cpp
-            ${CMAKE_SOURCE_DIR}/src/mfcui/session/RdpResumeRecovery.cpp)
+            ${CMAKE_SOURCE_DIR}/src/mfcui/session/RdpProcessEventQueueBehavior.cpp)
         target_compile_definitions(MfcRdpCursorLifecycleTests PRIVATE _AFXDLL)
         target_link_libraries(MfcRdpCursorLifecycleTests PRIVATE rdpbox_session_test_support Imm32 Msimg32)
         add_test(NAME MfcRdpCursorLifecycleTests COMMAND MfcRdpCursorLifecycleTests)

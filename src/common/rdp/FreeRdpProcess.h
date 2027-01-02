@@ -84,7 +84,11 @@ public:
     void stop();
 
     // UI thread only. Retire a closed tab after disconnecting its callbacks;
-    // reconnect still uses stop() so two attempts cannot overlap.
+    // reconnect still uses stop() so two attempts cannot overlap. The stop
+    // request itself (stopRequested + transport abort) is issued
+    // synchronously before returning; only the grace wait, worker join and
+    // clipboard detach run in the background, so a new attempt started right
+    // after still cannot race an un-aborted predecessor.
     static void closeAsync(std::shared_ptr<FreeRdpProcess> process);
     static void waitForPendingCloses();
 
@@ -146,6 +150,11 @@ private:
     static void applyPendingRequests(const std::shared_ptr<FreeRdpBackend> &backend);
 
     void publishFromWorker(FreeRdpBackend &backend, State state, const std::string &error = {});
+    // Non-blocking first half of stop(): close frame delivery and signal the
+    // worker to unwind. stop() remains the only path that waits, joins,
+    // abandons and detaches the clipboard, and it tolerates having been
+    // preceded by this call.
+    void requestStop();
     void submit(std::function<void(void *, FreeRdpBackend &)> apply);
     void sendMousePointer(PointI pos, SizeI viewSize, std::uint16_t extraFlags, bool extended);
     std::unique_ptr<Private> m_d;

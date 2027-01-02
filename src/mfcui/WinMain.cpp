@@ -1,6 +1,7 @@
 #include "RdpBoxApp.h"
 #include "common/AppPaths.h"
 #include "common/ConnectionLaunchArgs.h"
+#include "common/SingleInstance.h"
 
 #include <afxwin.h>
 #include <shellapi.h>
@@ -12,38 +13,39 @@ extern "C" int WINAPI WinMain(HINSTANCE hInstance,
                                LPSTR,
                                int nCmdShow)
 {
-    HANDLE mutex = ::CreateMutexW(nullptr, TRUE, L"RdpBox_SingleInstance");
+    // Parse first, act later: --portable must not be applied by a second
+    // launch that only forwards to the running instance (it would flip the
+    // portable flag under that instance).
+    launch::LaunchArguments startup;
+    int argc = 0;
+    LPWSTR *argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
+    if (argv) {
+        std::vector<std::wstring> arguments;
+        for (int i = 1; i < argc; ++i) {
+            if (argv[i])
+                arguments.emplace_back(argv[i]);
+        }
+        startup = launch::parseLaunchArguments(arguments);
+        ::LocalFree(argv);
+    }
+
+    HANDLE mutex = ::CreateMutexW(nullptr, TRUE,
+                                  single_instance::mutexName(single_instance::FrontEnd::Mfc));
     if (mutex && ::GetLastError() == ERROR_ALREADY_EXISTS) {
         ::CloseHandle(mutex);
-        HWND existing = ::FindWindowW(nullptr, L"RdpBox");
+        HWND existing = single_instance::waitForExistingMainWindow(
+            single_instance::FrontEnd::Mfc, 5000);
         if (existing) {
-            ::SetForegroundWindow(existing);
-            if (::IsIconic(existing))
-                ::ShowWindow(existing, SW_RESTORE);
+            single_instance::forwardLaunchArguments(existing, startup);
+            single_instance::bringToForeground(existing);
         }
         return 0;
     }
 
-    int argc = 0;
-    LPWSTR *argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
-    if (argv) {
-        std::vector<std::wstring> startupConnectionNames;
-        for (int i = 1; i < argc; ++i) {
-            if (argv[i] && wcscmp(argv[i], L"--portable") == 0) {
-                AppPaths::enablePortableMode();
-                continue;
-            }
-
-            if (!argv[i])
-                continue;
-
-            std::vector<std::wstring> parsedNames;
-            if (launch::tryParseConnectionsArgument(argv[i], parsedNames))
-                startupConnectionNames = std::move(parsedNames);
-        }
-        theApp.setStartupConnectionNames(std::move(startupConnectionNames));
-        ::LocalFree(argv);
-    }
+    if (startup.portable)
+        AppPaths::enablePortableMode();
+    theApp.setStartupConnectionNames(std::move(startup.connectionNames),
+                                     std::move(startup.consoleConnectionNames));
 
     if (!AfxWinInit(hInstance, hPrevInstance, GetCommandLineW(), nCmdShow))
         return FALSE;

@@ -17,7 +17,7 @@
 namespace
 {
 constexpr UINT_PTR kResizeTimerId = 1;
-constexpr UINT kResumeRecoveryTimeoutMs = 2500;
+constexpr UINT kRecoveryTimeoutMs = 2500;
 
 class WindowProcessEventTarget final : public rdp::process_event_queue::EventTarget
 {
@@ -216,14 +216,17 @@ void CRdpSessionView::handleHostResume(bool autoReconnect)
         return;
     }
 
-    stopProcess(true);
+    // Inactive tab: nothing reconnects over this attempt, so it does not
+    // need the synchronous grace that protects a reconnect from a late
+    // logon. Retire it in the background instead of freezing the window for
+    // one grace per inactive tab after resume.
+    stopProcess(true, false, /*asyncStop=*/true);
 }
 
 void CRdpSessionView::handleBecameVisible()
 {
     // This view is the one on screen again, so the window cursor is it.
     applyRemoteCursor();
-    requestDeferredResumeRefreshIfNeeded();
     if (m_connected)
         updateCursorFromProcess();
 }
@@ -298,8 +301,7 @@ void CRdpSessionView::startProcess()
     if (!candidate)
         return;
 
-    KillTimer(kResumeRecoveryTimerId);
-    m_resumeRecovery.reset();
+    KillTimer(kRecoveryTimerId);
     m_connected = false;
     m_cachedFrameGeneration = 0;
     FrameBufferMemory::release(m_cachedFrame);
@@ -348,14 +350,14 @@ void CRdpSessionView::showSequenceFinished()
     releaseCursorHandle();
     Invalidate(FALSE);
 }
-void CRdpSessionView::stopProcess(bool showDisconnectedOverlay, bool closing)
+void CRdpSessionView::stopProcess(bool showDisconnectedOverlay, bool closing, bool asyncStop)
 {
     // SessionManager destroys the HWND before the view object goes away, so
     // the destructor lands here with no window. The timers died with it, and
     // the MFC KillTimer wrapper asserts on a null HWND in debug builds.
     if (GetSafeHwnd()) {
         KillTimer(kResizeTimerId);
-        KillTimer(kResumeRecoveryTimerId);
+        KillTimer(kRecoveryTimerId);
         KillTimer(kConnectElapsedTimerId);
         if (m_mouseState.pointerMoveTimerActive()) {
             KillTimer(kMouseMoveTimerId);
@@ -374,7 +376,9 @@ void CRdpSessionView::stopProcess(bool showDisconnectedOverlay, bool closing)
 
     ++m_processGeneration;
 
-    if (closing) {
+    if (closing || asyncStop) {
+        if (m_process)
+            m_lastDisconnectError = m_process->lastDisconnectError();
         FreeRdpProcess::closeAsync(std::move(m_process));
     } else if (m_process) {
         m_inputSuspended = true;
@@ -400,7 +404,6 @@ void CRdpSessionView::stopProcess(bool showDisconnectedOverlay, bool closing)
     m_keyboardState.reset();
     m_mouseState.reset();
     m_resolutionRecovery.reset();
-    m_resumeRecovery.reset();
     if (showDisconnectedOverlay)
         showOverlay(rdp::session_view::finishedOverlayText(m_lastDisconnectError).c_str());
     releaseCursorHandle();
@@ -427,8 +430,7 @@ void CRdpSessionView::onStateChanged(FreeRdpProcess::State state)
         m_mouseState.reset();
         m_resizeBurstTracker.reset();
         m_resolutionRecovery.reset();
-        KillTimer(kResumeRecoveryTimerId);
-        m_resumeRecovery.reset();
+        KillTimer(kRecoveryTimerId);
         updateCursorFromProcess();
         setFocusToFreeRdp();
         Invalidate(FALSE);
@@ -446,9 +448,8 @@ void CRdpSessionView::onStateChanged(FreeRdpProcess::State state)
         m_frameGate.active = false;
         m_frameGate.remaining = 0;
         KillTimer(kResizeTimerId);
-        KillTimer(kResumeRecoveryTimerId);
+        KillTimer(kRecoveryTimerId);
         m_resolutionRecovery.reset();
-        m_resumeRecovery.reset();
         releaseCursorHandle();
 
         // Still stepping through addresses: this one failed, try the next.
@@ -593,36 +594,12 @@ void CRdpSessionView::beginResolutionUpdate()
     showOverlay(rdp::session_view::startOverlayText(true).c_str());
 }
 
-void CRdpSessionView::beginResumeRecovery()
-{
-    if (!m_process)
-        return;
-
-    showOverlay(L"Resuming session...");
-    m_process->requestRefresh();
-    syncRecoveryTimer();
-}
-
-void CRdpSessionView::requestDeferredResumeRefreshIfNeeded()
-{
-    if (!m_process)
-        return;
-
-    if (m_resumeRecovery.onBecameVisible(
-            m_connected && m_process->state() == FreeRdpProcess::State::Running)
-        != RdpResumeRecovery::Action::RequestRefresh) {
-        return;
-    }
-
-    beginResumeRecovery();
-}
-
 void CRdpSessionView::syncRecoveryTimer()
 {
-    if (m_resumeRecovery.awaitingFrame() || m_resolutionRecovery.active())
-        SetTimer(kResumeRecoveryTimerId, kResumeRecoveryTimeoutMs, nullptr);
+    if (m_resolutionRecovery.active())
+        SetTimer(kRecoveryTimerId, kRecoveryTimeoutMs, nullptr);
     else
-        KillTimer(kResumeRecoveryTimerId);
+        KillTimer(kRecoveryTimerId);
 }
 
 SizeI CRdpSessionView::currentViewSize() const
@@ -715,16 +692,15 @@ void CRdpSessionView::OnTimer(UINT_PTR timerId)
         return;
     }
 
-    if (timerId == kResumeRecoveryTimerId) {
-        KillTimer(kResumeRecoveryTimerId);
-        // The timer outlives the handshake it was started for, and both things
-        // that arm it belong to a live session: a resume, and a resize the
-        // remote desktop refused. Neither is a lost connection - what the
+    if (timerId == kRecoveryTimerId) {
+        KillTimer(kRecoveryTimerId);
+        // The timer outlives the handshake it was started for, and what arms
+        // it belongs to a live session: a resize the remote desktop refused.
+        // That is not a lost connection - what the
         // session reports ends it - so a deadline that passes here must not
         // handshake again. The way back from a session that really died is the
         // click path, which the user drives.
         m_resolutionRecovery.reset();
-        m_resumeRecovery.onTimeout();
         syncRecoveryTimer();
         return;
     }

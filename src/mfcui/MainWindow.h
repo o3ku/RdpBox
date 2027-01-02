@@ -4,6 +4,7 @@
 #include <afxwin.h>
 
 #include <memory>
+#include <thread>
 
 #include "common/UpdateClient.h"
 #include "mfcui/BrowserTabBar.h"
@@ -35,7 +36,8 @@ public:
     ~MainWindow() override;
 
     bool createShell();
-    void setStartupConnectionNames(std::vector<std::wstring> connectionNames);
+    void setStartupConnectionNames(std::vector<std::wstring> connectionNames,
+                                   std::vector<std::wstring> consoleConnectionNames);
 
     BOOL PreTranslateMessage(MSG *msg) override;
 
@@ -43,6 +45,7 @@ protected:
     afx_msg int OnCreate(LPCREATESTRUCT createStruct);
     afx_msg void OnSize(UINT type, int cx, int cy);
     afx_msg void OnClose();
+    afx_msg BOOL OnCopyData(CWnd *sender, COPYDATASTRUCT *copyData);
     afx_msg void OnDestroy();
     afx_msg void OnActivate(UINT state, CWnd *otherWnd, BOOL minimized);
     afx_msg void OnPaint();
@@ -94,7 +97,8 @@ private:
     bool isMaximized() const;
     void saveWindowState() const;
     bool restoreWindowState();
-    void openConnectionsByName(const std::vector<std::wstring> &connectionNames);
+    void openConnectionsByName(const std::vector<std::wstring> &connectionNames,
+                               bool consoleSession = false);
     std::vector<std::wstring> existingProfileNames() const;
     void editProfileForSession(const std::string &sessionId);
     void duplicateProfileByName(const std::wstring &name);
@@ -108,6 +112,9 @@ private:
     void startBackgroundUpdateCheck();
     void startBackgroundUpdateDownload();
     bool confirmLaunchDownloadedUpdate();
+    // Shared close policy (ui::closePlanForActiveSessionCount), also asked
+    // up front by the update flow before the apply script is spawned.
+    bool confirmCloseWithActiveSessions();
     std::wstring downloadedUpdatePath() const;
     bool launchDownloadedUpdate() const;
 
@@ -138,6 +145,7 @@ private:
     bool m_logoHovered = false;
     bool m_inMoveOrSizeLoop = false;
     std::vector<std::wstring> m_startupConnectionNames;
+    std::vector<std::wstring> m_startupConsoleConnectionNames;
     CToolTipCtrl m_captionTooltip;
     CString m_captionTooltipText;
     UpdateButtonState m_updateButtonState = UpdateButtonState::Hidden;
@@ -146,8 +154,19 @@ private:
     // Set by the Logo-menu command so the next completion of a check (this
     // one or already in flight) reports to the user instead of only the button.
     bool m_manualUpdateCheckPending = false;
+    // Set when the update flow already confirmed closing with active
+    // sessions, so the WM_CLOSE it posts does not ask again (and a
+    // cancelled confirmation never leaves a script waiting, item 9).
+    bool m_skipCloseConfirmationOnce = false;
     bool m_updateDownloadInFlight = false;
     int m_updateDownloadProgress = -1;
+    // Update workers are owned and joined like Qt's (issue #34 item 10):
+    // the destructor cancels them (closing the WinHTTP handles) and joins,
+    // so they cannot outlive the window, WSACleanup or CoUninitialize.
+    std::thread m_updateCheckThread;
+    std::thread m_updateDownloadThread;
+    std::shared_ptr<updater::DownloadCancellation> m_updateCheckCancel;
+    std::shared_ptr<updater::DownloadCancellation> m_updateDownloadCancel;
     std::uint64_t m_updateCheckGeneration = 0;
     std::uint64_t m_updateDownloadGeneration = 0;
     static constexpr UINT_PTR kUpdateCheckTimerId = 2;
