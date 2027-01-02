@@ -20,7 +20,6 @@
 #include "common/rdp/RdpSessionMouseState.h"
 #include "common/rdp/RdpSessionViewBehavior.h"
 #include "mfcui/session/RdpProcessEventQueueBehavior.h"
-#include "mfcui/session/RdpResumeRecovery.h"
 #include "common/rdp/RdpKeyboardInputRouter.h"
 #include "common/rdp/RdpResizeBurstTracker.h"
 #include "common/rdp/RdpSessionKeyboardHook.h"
@@ -33,7 +32,7 @@ public:
     static constexpr UINT WM_APP_RDP_STATE = WM_APP + 101;
     static constexpr UINT WM_APP_RDP_FRAME = WM_APP + 102;
     static constexpr UINT WM_APP_RDP_CURSOR = WM_APP + 103;
-    static constexpr UINT_PTR kResumeRecoveryTimerId = 3;
+    static constexpr UINT_PTR kRecoveryTimerId = 3;
 
     CRdpSessionView();
     ~CRdpSessionView() override;
@@ -139,8 +138,6 @@ private:
     void showOverlay(const CString &text);
     void clearOverlay();
     void beginResolutionUpdate();
-    void beginResumeRecovery();
-    void requestDeferredResumeRefreshIfNeeded();
     void syncRecoveryTimer();
     void syncMouseModifiers(UINT mouseFlags);
     RdpKeyboardPhysicalState currentKeyboardPhysicalState() const;
@@ -169,7 +166,6 @@ private:
     RdpSessionKeyboardState m_keyboardState;
     RdpResizeBurstTracker m_resizeBurstTracker;
     RdpResolutionRecovery m_resolutionRecovery;
-    RdpResumeRecovery m_resumeRecovery;
     Profile m_profile;
     // Session-level console/admin override; survives reconnect and Edit
     // profile sync (setProfile replaces only the profile snapshot).

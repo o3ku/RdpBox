@@ -20,10 +20,11 @@
 
 namespace
 {
-void openProfileSession(SessionManager *sessionManager, const Profile &profile)
+void openProfileSession(SessionManager *sessionManager, const Profile &profile,
+                        bool consoleSession = false)
 {
     if (sessionManager && shouldOpenProfileSession(profile))
-        sessionManager->openSession(profile);
+        sessionManager->openSession(profile, consoleSession);
 }
 
 ui::MainWindowConnectionInfo mainWindowConnectionInfo(const FreeRdpProcess::ConnectionInfo &info)
@@ -305,14 +306,27 @@ void MainWindow::OnContextMenu(CWnd *window, CPoint point)
         break;
     case ui::TabContextCommand::CopyAddress: {
         const std::wstring text = profileCopyText(profile);
-        if (!text.empty() && ::OpenClipboard(GetSafeHwnd())) {
+        // Another process may hold the clipboard briefly; retry like the
+        // session clipboard backend does instead of silently dropping the
+        // copy. SetClipboardData takes ownership only on success - free the
+        // HGLOBAL when it fails instead of leaking it.
+        bool opened = false;
+        for (int attempt = 0; attempt < 10 && !text.empty(); ++attempt) {
+            if (::OpenClipboard(GetSafeHwnd())) {
+                opened = true;
+                break;
+            }
+            ::Sleep(10);
+        }
+        if (opened) {
             ::EmptyClipboard();
             const std::size_t bytes = (text.size() + 1) * sizeof(wchar_t);
             if (HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, bytes)) {
                 if (void *dest = ::GlobalLock(memory)) {
                     memcpy(dest, text.c_str(), bytes);
                     ::GlobalUnlock(memory);
-                    ::SetClipboardData(CF_UNICODETEXT, memory);
+                    if (!::SetClipboardData(CF_UNICODETEXT, memory))
+                        ::GlobalFree(memory);
                 } else {
                     ::GlobalFree(memory);
                 }
@@ -375,6 +389,7 @@ LRESULT MainWindow::OnOpenConnectionsMessage(WPARAM, LPARAM)
 LRESULT MainWindow::OnOpenStartupConnectionsMessage(WPARAM, LPARAM)
 {
     openConnectionsByName(m_startupConnectionNames);
+    openConnectionsByName(m_startupConsoleConnectionNames, true);
     return 0;
 }
 
@@ -420,7 +435,8 @@ void MainWindow::openConnectionDialog()
     openConnectionsByName(profileNames);
 }
 
-void MainWindow::openConnectionsByName(const std::vector<std::wstring> &connectionNames)
+void MainWindow::openConnectionsByName(const std::vector<std::wstring> &connectionNames,
+                                       bool consoleSession)
 {
     if (!m_profileRepository)
         return;
@@ -428,7 +444,7 @@ void MainWindow::openConnectionsByName(const std::vector<std::wstring> &connecti
     const ui::MainWindowOpenPlan plan =
         ui::openPlanForConnectionNames(connectionNames, m_profileRepository->profiles());
     for (const Profile &profile : plan.profilesToOpen)
-        openProfileSession(m_sessionManager.get(), profile);
+        openProfileSession(m_sessionManager.get(), profile, consoleSession);
 }
 
 void MainWindow::refreshTabStatuses()

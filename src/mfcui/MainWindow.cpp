@@ -7,6 +7,9 @@
 #include "mfcui/session/SessionManager.h"
 #include "mfcui/AboutDialog.h"
 #include "common/ui/MainWindowActivation.h"
+#include "common/AppPaths.h"
+#include "common/SingleInstance.h"
+#include "common/ui/MainWindowSessionBehavior.h"
 #include "common/ui/MainWindowShortcuts.h"
 #include "mfcui/ShortcutsDialog.h"
 #include "mfcui/Win10Theme.h"
@@ -20,6 +23,7 @@ BEGIN_MESSAGE_MAP(MainWindow, CFrameWnd)
     ON_WM_CREATE()
     ON_WM_SIZE()
     ON_WM_CLOSE()
+    ON_WM_COPYDATA()
     ON_WM_DESTROY()
     ON_WM_ACTIVATE()
     ON_WM_ERASEBKGND()
@@ -53,11 +57,49 @@ END_MESSAGE_MAP()
 
 MainWindow::MainWindow() = default;
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    if (m_updateCheckCancel)
+        m_updateCheckCancel->cancel();
+    if (m_updateCheckThread.joinable())
+        m_updateCheckThread.join();
+    if (m_updateDownloadCancel)
+        m_updateDownloadCancel->cancel();
+    if (m_updateDownloadThread.joinable())
+        m_updateDownloadThread.join();
+}
 
-void MainWindow::setStartupConnectionNames(std::vector<std::wstring> connectionNames)
+void MainWindow::setStartupConnectionNames(std::vector<std::wstring> connectionNames,
+                                           std::vector<std::wstring> consoleConnectionNames)
 {
     m_startupConnectionNames = std::move(connectionNames);
+    m_startupConsoleConnectionNames = std::move(consoleConnectionNames);
+}
+
+BOOL MainWindow::OnCopyData(CWnd *, COPYDATASTRUCT *copyData)
+{
+    // A second launch of this front end forwards its known arguments here
+    // (single_instance::forwardLaunchArguments); anything else is rejected.
+    launch::LaunchArguments arguments;
+    if (!single_instance::tryParseCopyData(copyData, arguments))
+        return FALSE;
+
+    single_instance::bringToForeground(GetSafeHwnd());
+    const launch::ForwardedLaunchPlan plan =
+        launch::forwardedLaunchPlan(arguments, AppPaths::isPortableMode());
+    if (plan.warnPortableMismatch) {
+        flatMessageBox(this,
+                       L"RdpBox is already running without portable mode, so the "
+                       L"forwarded --portable launch was ignored. Close RdpBox "
+                       L"first to start it in portable mode.",
+                       L"Portable mode", MB_OK | MB_ICONWARNING);
+        return TRUE;
+    }
+    if (plan.openConnections) {
+        openConnectionsByName(arguments.connectionNames);
+        openConnectionsByName(arguments.consoleConnectionNames, true);
+    }
+    return TRUE;
 }
 
 bool MainWindow::createShell()
@@ -75,6 +117,7 @@ bool MainWindow::createShell()
         return false;
     }
 
+    single_instance::markMainWindow(GetSafeHwnd(), single_instance::FrontEnd::Mfc);
     SetWindowPos(nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
     SetIcon(AfxGetApp()->LoadIcon(IDI_APP_ICON), TRUE);
     SetIcon(AfxGetApp()->LoadIcon(IDI_APP_ICON), FALSE);
@@ -99,20 +142,25 @@ void MainWindow::OnSize(UINT type, int cx, int cy)
         saveWindowState();
 }
 
-void MainWindow::OnClose()
+bool MainWindow::confirmCloseWithActiveSessions()
 {
     // Warn before closing the window while connections are live; their RDP
     // sessions end with the process.
-    if (m_sessionManager) {
-        const std::vector<std::wstring> connected = m_sessionManager->connectedProfileNames();
-        if (!connected.empty()) {
-            CString message;
-            message.Format(L"%u connection(s) are still active. Close RdpBox anyway?",
-                           static_cast<unsigned>(connected.size()));
-            if (flatMessageBox(this, message, L"Active Connections", MB_OKCANCEL | MB_ICONWARNING) != IDOK)
-                return;
-        }
-    }
+    const std::size_t activeCount = m_sessionManager
+        ? m_sessionManager->connectedProfileNames().size()
+        : 0;
+    const ui::MainWindowClosePlan plan = ui::closePlanForActiveSessionCount(activeCount);
+    if (!plan.confirm)
+        return true;
+    return flatMessageBox(this, plan.message.c_str(), L"Active Connections",
+                          MB_OKCANCEL | MB_ICONWARNING) == IDOK;
+}
+
+void MainWindow::OnClose()
+{
+    if (!m_skipCloseConfirmationOnce && !confirmCloseWithActiveSessions())
+        return;
+    m_skipCloseConfirmationOnce = false;
 
     KillTimer(kTabStatusTimerId);
     saveWindowState();

@@ -4,6 +4,9 @@
 #include "common/AppPaths.h"
 #include "common/ConnectionLaunchArgs.h"
 #include "common/PasswordProtectionStartup.h"
+#ifdef _WIN32
+#include "common/SingleInstance.h"
+#endif
 #include "common/rdp/FreeRdpProcess.h"
 #include "common/rdp/RdpSessionKeyboardHook.h"
 #include "qtui/FramelessWin.h"
@@ -28,30 +31,34 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <windows.h>
+#include <shellapi.h>
 #endif
 
 namespace
 {
-std::vector<std::wstring> parseStartupConnections(const QStringList &arguments)
+launch::LaunchArguments parseStartupArguments(const QStringList &arguments)
 {
-    std::vector<std::wstring> startupConnectionNames;
-    for (int i = 1; i < arguments.size(); ++i) {
-        const std::wstring argument = arguments.at(i).toStdWString();
-        if (argument == L"--portable") {
-            // Failure is surfaced by the caller through
-            // AppPaths::portableModeEnableFailed() once the UI exists;
-            // enablePortableMode() only reports it, it does not throw.
-            AppPaths::enablePortableMode();
-            continue;
-        }
-
-        std::vector<std::wstring> parsedNames;
-        if (launch::tryParseConnectionsArgument(argument, parsedNames))
-            startupConnectionNames = std::move(parsedNames);
-    }
-    return startupConnectionNames;
+    std::vector<std::wstring> args;
+    for (int i = 1; i < arguments.size(); ++i)
+        args.push_back(arguments.at(i).toStdWString());
+    return launch::parseLaunchArguments(args);
 }
-
+#ifdef _WIN32
+launch::LaunchArguments parseStartupArgumentsFromCommandLine()
+{
+    std::vector<std::wstring> args;
+    int argc = 0;
+    LPWSTR *argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
+    if (argv) {
+        for (int i = 1; i < argc; ++i) {
+            if (argv[i])
+                args.emplace_back(argv[i]);
+        }
+        ::LocalFree(argv);
+    }
+    return launch::parseLaunchArguments(args);
+}
+#endif
 }
 
 namespace
@@ -441,15 +448,22 @@ int main(int argc, char *argv[])
     WSADATA wsaData = {};
     const bool wsaInitialized = ::WSAStartup(MAKEWORD(2, 2), &wsaData) == 0;
 
-    HANDLE mutex = ::CreateMutexW(nullptr, TRUE, L"RdpBox_SingleInstance");
+    // Parse first, act later: --portable must not be applied by a second
+    // launch that only forwards to the running instance (it would flip the
+    // portable flag under that instance).
+    launch::LaunchArguments startup = parseStartupArgumentsFromCommandLine();
+    HANDLE mutex = ::CreateMutexW(nullptr, TRUE,
+                                  single_instance::mutexName(single_instance::FrontEnd::Qt));
     if (mutex && ::GetLastError() == ERROR_ALREADY_EXISTS) {
         ::CloseHandle(mutex);
-        HWND existing = ::FindWindowW(nullptr, L"RdpBox");
+        HWND existing = single_instance::waitForExistingMainWindow(
+            single_instance::FrontEnd::Qt, 5000);
         if (existing) {
-            ::SetForegroundWindow(existing);
-            if (::IsIconic(existing))
-                ::ShowWindow(existing, SW_RESTORE);
+            single_instance::forwardLaunchArguments(existing, startup);
+            single_instance::bringToForeground(existing);
         }
+        if (wsaInitialized)
+            ::WSACleanup();
         return 0;
     }
 #endif
@@ -472,7 +486,12 @@ int main(int argc, char *argv[])
     // the password protection mode are read from. Doing this after initialize()
     // would encrypt a first-run portable profile with DPAPI into the exe
     // directory, and every save would then write portableMode back as false.
-    const std::vector<std::wstring> startupConnections = parseStartupConnections(application.arguments());
+    // Failure is surfaced below through AppPaths::portableModeEnableFailed().
+#ifndef _WIN32
+    const launch::LaunchArguments startup = parseStartupArguments(application.arguments());
+#endif
+    if (startup.portable)
+        AppPaths::enablePortableMode();
 
     // Must run before QtMainWindow builds its ProfileRepository: the repository
     // encrypts each password with the mode that is current at save time. A false
@@ -481,7 +500,7 @@ int main(int argc, char *argv[])
 
     int exitCode;
     {
-        QtMainWindow window(startupConnections);
+        QtMainWindow window(startup.connectionNames, startup.consoleConnectionNames);
         window.show();
 
         // Accurate only now: the flag really could not be persisted, so settings

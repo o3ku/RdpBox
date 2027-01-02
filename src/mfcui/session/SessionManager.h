@@ -60,7 +60,7 @@ public:
     bool isTabConnected(int index) const;
     std::vector<std::wstring> connectedProfileNames() const;
     std::vector<ConnectionSessionState> profileSessionStates() const;
-    std::vector<std::wstring> openProfileNames() const;
+    std::vector<launch::RestorableSession> restorableSessions() const;
 
 private:
     struct Session

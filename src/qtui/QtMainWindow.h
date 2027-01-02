@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/ConnectionLaunchArgs.h"
 #include "common/profiles/Profile.h"
 #include "common/profiles/ProfileRepository.h"
 #include "common/UpdateClient.h"
@@ -9,6 +10,7 @@
 
 #include <QMainWindow>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <thread>
@@ -35,8 +37,9 @@ class QtMainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit QtMainWindow(std::vector<std::wstring> startupConnectionNames,
-                          QWidget *parent = nullptr);
+    QtMainWindow(std::vector<std::wstring> startupConnectionNames,
+                 std::vector<std::wstring> startupConsoleConnectionNames,
+                 QWidget *parent = nullptr);
     ~QtMainWindow() override;
 
 protected:
@@ -90,16 +93,25 @@ private:
                                        bool success,
                                        const std::wstring &errorMessage);
     std::wstring downloadedUpdatePath() const;
-    std::vector<std::wstring> openProfileNames() const;
+    std::vector<launch::RestorableSession> restorableSessions() const;
     std::vector<ConnectionSessionState> profileSessionStates() const;
     bool confirmLaunchDownloadedUpdate();
+    // Shared close policy (ui::closePlanForActiveSessionCount): asks before
+    // closing while sessions are connected. The update flow asks up front,
+    // before spawning the apply script, and sets the skip flag so the
+    // resulting close() does not ask a second time.
+    bool confirmCloseWithActiveSessions();
+    std::size_t activeSessionCount() const;
     bool launchDownloadedUpdate() const;
     void showTabContextMenu(const QPoint &tabBarPoint);
     void reconnectSessionTab(int index);
     void refreshSessionTabStatuses();
     void handleHostResume();
     void connectSelectedProfiles();
-    void openConnectionsByName(const std::vector<std::wstring> &connectionNames);
+    void openConnectionsByName(const std::vector<std::wstring> &connectionNames,
+                               bool consoleSession = false);
+    // Second launch forwarded its known arguments (WM_COPYDATA).
+    void handleForwardedLaunch(const launch::LaunchArguments &arguments);
     std::wstring selectedProfileName() const;
     std::vector<int> selectedProfileRows() const;
     std::vector<std::wstring> selectedProfileNames() const;
@@ -120,6 +132,7 @@ private:
 
     ProfileRepository m_repository;
     std::vector<std::wstring> m_startupConnectionNames;
+    std::vector<std::wstring> m_startupConsoleConnectionNames;
     QWidget *m_titleBar = nullptr;
     QWidget *m_connectionsHeader = nullptr;
     QLabel *m_connectionsTitle = nullptr;
@@ -155,6 +168,7 @@ private:
     std::shared_ptr<updater::DownloadCancellation> m_updateCheckCancel;
     std::shared_ptr<updater::DownloadCancellation> m_updateDownloadCancel;
     bool m_persistWarningShown = false;
+    bool m_skipCloseConfirmationOnce = false;
     bool m_isFullScreen = false;
     bool m_wasMaximizedBeforeFullScreen = false;
 };

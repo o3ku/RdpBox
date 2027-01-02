@@ -84,4 +84,24 @@ MainWindowPowerBroadcastPlan powerBroadcastPlan(unsigned int eventCode, bool has
         && (eventCode == PBT_APMRESUMEAUTOMATIC || eventCode == PBT_APMRESUMESUSPEND);
     return plan;
 }
+
+SessionTabOpenAction sessionTabOpenAction(bool hasExistingTab, bool existingEnded)
+{
+    if (!hasExistingTab)
+        return SessionTabOpenAction::Create;
+    return existingEnded ? SessionTabOpenAction::ReconnectEnded
+                         : SessionTabOpenAction::Activate;
+}
+
+MainWindowClosePlan closePlanForActiveSessionCount(std::size_t activeCount)
+{
+    MainWindowClosePlan plan;
+    plan.activeCount = activeCount;
+    plan.confirm = activeCount > 0;
+    if (plan.confirm) {
+        plan.message = std::to_wstring(activeCount)
+            + L" connection(s) are still active. Close RdpBox anyway?";
+    }
+    return plan;
+}
 }

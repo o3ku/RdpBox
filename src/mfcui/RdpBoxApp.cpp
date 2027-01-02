@@ -18,9 +18,11 @@ END_MESSAGE_MAP()
 
 CRdpBoxApp theApp;
 
-void CRdpBoxApp::setStartupConnectionNames(std::vector<std::wstring> connectionNames)
+void CRdpBoxApp::setStartupConnectionNames(std::vector<std::wstring> connectionNames,
+                                           std::vector<std::wstring> consoleConnectionNames)
 {
     m_startupConnectionNames = std::move(connectionNames);
+    m_startupConsoleConnectionNames = std::move(consoleConnectionNames);
 }
 
 const std::vector<std::wstring> &CRdpBoxApp::startupConnectionNames() const
@@ -74,7 +76,7 @@ BOOL CRdpBoxApp::InitInstance()
         cleanupSubsystems();
         return FALSE;
     }
-    frame->setStartupConnectionNames(m_startupConnectionNames);
+    frame->setStartupConnectionNames(m_startupConnectionNames, m_startupConsoleConnectionNames);
 
     m_pMainWnd = frame;
     frame->ShowWindow(SW_SHOW);
@@ -91,7 +93,7 @@ BOOL CRdpBoxApp::InitInstance()
                        executableDirectory.c_str());
         flatMessageBox(frame, message, L"Portable mode", MB_OK | MB_ICONWARNING);
     }
-    frame->PostMessage(m_startupConnectionNames.empty()
+    frame->PostMessage(m_startupConnectionNames.empty() && m_startupConsoleConnectionNames.empty()
                            ? MainWindow::WM_APP_OPEN_CONNECTIONS
                            : MainWindow::WM_APP_OPEN_STARTUP_CONNECTIONS,
                        FALSE,

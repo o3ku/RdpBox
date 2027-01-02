@@ -169,6 +169,8 @@ set(RDPBOX_COMMON_SOURCES
 set(RDPBOX_COMMON_WIN32_SOURCES
     common/rdp/ClipboardThreadStopPolicy.h
     common/rdp/ClipboardWindowReady.h
+    common/SingleInstance.h
+    common/SingleInstance.cpp
     common/rdp/RdpInputEventUtil.cpp
     common/rdp/WindowsClipboardBackend.cpp
     common/rdp/WindowsClipboardBackendDataObject.cpp
@@ -225,8 +227,6 @@ set(RDPBOX_SOURCES
     mfcui/session/RdpProcessEventBehavior.cpp
     mfcui/session/RdpProcessEventQueueBehavior.h
     mfcui/session/RdpProcessEventQueueBehavior.cpp
-    mfcui/session/RdpResumeRecovery.h
-    mfcui/session/RdpResumeRecovery.cpp
     mfcui/session/RdpSessionView.h
     mfcui/session/RdpSessionView.cpp
     mfcui/session/RdpSessionViewInput.cpp
