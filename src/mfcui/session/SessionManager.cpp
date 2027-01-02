@@ -310,11 +310,6 @@ std::vector<ConnectionSessionState> SessionManager::profileSessionStates() const
     return result;
 }
 
-std::vector<std::wstring> SessionManager::openProfileNames() const
-{
-    return openProfileNamesForSessions(snapshots());
-}
-
 std::vector<launch::RestorableSession> SessionManager::restorableSessions() const
 {
     return restorableSessionsForSessions(snapshots());

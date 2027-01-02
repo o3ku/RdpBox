@@ -25,14 +25,6 @@ int main()
     assert(sessionIdAtTabIndex(sessions, 0) == "a");
     assert(sessionIdAtTabIndex(sessions, 2) == "c");
 
-    {
-        const auto names = openProfileNamesForSessions(sessions);
-        assert(names.size() == 3);
-        assert(names[0] == L"alpha");
-        assert(names[1] == L"beta");
-        assert(names[2] == L"gamma");
-    }
-
     sessions.push_back(session("d", L"alpha", true, true));
     {
         const auto restorable = restorableSessionsForSessions(sessions);

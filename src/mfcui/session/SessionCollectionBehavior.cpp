@@ -12,15 +12,6 @@ std::string sessionIdAtTabIndex(const std::vector<SessionSnapshot> &sessions, in
     return sessions[static_cast<std::size_t>(index)].id;
 }
 
-std::vector<std::wstring> openProfileNamesForSessions(const std::vector<SessionSnapshot> &sessions)
-{
-    std::vector<std::wstring> names;
-    names.reserve(sessions.size());
-    for (const auto &session : sessions)
-        names.push_back(session.profileName);
-    return names;
-}
-
 std::vector<std::wstring> connectedProfileNamesForSessions(const std::vector<SessionSnapshot> &sessions)
 {
     std::vector<std::wstring> names;
