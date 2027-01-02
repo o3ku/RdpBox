@@ -73,23 +73,19 @@ set(RDPBOX_GITHUB_URL_VALUE "https://github.com/o3ku/RdpBox")
 
 if(MSVC)
     # Embed resources/app.manifest (PerMonitorV2 DPI awareness + Common
-    # Controls v6) into both Windows executables. /MANIFESTINPUT merges it
-    # into the linker-generated manifest instead of replacing it, so the
-    # MFC #pragma manifestdependency and any Qt static-lib dependency keep
-    # working; no .rc carries an RT_MANIFEST resource, so there is no
-    # duplicate-resource conflict with app_icon.rc / qt_resources.qrc.
-    # (Adding the .manifest as a source only embeds under the VS
-    # generator; the presets/CI use Ninja.) LINK_DEPENDS makes a manifest
-    # edit relink, which the link option alone would not.
+    # Controls v6) into both Windows executables. CMake merges manifest
+    # sources into the linker-generated manifest, so the MFC #pragma
+    # manifestdependency keeps working; no .rc carries an RT_MANIFEST
+    # resource, so there is no duplicate-resource conflict.
     function(rdpbox_embed_app_manifest target)
-        # The .manifest must be a target source: with Ninja, CMake builds
-        # the mt.exe merge rule from manifest sources, and a bare
-        # /MANIFESTINPUT link option is not parsed into that rule
-        # (mt fails with "No manifest inputs were specified").
+        # The .manifest must be a target source only: with Ninja, CMake
+        # builds the mt.exe merge rule from manifest sources (a bare
+        # /MANIFESTINPUT link option is not parsed into that rule, and
+        # adding /MANIFEST:EMBED on top duplicates the MANIFEST
+        # resource, CVT1100).
         target_sources(${target} PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest"
         )
-        target_link_options(${target} PRIVATE "/MANIFEST:EMBED")
     endfunction()
 endif()
 
