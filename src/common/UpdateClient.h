@@ -70,7 +70,19 @@ bool downloadAndVerifyReleaseAsset(const std::wstring &owner,
 
 namespace detail
 {
-// Pure helpers, exposed for tests. Parses sha256sum-style text and returns
+// Pure helpers, exposed for tests. The versioned asset name for a release
+// ("RdpBox.exe" + "v2.6.9" -> "RdpBox-v2.6.9.exe"): the updater downloads
+// this name so no cache keyed by the stable unversioned file name (proxy,
+// mirror, CDN) can serve the previous release's bytes under the new tag.
+// Returns assetName unchanged when tagName is empty.
+std::wstring versionedReleaseAssetName(const std::wstring &assetName,
+                                       const std::wstring &tagName);
+// Asset names to look for in a release, best first: the versioned name,
+// then the unversioned name as a fallback for releases that predate the
+// versioned copies.
+std::vector<std::wstring> releaseAssetNameCandidates(const std::wstring &assetName,
+                                                     const std::wstring &tagName);
+// Parses sha256sum-style text and returns
 // the expected hex digest for assetName, or empty when not listed.
 std::string expectedSha256FromSums(const std::string &sumsText, const std::string &assetName);
 // One-line mismatch diagnosis: source label, byte count, digest prefixes.
