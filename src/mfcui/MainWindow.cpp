@@ -57,7 +57,17 @@ END_MESSAGE_MAP()
 
 MainWindow::MainWindow() = default;
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    if (m_updateCheckCancel)
+        m_updateCheckCancel->cancel();
+    if (m_updateCheckThread.joinable())
+        m_updateCheckThread.join();
+    if (m_updateDownloadCancel)
+        m_updateDownloadCancel->cancel();
+    if (m_updateDownloadThread.joinable())
+        m_updateDownloadThread.join();
+}
 
 void MainWindow::setStartupConnectionNames(std::vector<std::wstring> connectionNames,
                                            std::vector<std::wstring> consoleConnectionNames)

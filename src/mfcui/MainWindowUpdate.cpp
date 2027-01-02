@@ -151,12 +151,17 @@ void MainWindow::startBackgroundUpdateCheck()
     m_updateCheckInFlight = true;
     const std::uint64_t generation = ++m_updateCheckGeneration;
     const HWND hwnd = GetSafeHwnd();
-    std::thread([hwnd, generation]() {
+    if (m_updateCheckThread.joinable())
+        m_updateCheckThread.join(); // previous check already completed
+    m_updateCheckCancel = std::make_shared<updater::DownloadCancellation>();
+    const std::shared_ptr<updater::DownloadCancellation> cancellation = m_updateCheckCancel;
+    m_updateCheckThread = std::thread([hwnd, generation, cancellation]() {
         auto result = std::make_unique<UpdateCheckResult>();
         result->generation = generation;
         std::wstring error;
         updater::ReleaseAsset release;
-        if (updater::fetchLatestRelease(L"o3ku", L"RdpBox", L"RdpBox.exe", release, error)) {
+        if (updater::fetchLatestRelease(L"o3ku", L"RdpBox", L"RdpBox.exe", release, error,
+                                        cancellation.get())) {
             result->success = true;
             result->release = std::move(release);
             result->hasUpdate = updater::isNewerReleaseTag(RDPBOX_VERSION, result->release.tagName);
@@ -173,7 +178,7 @@ void MainWindow::startBackgroundUpdateCheck()
             if (::PostMessageW(hwnd, WM_APP_UPDATE_CHECK_COMPLETED, 0, reinterpret_cast<LPARAM>(raw)))
                 result.release();
         }
-    }).detach();
+    });
 }
 
 void MainWindow::startBackgroundUpdateDownload()
@@ -190,7 +195,11 @@ void MainWindow::startBackgroundUpdateDownload()
     const std::uint64_t generation = ++m_updateDownloadGeneration;
     const HWND hwnd = GetSafeHwnd();
     const updater::ReleaseAsset release = m_updateRelease;
-    std::thread([hwnd, generation, release]() {
+    if (m_updateDownloadThread.joinable())
+        m_updateDownloadThread.join(); // previous download already completed
+    m_updateDownloadCancel = std::make_shared<updater::DownloadCancellation>();
+    const std::shared_ptr<updater::DownloadCancellation> cancellation = m_updateDownloadCancel;
+    m_updateDownloadThread = std::thread([hwnd, generation, release, cancellation]() {
         auto result = std::make_unique<UpdateDownloadResult>();
         result->generation = generation;
         std::wstring error;
@@ -211,7 +220,8 @@ void MainWindow::startBackgroundUpdateDownload()
         // through to the next source instead of failing the whole update.
         if (!targetPath.empty()
             && updater::downloadAndVerifyReleaseAsset(L"o3ku", L"RdpBox", release, targetPath,
-                                                      error, progressCallback)) {
+                                                      error, progressCallback,
+                                                      cancellation.get())) {
             result->success = true;
         } else {
             result->success = false;
@@ -224,7 +234,7 @@ void MainWindow::startBackgroundUpdateDownload()
             if (::PostMessageW(hwnd, WM_APP_UPDATE_DOWNLOAD_COMPLETED, 0, reinterpret_cast<LPARAM>(raw)))
                 result.release();
         }
-    }).detach();
+    });
 }
 
 LRESULT MainWindow::OnUpdateDownloadProgress(WPARAM wParam, LPARAM lParam)

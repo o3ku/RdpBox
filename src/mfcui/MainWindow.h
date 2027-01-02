@@ -4,6 +4,7 @@
 #include <afxwin.h>
 
 #include <memory>
+#include <thread>
 
 #include "common/UpdateClient.h"
 #include "mfcui/BrowserTabBar.h"
@@ -159,6 +160,13 @@ private:
     bool m_skipCloseConfirmationOnce = false;
     bool m_updateDownloadInFlight = false;
     int m_updateDownloadProgress = -1;
+    // Update workers are owned and joined like Qt's (issue #34 item 10):
+    // the destructor cancels them (closing the WinHTTP handles) and joins,
+    // so they cannot outlive the window, WSACleanup or CoUninitialize.
+    std::thread m_updateCheckThread;
+    std::thread m_updateDownloadThread;
+    std::shared_ptr<updater::DownloadCancellation> m_updateCheckCancel;
+    std::shared_ptr<updater::DownloadCancellation> m_updateDownloadCancel;
     std::uint64_t m_updateCheckGeneration = 0;
     std::uint64_t m_updateDownloadGeneration = 0;
     static constexpr UINT_PTR kUpdateCheckTimerId = 2;

@@ -69,11 +69,7 @@ void CRdpSessionView::OnPaint()
         std::vector<RECT> damage;
         if (m_process->consumeFrameIfNewer(m_cachedFrameGeneration, m_cachedFrame,
                                            m_frameGate, frameDecision, damage)) {
-            if (m_resumeRecovery.awaitingFrame()) {
-                m_resumeRecovery.onFrameArrived();
-                if (m_overlayText == L"Resuming session...")
-                    hideOverlayAfterFramePresent = true;
-            } else if (m_reconnectInFlight) {
+            if (m_reconnectInFlight) {
                 // The re-established session is alive and what is on screen is
                 // real again, even when the view had no visible surface while
                 // it was being set up.

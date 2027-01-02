@@ -225,8 +225,6 @@ set(RDPBOX_SOURCES
     mfcui/session/RdpProcessEventBehavior.cpp
     mfcui/session/RdpProcessEventQueueBehavior.h
     mfcui/session/RdpProcessEventQueueBehavior.cpp
-    mfcui/session/RdpResumeRecovery.h
-    mfcui/session/RdpResumeRecovery.cpp
     mfcui/session/RdpSessionView.h
     mfcui/session/RdpSessionView.cpp
     mfcui/session/RdpSessionViewInput.cpp
