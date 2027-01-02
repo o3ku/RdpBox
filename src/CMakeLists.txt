@@ -82,13 +82,14 @@ if(MSVC)
     # generator; the presets/CI use Ninja.) LINK_DEPENDS makes a manifest
     # edit relink, which the link option alone would not.
     function(rdpbox_embed_app_manifest target)
-        target_link_options(${target} PRIVATE
-            "/MANIFEST:EMBED"
-            "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest"
+        # The .manifest must be a target source: with Ninja, CMake builds
+        # the mt.exe merge rule from manifest sources, and a bare
+        # /MANIFESTINPUT link option is not parsed into that rule
+        # (mt fails with "No manifest inputs were specified").
+        target_sources(${target} PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest"
         )
-        set_target_properties(${target} PROPERTIES
-            LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest"
-        )
+        target_link_options(${target} PRIVATE "/MANIFEST:EMBED")
     endfunction()
 endif()
 
