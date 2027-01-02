@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "common/ConnectionLaunchArgs.h"
+
 namespace updater
 {
 struct ReleaseAsset
@@ -76,12 +78,20 @@ std::wstring sha256MismatchMessage(const std::wstring &sourceLabel,
                                    std::uint64_t byteCount,
                                    const std::string &expectedHex,
                                    const std::string &actualHex);
+// True when the sidecar text's first token is a 64-hex digest equal to
+// actualHex (case-insensitive). The sidecar is written next to the verified
+// download so applyDownloadedUpdate can re-hash the file it is about to
+// execute; it guards against corruption/replacement between download and
+// apply, not against an attacker who can rewrite both files.
+bool sha256SidecarMatches(const std::string &sidecarText, const std::string &actualHex);
 }
 
 // Writes the apply-update PowerShell script and spawns it. Returns true once the
-// helper process is running; it waits for this process to exit, replaces the exe
-// and relaunches it with the given connection names restored.
+// helper process is running; it waits (bounded) for this process to exit,
+// replaces the exe and relaunches it with the given sessions restored,
+// console tabs included. When a .sha256 sidecar sits next to the download
+// the file is re-hashed first and a mismatch refuses the update.
 bool applyDownloadedUpdate(const std::wstring &downloadedPath,
                            const std::wstring &currentExePath,
-                           const std::vector<std::wstring> &connectionNames);
+                           const std::vector<launch::RestorableSession> &sessions);
 }

@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <sstream>
 #include <vector>
@@ -102,6 +104,34 @@ std::wstring sha256MismatchMessage(const std::wstring &sourceLabel,
     };
     return L"SHA-256 mismatch from " + sourceLabel + L" (" + std::to_wstring(byteCount)
         + L" bytes, expected " + prefix(expectedHex) + L"..., got " + prefix(actualHex) + L"...).";
+}
+
+bool sha256SidecarMatches(const std::string &sidecarText, const std::string &actualHex)
+{
+    const auto isHex = [](char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')
+            || (ch >= 'A' && ch <= 'F');
+    };
+    if (actualHex.size() != 64)
+        return false;
+    const std::size_t begin = sidecarText.find_first_not_of(" \t\r\n");
+    if (begin == std::string::npos)
+        return false;
+    const std::size_t end = sidecarText.find_first_of(" \t\r\n", begin);
+    const std::string expected = sidecarText.substr(
+        begin, end == std::string::npos ? std::string::npos : end - begin);
+    if (expected.size() != 64)
+        return false;
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        if (!isHex(expected[i]) || !isHex(actualHex[i]))
+            return false;
+        const auto lower = [](char ch) {
+            return ch >= 'A' && ch <= 'F' ? static_cast<char>(ch - 'A' + 'a') : ch;
+        };
+        if (lower(expected[i]) != lower(actualHex[i]))
+            return false;
+    }
+    return true;
 }
 }  // namespace updater::detail
 
@@ -502,25 +532,76 @@ void DownloadCancellation::adoptRequestSlot(const std::shared_ptr<RequestSlot> &
 #endif
 
 #ifdef _WIN32
+namespace
+{
+// Streaming SHA-256 of a file on disk (the apply-time re-hash); the
+// download path hashes the in-memory bytes instead.
+bool sha256FileHex(const std::wstring &path, std::string &hexOut)
+{
+    std::ifstream input(std::filesystem::path(path), std::ios::binary);
+    if (!input)
+        return false;
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0)))
+        return false;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    bool ok = BCRYPT_SUCCESS(BCryptCreateHash(algorithm, &hash, nullptr, 0, nullptr, 0, 0));
+    std::vector<char> buffer(64 * 1024);
+    while (ok && input) {
+        input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        const std::streamsize read = input.gcount();
+        if (read > 0) {
+            ok = BCRYPT_SUCCESS(BCryptHashData(hash,
+                                               reinterpret_cast<PUCHAR>(buffer.data()),
+                                               static_cast<ULONG>(read), 0));
+        }
+    }
+    ok = ok && input.eof();
+    std::uint8_t digest[32] = {};
+    if (ok)
+        ok = BCRYPT_SUCCESS(BCryptFinishHash(hash, digest, sizeof(digest), 0));
+    if (hash)
+        BCryptDestroyHash(hash);
+    BCryptCloseAlgorithmProvider(algorithm, 0);
+    if (!ok)
+        return false;
+    static const char *const kHex = "0123456789abcdef";
+    hexOut.clear();
+    for (const std::uint8_t byte : digest) {
+        hexOut.push_back(kHex[byte >> 4]);
+        hexOut.push_back(kHex[byte & 0x0f]);
+    }
+    return true;
+}
+
+// Re-hash gate: when the download left a .sha256 sidecar, the file about to
+// be executed must still match it. No sidecar (downloaded by an older
+// version) keeps the previous behaviour instead of blocking the update.
+bool downloadedUpdateMatchesSidecar(const std::wstring &downloadedPath)
+{
+    const std::wstring sidecarPath = downloadedPath + L".sha256";
+    std::error_code ec;
+    if (!std::filesystem::exists(std::filesystem::path(sidecarPath), ec))
+        return true;
+    std::string actualHex;
+    if (!sha256FileHex(downloadedPath, actualHex))
+        return false;
+    return detail::sha256SidecarMatches(AppPaths::readFileContent(sidecarPath), actualHex);
+}
+}
+
 bool applyDownloadedUpdate(const std::wstring &downloadedPath,
                            const std::wstring &currentExePath,
-                           const std::vector<std::wstring> &connectionNames)
+                           const std::vector<launch::RestorableSession> &sessions)
 {
     const std::wstring updatesDir = AppPaths::updatesDirectoryPath();
     if (downloadedPath.empty() || currentExePath.empty() || updatesDir.empty())
         return false;
+    if (!downloadedUpdateMatchesSidecar(downloadedPath))
+        return false;
 
-    std::wstring params;
-    if (AppPaths::isPortableMode())
-        params = L"--portable";
-    const std::wstring connectionsArg = launch::buildConnectionsArgumentValue(connectionNames);
-    if (!connectionsArg.empty()) {
-        if (!params.empty())
-            params += L" ";
-        params += L"--connections=\"";
-        params += connectionsArg;
-        params += L"\"";
-    }
+    const std::wstring params =
+        launch::buildUpdateLaunchParams(sessions, AppPaths::isPortableMode());
 
     const std::wstring backupExePath = currentExePath + L".bak";
     const std::wstring scriptPath = updatesDir + L"\\apply-update-"
@@ -561,7 +642,7 @@ bool applyDownloadedUpdate(const std::wstring &downloadedPath,
 #else
 bool applyDownloadedUpdate(const std::wstring &,
                            const std::wstring &,
-                           const std::vector<std::wstring> &)
+                           const std::vector<launch::RestorableSession> &)
 {
     return false;  // the update flow is a Windows-only harness for now
 }
@@ -808,6 +889,9 @@ bool downloadAndVerifyReleaseAsset(const std::wstring &owner,
                     errorMessage = L"Failed to write downloaded update file.";
                     return false;
                 }
+                // Best-effort sidecar for the apply-time re-hash; failing to
+                // write it must not fail an otherwise verified download.
+                AppPaths::writeFileContent(targetPath + L".sha256", expectedHex + "\n");
                 return true;
             }
             lastError = detail::sha256MismatchMessage(candidates[i].label, bytes.size(),

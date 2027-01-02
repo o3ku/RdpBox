@@ -85,6 +85,7 @@ QColor activeThemeOutlineColor();                    // QtMain.cpp (global)
 #include <functional>
 #include <memory>
 #include <optional>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -2337,7 +2338,8 @@ void QtMainWindow::handleUpdateCheckCompleted(std::uint64_t generation,
 
     m_updateRelease = release;
     const std::wstring path = downloadedUpdatePath();
-    m_updateState = (!path.empty() && std::filesystem::exists(path))
+    std::error_code existsEc;
+    m_updateState = (!path.empty() && std::filesystem::exists(path, existsEc))
         ? ui::UpdateUiState::Downloaded
         : ui::UpdateUiState::Available;
     m_updateDownloadProgress = (m_updateState == ui::UpdateUiState::Downloaded) ? 100 : -1;
@@ -2388,18 +2390,21 @@ std::wstring QtMainWindow::downloadedUpdatePath() const
     return updateDir + L"\\" + ui::updateReleaseFileName(m_updateRelease.tagName);
 }
 
-std::vector<std::wstring> QtMainWindow::openProfileNames() const
+std::vector<launch::RestorableSession> QtMainWindow::restorableSessions() const
 {
-    std::vector<std::wstring> names;
+    std::vector<launch::RestorableSession> sessions;
     if (!m_tabBar)
-        return names;
+        return sessions;
 
     for (int index = 0; index < m_tabBar->count(); ++index) {
         const std::wstring name = m_tabBar->tabData(index).toString().toStdWString();
-        if (!name.empty())
-            names.push_back(name);
+        if (name.empty())
+            continue;
+        const QtRdpSessionWidget *sessionWidget = sessionWidgetForTab(index);
+        sessions.push_back(launch::RestorableSession{
+            name, sessionWidget && sessionWidget->consoleSession()});
     }
-    return names;
+    return sessions;
 }
 
 std::vector<ConnectionSessionState> QtMainWindow::profileSessionStates() const
@@ -2433,10 +2438,17 @@ bool QtMainWindow::confirmLaunchDownloadedUpdate()
         != QMessageBox::Yes)
         return false;
 
+    // Confirm closing with active sessions BEFORE spawning the apply
+    // script, so cancelling cannot leave it waiting on this process
+    // (issue #34 item 9, same as MFC).
+    if (!confirmCloseWithActiveSessions())
+        return false;
+    m_skipCloseConfirmationOnce = true;
     if (launchDownloadedUpdate()) {
         close();
         return true;
     }
+    m_skipCloseConfirmationOnce = false;
 
     qtFlatWarning(this, tr("Update Launch Failed"), tr("Failed to launch downloaded update."));
     return false;
@@ -2449,7 +2461,7 @@ bool QtMainWindow::launchDownloadedUpdate() const
     if (downloadedPath.empty() || currentExePath.empty())
         return false;
 
-    return updater::applyDownloadedUpdate(downloadedPath, currentExePath, openProfileNames());
+    return updater::applyDownloadedUpdate(downloadedPath, currentExePath, restorableSessions());
 }
 
 void QtMainWindow::showTabContextMenu(const QPoint &tabBarPoint)

@@ -309,6 +309,31 @@ std::string updateScriptUtf8(const std::wstring &script)
     return contents;
 }
 
+namespace
+{
+// Get-Process -Name takes the image name without ".exe"; derive it from the
+// exe being replaced so the Qt binary (RdpBoxQt.exe) is probed as RdpBoxQt,
+// not the hard-coded RdpBox that made every Qt update report launch failure.
+std::wstring updateProcessNameFromExePath(const std::wstring &exePath)
+{
+    const std::size_t slash = exePath.find_last_of(L"\\/");
+    std::wstring name = slash == std::wstring::npos ? exePath : exePath.substr(slash + 1);
+    const std::wstring suffix = L".exe";
+    if (name.size() > suffix.size()) {
+        std::wstring tail = name.substr(name.size() - suffix.size());
+        for (wchar_t &ch : tail)
+            ch = static_cast<wchar_t>(std::towlower(ch));
+        if (tail == suffix)
+            name.erase(name.size() - suffix.size());
+    }
+    static const wchar_t *const kAllowed =
+        L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-";
+    if (name.empty() || name.find_first_not_of(kAllowed) != std::wstring::npos)
+        return L"RdpBox";
+    return name;
+}
+}
+
 std::wstring buildUpdateApplyScript(const std::wstring &downloadedPath,
                                     const std::wstring &currentExePath,
                                     const std::wstring &backupExePath,
@@ -334,12 +359,17 @@ std::wstring buildUpdateApplyScript(const std::wstring &downloadedPath,
     script += L"Log \"SRC=$src\"\n";
     script += L"Log \"DST=$dst\"\n";
     script += L"try {\n";
-    script += L"  try {\n";
-    script += L"    Wait-Process -Id $pidToWait -ErrorAction Stop\n";
-    script += L"    Log 'old process exited'\n";
-    script += L"  } catch {\n";
-    script += L"    Log 'old process already exited'\n";
+    // Bounded wait: if the user cancelled the close (or the app otherwise
+    // stays up), abort instead of replacing the exe on some later,
+    // unrelated exit without warning (issue #34 item 9). The front ends
+    // confirm closing before spawning this script, so a healthy update
+    // exits well inside the bound.
+    script += L"  $waitDeadline = (Get-Date).AddSeconds(180)\n";
+    script += L"  while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) {\n";
+    script += L"    if ((Get-Date) -gt $waitDeadline) { throw 'old process still running after 180s; update aborted' }\n";
+    script += L"    Start-Sleep -Seconds 1\n";
     script += L"  }\n";
+    script += L"  Log 'old process exited'\n";
     script += L"  $replaced = $false\n";
     script += L"  for ($i = 0; $i -lt 20; $i++) {\n";
     script += L"    try {\n";
@@ -362,14 +392,16 @@ std::wstring buildUpdateApplyScript(const std::wstring &downloadedPath,
     script += L"    try {\n";
     script += L"      if ([string]::IsNullOrWhiteSpace($argsLine)) {\n";
     script += L"        Log \"launching without args try $i\"\n";
-    script += L"        Start-Process -FilePath $dst\n";
+    script += L"        $proc = Start-Process -FilePath $dst -PassThru\n";
     script += L"      } else {\n";
     script += L"        Log \"launching with args try $i : $argsLine\"\n";
-    script += L"        Start-Process -FilePath $dst -ArgumentList $argsLine\n";
+    script += L"        $proc = Start-Process -FilePath $dst -ArgumentList $argsLine -PassThru\n";
     script += L"      }\n";
     script += L"      Start-Sleep -Seconds 1\n";
-    script += L"      $p = Get-Process -Name 'RdpBox' -ErrorAction SilentlyContinue\n";
-    script += L"      if ($p) {\n";
+    script += L"      $p = Get-Process -Name "
+        + powerShellSingleQuotedLiteral(updateProcessNameFromExePath(currentExePath))
+        + L" -ErrorAction SilentlyContinue\n";
+    script += L"      if (($proc -and -not $proc.HasExited) -or $p) {\n";
     script += L"        Log 'launch success'\n        $launched = $true\n";
     script += L"        break\n";
     script += L"      }\n";

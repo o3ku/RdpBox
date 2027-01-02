@@ -31,3 +31,13 @@ std::vector<std::wstring> connectedProfileNamesForSessions(const std::vector<Ses
     }
     return names;
 }
+
+std::vector<launch::RestorableSession> restorableSessionsForSessions(
+    const std::vector<SessionSnapshot> &sessions)
+{
+    std::vector<launch::RestorableSession> result;
+    result.reserve(sessions.size());
+    for (const auto &session : sessions)
+        result.push_back(launch::RestorableSession{session.profileName, session.consoleSession});
+    return result;
+}

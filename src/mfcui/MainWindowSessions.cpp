@@ -306,14 +306,27 @@ void MainWindow::OnContextMenu(CWnd *window, CPoint point)
         break;
     case ui::TabContextCommand::CopyAddress: {
         const std::wstring text = profileCopyText(profile);
-        if (!text.empty() && ::OpenClipboard(GetSafeHwnd())) {
+        // Another process may hold the clipboard briefly; retry like the
+        // session clipboard backend does instead of silently dropping the
+        // copy. SetClipboardData takes ownership only on success - free the
+        // HGLOBAL when it fails instead of leaking it.
+        bool opened = false;
+        for (int attempt = 0; attempt < 10 && !text.empty(); ++attempt) {
+            if (::OpenClipboard(GetSafeHwnd())) {
+                opened = true;
+                break;
+            }
+            ::Sleep(10);
+        }
+        if (opened) {
             ::EmptyClipboard();
             const std::size_t bytes = (text.size() + 1) * sizeof(wchar_t);
             if (HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, bytes)) {
                 if (void *dest = ::GlobalLock(memory)) {
                     memcpy(dest, text.c_str(), bytes);
                     ::GlobalUnlock(memory);
-                    ::SetClipboardData(CF_UNICODETEXT, memory);
+                    if (!::SetClipboardData(CF_UNICODETEXT, memory))
+                        ::GlobalFree(memory);
                 } else {
                     ::GlobalFree(memory);
                 }

@@ -315,6 +315,11 @@ std::vector<std::wstring> SessionManager::openProfileNames() const
     return openProfileNamesForSessions(snapshots());
 }
 
+std::vector<launch::RestorableSession> SessionManager::restorableSessions() const
+{
+    return restorableSessionsForSessions(snapshots());
+}
+
 int SessionManager::indexOfSession(const std::string &sessionId) const
 {
     for (size_t index = 0; index < m_sessions.size(); ++index) {
@@ -383,6 +388,7 @@ std::vector<SessionSnapshot> SessionManager::snapshots() const
             session.id,
             session.profileName,
             session.view && session.view->isConnected(),
+            session.consoleSession,
         });
     }
     return result;

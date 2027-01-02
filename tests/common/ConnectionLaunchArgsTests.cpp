@@ -79,7 +79,13 @@ int main()
             L"C:\\upd\\apply-update-42.ps1", L"C:\\upd\\update-apply.log");
         assert(script.find(L"-LiteralPath $bak") != std::wstring::npos);
         assert(script.find(L"Move-Item -LiteralPath $dst") != std::wstring::npos);
-        assert(script.find(L"Wait-Process") != std::wstring::npos);
+        // Bounded wait, not Wait-Process: a cancelled close must not leave
+        // the script armed for a later exit.
+        assert(script.find(L"Wait-Process") == std::wstring::npos);
+        assert(script.find(L"AddSeconds(180)") != std::wstring::npos);
+        assert(script.find(L"update aborted") != std::wstring::npos);
+        assert(script.find(L"-PassThru") != std::wstring::npos);
+        assert(script.find(L"Get-Process -Name 'RdpBox'") != std::wstring::npos);
         assert(script.find(L"$argsLine = '--portable --connections=\"\u6d4b\u8bd5\u673a204,dev box\"'") != std::wstring::npos);
         assert(script.find(L"Remove-Item -LiteralPath '$scriptPath'") != std::wstring::npos);
         // The swap must be judged by an explicit success flag: $dst exists in
@@ -88,6 +94,14 @@ int main()
         assert(script.find(L"$replaced = $true") != std::wstring::npos);
         assert(script.find(L"if (-not $replaced) { throw 'replacement failed' }") != std::wstring::npos);
         assert(script.find(L"if (-not $launched)") != std::wstring::npos);
+
+        // The Qt binary is probed under its own process name.
+        const std::wstring qtScript = launch::buildUpdateApplyScript(
+            L"C:\\upd\\RdpBoxQt-v2.exe", L"C:\\App\\RdpBoxQt.exe",
+            L"C:\\App\\RdpBoxQt.exe.bak", L"",
+            L"C:\\upd\\apply-update-42.ps1", L"C:\\upd\\update-apply.log");
+        assert(qtScript.find(L"Get-Process -Name 'RdpBoxQt'") != std::wstring::npos);
+        assert(qtScript.find(L"Get-Process -Name 'RdpBox'") == std::wstring::npos);
     }
 
     {

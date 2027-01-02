@@ -93,7 +93,7 @@ private:
                                        bool success,
                                        const std::wstring &errorMessage);
     std::wstring downloadedUpdatePath() const;
-    std::vector<std::wstring> openProfileNames() const;
+    std::vector<launch::RestorableSession> restorableSessions() const;
     std::vector<ConnectionSessionState> profileSessionStates() const;
     bool confirmLaunchDownloadedUpdate();
     // Shared close policy (ui::closePlanForActiveSessionCount): asks before

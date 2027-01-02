@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <system_error>
 #include <memory>
 #include <thread>
 
@@ -108,11 +109,11 @@ bool MainWindow::launchDownloadedUpdate() const
     if (downloadedPath.empty() || currentExePath.empty())
         return false;
 
-    std::vector<std::wstring> connectionNames = m_sessionManager
-        ? m_sessionManager->openProfileNames()
-        : std::vector<std::wstring>{};
+    const std::vector<launch::RestorableSession> sessions = m_sessionManager
+        ? m_sessionManager->restorableSessions()
+        : std::vector<launch::RestorableSession>{};
 
-    return updater::applyDownloadedUpdate(downloadedPath, currentExePath, connectionNames);
+    return updater::applyDownloadedUpdate(downloadedPath, currentExePath, sessions);
 }
 
 bool MainWindow::confirmLaunchDownloadedUpdate()
@@ -125,10 +126,18 @@ bool MainWindow::confirmLaunchDownloadedUpdate()
                            MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND) != IDYES)
         return false;
 
+    // Confirm closing with active sessions BEFORE spawning the apply
+    // script: cancelling at the WM_CLOSE stage used to leave the script
+    // waiting on this process, ready to replace the exe on a later,
+    // unrelated exit (issue #34 item 9).
+    if (!confirmCloseWithActiveSessions())
+        return false;
+    m_skipCloseConfirmationOnce = true;
     if (launchDownloadedUpdate()) {
         PostMessage(WM_CLOSE);
         return true;
     }
+    m_skipCloseConfirmationOnce = false;
 
     flatMessageBox(this, L"Failed to launch downloaded update.", L"Update Launch Failed", MB_OK | MB_ICONERROR);
     return false;
@@ -269,7 +278,8 @@ LRESULT MainWindow::OnUpdateCheckCompleted(WPARAM, LPARAM lParam)
 
     m_updateRelease = result->release;
     const std::wstring path = downloadedUpdatePath();
-    m_updateButtonState = std::filesystem::exists(path)
+    std::error_code existsEc;
+    m_updateButtonState = (!path.empty() && std::filesystem::exists(path, existsEc))
         ? UpdateButtonState::Downloaded
         : UpdateButtonState::Available;
     m_updateDownloadProgress = (m_updateButtonState == UpdateButtonState::Downloaded) ? 100 : -1;
