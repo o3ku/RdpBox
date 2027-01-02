@@ -15,10 +15,11 @@ UINT32 g_lastFileRequestFlags = 0;
 UINT64 g_lastFileRequestPosition = 0;
 ULONG g_lastFileRequestSize = 0;
 bool g_sendLyingDescriptorGroup = false;
+UINT32 g_descriptorItemCount = 1;
 
 HGLOBAL createDescriptorGroup()
 {
-    const size_t size = sizeof(FILEGROUPDESCRIPTORW);
+    const size_t size = sizeof(UINT32) + g_descriptorItemCount * sizeof(FILEDESCRIPTORW);
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size);
     if (!memory)
         return nullptr;
@@ -30,12 +31,14 @@ HGLOBAL createDescriptorGroup()
     }
 
     ZeroMemory(group, size);
-    group->cItems = 1;
-    group->fgd[0].dwFlags = FD_ATTRIBUTES | FD_FILESIZE;
-    group->fgd[0].dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
-    group->fgd[0].nFileSizeLow = static_cast<DWORD>(kRemoteFileData.size());
-    group->fgd[0].nFileSizeHigh = 0;
-    wcscpy_s(group->fgd[0].cFileName, L"hello.txt");
+    group->cItems = g_descriptorItemCount;
+    for (UINT32 i = 0; i < g_descriptorItemCount; ++i) {
+        group->fgd[i].dwFlags = FD_ATTRIBUTES | FD_FILESIZE;
+        group->fgd[i].dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
+        group->fgd[i].nFileSizeLow = static_cast<DWORD>(kRemoteFileData.size());
+        group->fgd[i].nFileSizeHigh = 0;
+        wcscpy_s(group->fgd[i].cFileName, L"hello.txt");
+    }
     GlobalUnlock(memory);
     return memory;
 }
@@ -98,7 +101,7 @@ UINT clipboardSendFileContentsRequest(ClipboardContext *clipboard, const void *,
     g_lastFileRequestSize = requestSize;
     clearRequestFileData(clipboard);
 
-    if (!clipboard || index != 0)
+    if (!clipboard)
         return ERROR_INTERNAL_ERROR;
 
     const size_t available = position < kRemoteFileData.size()
@@ -209,6 +212,35 @@ int main()
     assert(newPosition.QuadPart == 1);
 
     IStream_Release(STGMEDIUM_PSTM(contentsMedium));
+
+    // A second descriptor fetch with more items must rebuild the stream
+    // array: the old code kept the 1-entry array but overwrote streamCount,
+    // so FILECONTENTS for index 2 read past the allocation.
+    g_descriptorItemCount = 3;
+    STGMEDIUM secondDescriptorMedium = {};
+    assert(IDataObject_GetData(dataObject, &descriptorFormat, &secondDescriptorMedium) == S_OK);
+    GlobalFree(STGMEDIUM_HGLOBAL(secondDescriptorMedium));
+
+    FORMATETC lastContentsFormat = contentsFormat;
+    lastContentsFormat.lindex = 2;
+    STGMEDIUM lastContentsMedium = {};
+    assert(IDataObject_GetData(dataObject, &lastContentsFormat, &lastContentsMedium) == S_OK);
+    assert(STGMEDIUM_PSTM(lastContentsMedium) != nullptr);
+    IStream_Release(STGMEDIUM_PSTM(lastContentsMedium));
+
+    FORMATETC pastEndFormat = contentsFormat;
+    pastEndFormat.lindex = 3;
+    STGMEDIUM pastEndMedium = {};
+    assert(IDataObject_GetData(dataObject, &pastEndFormat, &pastEndMedium) == E_INVALIDARG);
+
+    // Shrinking again must shrink the bounds with it.
+    g_descriptorItemCount = 1;
+    STGMEDIUM thirdDescriptorMedium = {};
+    assert(IDataObject_GetData(dataObject, &descriptorFormat, &thirdDescriptorMedium) == S_OK);
+    GlobalFree(STGMEDIUM_HGLOBAL(thirdDescriptorMedium));
+    STGMEDIUM shrunkMedium = {};
+    assert(IDataObject_GetData(dataObject, &lastContentsFormat, &shrunkMedium) == E_INVALIDARG);
+
     destroyFileDataObject(dataObject);
 
     // A server whose cItems exceeds the bytes it sent must be refused, not
