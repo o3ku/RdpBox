@@ -206,6 +206,8 @@ set(RDPBOX_QT_SOURCES
     ${RDPBOX_COMMON_SOURCES}
     qtui/FramelessWin.h
     qtui/QtMain.cpp
+    qtui/QtCaptionIcons.h
+    qtui/QtCaptionIcons.cpp
     qtui/QtMainWindow.h
     qtui/QtMainWindow.cpp
     qtui/QtRdpSessionWidget.h
