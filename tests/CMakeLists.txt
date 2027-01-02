@@ -212,6 +212,20 @@ target_include_directories(ClipboardWindowReadyTests PRIVATE
 
 add_test(NAME ClipboardWindowReadyTests COMMAND ClipboardWindowReadyTests)
 
+add_executable(OleThreadInitializationTests
+    rdp/OleThreadInitializationTests.cpp
+)
+
+target_include_directories(OleThreadInitializationTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+if(WIN32)
+    target_link_libraries(OleThreadInitializationTests PRIVATE Ole32)
+endif()
+
+add_test(NAME OleThreadInitializationTests COMMAND OleThreadInitializationTests)
+
 add_executable(ClipboardImageTests
     rdp/ClipboardImageTests.cpp
 )

@@ -4,6 +4,7 @@
 #include "common/rdp/FrameBufferMemory.h"
 #include "common/rdp/RdpFrameDelivery.h"
 #include "common/rdp/RdpWorkerWakeup.h"
+#include "common/rdp/OleThreadInitialization.h"
 #include "common/rdp/RdpFrameDirtyCopy.h"
 #include "common/rdp/FreeRdpProcessNative.h"
 #include "common/rdp/RdpInputEventUtil.h"
@@ -456,6 +457,14 @@ void FreeRdpProcess::start(const std::wstring &host,
 
 void FreeRdpProcess::runWorker(std::shared_ptr<FreeRdpBackend> backend)
 {
+    // The cliprdr callbacks run on this thread and call OleGetClipboard for
+    // local-to-remote file paste; OLE must be initialized on the calling
+    // thread, and FreeRDP does not do it for embedders. Declared before the
+    // guard below so the context (and its channels) unwind first and
+    // OleUninitialize runs last, on every exit path including an abandoned
+    // worker outliving stop().
+    rdp::OleThreadInitialization oleInitialization;
+
     std::shared_ptr<FreeRdpProcess::Abandoned> aliveFlag = backend->alive;
 
     // The freerdp context is released here, exactly once, on the thread that
