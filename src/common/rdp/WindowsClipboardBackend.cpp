@@ -1,5 +1,6 @@
 #include "WindowsClipboardBackend.h"
 #include "ClipboardImage.h"
+#include "ClipboardThreadStopPolicy.h"
 #include "ClipboardWindowReady.h"
 #include "WindowsClipboardBackendInternal.h"
 #include "WindowsClipboardBehavior.h"
@@ -859,6 +860,54 @@ static UINT CALLBACK onServerFileContentsResponse(CliprdrClientContext *context,
     return CHANNEL_RC_OK;
 }
 
+namespace
+{
+// Cut every route the freerdp side has into this context. Shared by detach()
+// and park(); the caller decides whether the context itself is then freed.
+void cutClipboardRoutes(ClipboardContext *clipboard)
+{
+    if (!clipboard->context)
+        return;
+
+    clipboard->context->MonitorReady = nullptr;
+    clipboard->context->ServerCapabilities = nullptr;
+    clipboard->context->ServerFormatList = nullptr;
+    clipboard->context->ServerFormatListResponse = nullptr;
+    clipboard->context->ServerLockClipboardData = nullptr;
+    clipboard->context->ServerUnlockClipboardData = nullptr;
+    clipboard->context->ServerFormatDataRequest = nullptr;
+    clipboard->context->ServerFormatDataResponse = nullptr;
+    clipboard->context->ServerFileContentsRequest = nullptr;
+    clipboard->context->ServerFileContentsResponse = nullptr;
+    clipboard->context->custom = nullptr;
+}
+
+// Ask the clipboard window thread to exit and wait, but only up to a bound:
+// it may be stuck in a synchronous OLE call into a hung clipboard owner,
+// where neither the abort event nor WM_QUIT reaches it, and an unbounded
+// join here froze the UI thread inside stop(). False means the thread may
+// still touch the context, so the caller must leak it rather than free it.
+bool stopClipboardThreadBounded(ClipboardContext *clipboard)
+{
+    if (clipboard->abortEvent)
+        SetEvent(clipboard->abortEvent);
+
+    if (clipboard->hwnd)
+        PostMessage(clipboard->hwnd, WM_QUIT, 0, 0);
+    else if (clipboard->threadId != 0)
+        PostThreadMessage(clipboard->threadId, WM_QUIT, 0, 0);
+
+    if (!clipboard->thread)
+        return true;
+
+    const DWORD waitResult =
+        WaitForSingleObject(clipboard->thread, rdp::kClipboardThreadJoinTimeoutMs);
+    CloseHandle(clipboard->thread);
+    clipboard->thread = nullptr;
+    return rdp::clipboardThreadExited(waitResult);
+}
+}
+
 struct WindowsClipboardBackend::Private
 {
     std::unique_ptr<ClipboardContext> clipboard;
@@ -949,31 +998,19 @@ void WindowsClipboardBackend::detach()
         return;
 
     auto &clipboard = m_d->clipboard;
-    if (clipboard->context) {
-        clipboard->context->MonitorReady = nullptr;
-        clipboard->context->ServerCapabilities = nullptr;
-        clipboard->context->ServerFormatList = nullptr;
-        clipboard->context->ServerFormatListResponse = nullptr;
-        clipboard->context->ServerLockClipboardData = nullptr;
-        clipboard->context->ServerUnlockClipboardData = nullptr;
-        clipboard->context->ServerFormatDataRequest = nullptr;
-        clipboard->context->ServerFormatDataResponse = nullptr;
-        clipboard->context->ServerFileContentsRequest = nullptr;
-        clipboard->context->ServerFileContentsResponse = nullptr;
-        clipboard->context->custom = nullptr;
-    }
+    cutClipboardRoutes(clipboard.get());
 
-    if (clipboard->abortEvent)
-        SetEvent(clipboard->abortEvent);
-
-    if (clipboard->hwnd)
-        PostMessage(clipboard->hwnd, WM_QUIT, 0, 0);
-    else if (clipboard->threadId != 0)
-        PostThreadMessage(clipboard->threadId, WM_QUIT, 0, 0);
-
-    if (clipboard->thread) {
-        WaitForSingleObject(clipboard->thread, INFINITE);
-        CloseHandle(clipboard->thread);
+    if (!stopClipboardThreadBounded(clipboard.get())) {
+        // The clipboard thread is still running and may touch this context
+        // (and the DataObject placed on the OLE clipboard points back into
+        // it). Leak it - the bounded leak park() accepts - instead of
+        // freezing the caller or freeing memory in use. Nulling the channel
+        // pointer keeps a late DataObject call from reaching the cliprdr
+        // context the worker is about to free; the send helpers already
+        // refuse a null context.
+        clipboard->context = nullptr;
+        static_cast<void>(m_d->clipboard.release());
+        return;
     }
 
     if (clipboard->responseDataEvent)
@@ -1014,31 +1051,13 @@ void WindowsClipboardBackend::park()
     // abandoned mid-teardown and may still be running these callbacks, so
     // freeing here is a use-after-free. One parked context per abandoned
     // session, next to the freerdp context that session leaks anyway.
-    if (clipboard->context) {
-        clipboard->context->MonitorReady = nullptr;
-        clipboard->context->ServerCapabilities = nullptr;
-        clipboard->context->ServerFormatList = nullptr;
-        clipboard->context->ServerFormatListResponse = nullptr;
-        clipboard->context->ServerLockClipboardData = nullptr;
-        clipboard->context->ServerUnlockClipboardData = nullptr;
-        clipboard->context->ServerFormatDataRequest = nullptr;
-        clipboard->context->ServerFormatDataResponse = nullptr;
-        clipboard->context->ServerFileContentsRequest = nullptr;
-        clipboard->context->ServerFileContentsResponse = nullptr;
-        clipboard->context->custom = nullptr;
-    }
+    cutClipboardRoutes(clipboard.get());
 
-    if (clipboard->abortEvent)
-        SetEvent(clipboard->abortEvent);
-
-    if (clipboard->hwnd)
-        PostMessage(clipboard->hwnd, WM_QUIT, 0, 0);
-    else if (clipboard->threadId != 0)
-        PostThreadMessage(clipboard->threadId, WM_QUIT, 0, 0);
-
-    if (clipboard->thread) {
-        WaitForSingleObject(clipboard->thread, INFINITE);
-        CloseHandle(clipboard->thread);
+    if (!stopClipboardThreadBounded(clipboard.get())) {
+        // Still running past the join bound: the context is leaked either
+        // way, but a late DataObject call must not reach the cliprdr context
+        // the abandoned worker frees on its way out.
+        clipboard->context = nullptr;
     }
 
     static_cast<void>(m_d->clipboard.release()); // the deliberate leak

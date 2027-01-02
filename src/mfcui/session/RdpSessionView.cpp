@@ -214,7 +214,11 @@ void CRdpSessionView::handleHostResume(bool autoReconnect)
         return;
     }
 
-    stopProcess(true);
+    // Inactive tab: nothing reconnects over this attempt, so it does not
+    // need the synchronous grace that protects a reconnect from a late
+    // logon. Retire it in the background instead of freezing the window for
+    // one grace per inactive tab after resume.
+    stopProcess(true, false, /*asyncStop=*/true);
 }
 
 void CRdpSessionView::handleBecameVisible()
@@ -342,7 +346,7 @@ void CRdpSessionView::showSequenceFinished()
     releaseCursorHandle();
     Invalidate(FALSE);
 }
-void CRdpSessionView::stopProcess(bool showDisconnectedOverlay, bool closing)
+void CRdpSessionView::stopProcess(bool showDisconnectedOverlay, bool closing, bool asyncStop)
 {
     // SessionManager destroys the HWND before the view object goes away, so
     // the destructor lands here with no window. The timers died with it, and
@@ -368,7 +372,9 @@ void CRdpSessionView::stopProcess(bool showDisconnectedOverlay, bool closing)
 
     ++m_processGeneration;
 
-    if (closing) {
+    if (closing || asyncStop) {
+        if (m_process)
+            m_lastDisconnectError = m_process->lastDisconnectError();
         FreeRdpProcess::closeAsync(std::move(m_process));
     } else if (m_process) {
         m_inputSuspended = true;

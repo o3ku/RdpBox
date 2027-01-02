@@ -124,7 +124,12 @@ private:
     void disableLocalIme() const;
     void startProcess();
     void showSequenceFinished();
-    void stopProcess(bool showDisconnectedOverlay = true, bool closing = false);
+    // asyncStop retires the process through closeAsync (stop signalled
+    // synchronously, grace wait in the background) while keeping the tab and
+    // its disconnected overlay; used for inactive tabs on host resume, where
+    // no new attempt follows and a synchronous grace per tab froze the UI.
+    void stopProcess(bool showDisconnectedOverlay = true, bool closing = false,
+                     bool asyncStop = false);
     void onStateChanged(FreeRdpProcess::State state);
     void updateCursorFromProcess();
     void applyRemoteCursor();
