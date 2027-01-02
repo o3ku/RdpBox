@@ -226,6 +226,16 @@ endif()
 
 add_test(NAME OleThreadInitializationTests COMMAND OleThreadInitializationTests)
 
+add_executable(ClipboardThreadStopPolicyTests
+    rdp/ClipboardThreadStopPolicyTests.cpp
+)
+
+target_include_directories(ClipboardThreadStopPolicyTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_test(NAME ClipboardThreadStopPolicyTests COMMAND ClipboardThreadStopPolicyTests)
+
 add_executable(ClipboardImageTests
     rdp/ClipboardImageTests.cpp
 )

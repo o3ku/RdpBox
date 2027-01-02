@@ -167,6 +167,7 @@ set(RDPBOX_COMMON_SOURCES
 # Both UIs get them on Windows; the Qt Linux build never sees them, so the
 # old per-file REMOVE_ITEM hack is gone.
 set(RDPBOX_COMMON_WIN32_SOURCES
+    common/rdp/ClipboardThreadStopPolicy.h
     common/rdp/ClipboardWindowReady.h
     common/rdp/RdpInputEventUtil.cpp
     common/rdp/WindowsClipboardBackend.cpp
