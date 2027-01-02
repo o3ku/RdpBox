@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 namespace
 {
@@ -368,6 +369,22 @@ LONG lookupFormat(CliprdrDataObject *instance, FORMATETC *format)
     return -1;
 }
 
+// Release the stream array this object owns. streamCount is always the
+// length of streams (the pair is only ever replaced together, in
+// dataObjectGetData), so this never walks past the allocation. Streams a
+// caller AddRef'd through FILECONTENTS stay alive on their own reference.
+void releaseStreams(IStream **streams, ULONG streamCount)
+{
+    if (!streams)
+        return;
+
+    for (ULONG i = 0; i < streamCount; ++i) {
+        if (streams[i])
+            IStream_Release(streams[i]);
+    }
+    free(streams);
+}
+
 void deleteDataObject(CliprdrDataObject *instance)
 {
     if (!instance)
@@ -376,14 +393,7 @@ void deleteDataObject(CliprdrDataObject *instance)
     free(instance->iface.lpVtbl);
     free(instance->formats);
     free(instance->mediums);
-
-    if (instance->streams) {
-        for (ULONG i = 0; i < instance->streamCount; ++i) {
-            if (instance->streams[i])
-                IStream_Release(instance->streams[i]);
-        }
-        free(instance->streams);
-    }
+    releaseStreams(instance->streams, instance->streamCount);
 
     free(instance);
 }
@@ -472,28 +482,60 @@ HRESULT STDMETHODCALLTYPE dataObjectGetData(IDataObject *self, FORMATETC *format
             return E_UNEXPECTED;
         }
 
-        instance->streamCount = cItems;
+        // Copy the descriptors out while the block is locked: the old code
+        // unlocked first and then read group->fgd[i] through the stale
+        // pointer. The copies also outlive the response HGLOBAL, whose
+        // ownership is travelling to the caller.
+        auto *descriptors = cItems > 0
+            ? static_cast<FILEDESCRIPTORW*>(calloc(cItems, sizeof(FILEDESCRIPTORW)))
+            : nullptr;
+        if (cItems > 0 && !descriptors) {
+            STGMEDIUM_HGLOBAL((*medium)) = nullptr;
+            GlobalUnlock(response);
+            GlobalFree(response);
+            return E_OUTOFMEMORY;
+        }
+        if (descriptors)
+            std::memcpy(descriptors, group->fgd, cItems * sizeof(FILEDESCRIPTORW));
         GlobalUnlock(response);
 
-        if (!instance->streams) {
-            auto failStreams = [&]() {
+        // Rebuild the stream array for this descriptor group, every fetch.
+        // The old code built it once but overwrote streamCount on each
+        // fetch, so a second group with more items made the FILECONTENTS
+        // bounds check (and deleteDataObject) walk past the array, and a
+        // group with different files kept serving the first group's
+        // descriptors. Build beside the old array and swap only on success,
+        // so a failure leaves the previous, consistent pair in place.
+        IStream **newStreams = nullptr;
+        if (cItems > 0) {
+            newStreams = static_cast<IStream**>(calloc(cItems, sizeof(IStream*)));
+            if (!newStreams) {
+                free(descriptors);
                 STGMEDIUM_HGLOBAL((*medium)) = nullptr;
                 GlobalFree(response);
                 return E_OUTOFMEMORY;
-            };
+            }
 
-            instance->streams = static_cast<IStream**>(calloc(instance->streamCount, sizeof(IStream*)));
-            if (!instance->streams)
-                return failStreams();
-
-            for (ULONG i = 0; i < instance->streamCount; ++i) {
-                instance->streams[i] = reinterpret_cast<IStream*>(newStream(i, clipboard, &group->fgd[i]));
-                if (!instance->streams[i])
-                    return failStreams();
+            for (ULONG i = 0; i < cItems; ++i) {
+                newStreams[i] =
+                    reinterpret_cast<IStream*>(newStream(i, clipboard, &descriptors[i]));
+                if (!newStreams[i]) {
+                    releaseStreams(newStreams, cItems);
+                    free(descriptors);
+                    STGMEDIUM_HGLOBAL((*medium)) = nullptr;
+                    GlobalFree(response);
+                    return E_OUTOFMEMORY;
+                }
             }
         }
+
+        free(descriptors);
+        releaseStreams(instance->streams, instance->streamCount);
+        instance->streams = newStreams;
+        instance->streamCount = cItems;
     } else if (instance->formats[index].cfFormat == fileContentsFormat) {
-        if (format->lindex < 0 || static_cast<ULONG>(format->lindex) >= instance->streamCount)
+        if (format->lindex < 0 || static_cast<ULONG>(format->lindex) >= instance->streamCount ||
+            !instance->streams || !instance->streams[format->lindex])
             return E_INVALIDARG;
 
         STGMEDIUM_PSTM((*medium)) = instance->streams[format->lindex];

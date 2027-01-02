@@ -1,6 +1,7 @@
 #include "WindowsClipboardBackendInternal.h"
 #include "ClipboardImage.h"
 #include "WindowsClipboardBehavior.h"
+#include "OleThreadInitialization.h"
 
 #include <atomic>
 
@@ -164,12 +165,14 @@ int createClipboardWindow(ClipboardContext *clipboard)
 DWORD WINAPI clipboardThreadProc(LPVOID argument)
 {
     auto *clipboard = static_cast<ClipboardContext*>(argument);
-    OleInitialize(nullptr);
+    // Balanced only when OleInitialize actually took a reference (S_OK /
+    // S_FALSE); the old unconditional OleUninitialize tore down an apartment
+    // this thread may not have owned.
+    rdp::OleThreadInitialization oleInitialization;
 
     if (createClipboardWindow(clipboard) != 0) {
         if (clipboard && clipboard->readyEvent)
             SetEvent(clipboard->readyEvent);
-        OleUninitialize();
         return 0;
     }
 
@@ -183,6 +186,5 @@ DWORD WINAPI clipboardThreadProc(LPVOID argument)
         DispatchMessage(&message);
     }
 
-    OleUninitialize();
     return 0;
 }

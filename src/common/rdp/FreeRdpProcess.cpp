@@ -4,6 +4,7 @@
 #include "common/rdp/FrameBufferMemory.h"
 #include "common/rdp/RdpFrameDelivery.h"
 #include "common/rdp/RdpWorkerWakeup.h"
+#include "common/rdp/OleThreadInitialization.h"
 #include "common/rdp/RdpFrameDirtyCopy.h"
 #include "common/rdp/FreeRdpProcessNative.h"
 #include "common/rdp/RdpInputEventUtil.h"
@@ -223,6 +224,9 @@ public:
     // path writes to the transport, so a second caller from the UI thread races
     // the worker's freerdp_disconnect()/transport_free().
     bool teardownArmed = false;
+    // Guarded by `mutex`: the external transport abort is issued exactly once, by
+    // whichever of requestStop() / stop() gets there first.
+    bool abortRequested = false;
 
     // Requests from the UI thread, applied by the worker on its own thread.
     // Each entry closes over what it needs, so the queue holds no pointers
@@ -456,6 +460,14 @@ void FreeRdpProcess::start(const std::wstring &host,
 
 void FreeRdpProcess::runWorker(std::shared_ptr<FreeRdpBackend> backend)
 {
+    // The cliprdr callbacks run on this thread and call OleGetClipboard for
+    // local-to-remote file paste; OLE must be initialized on the calling
+    // thread, and FreeRDP does not do it for embedders. Declared before the
+    // guard below so the context (and its channels) unwind first and
+    // OleUninitialize runs last, on every exit path including an abandoned
+    // worker outliving stop().
+    rdp::OleThreadInitialization oleInitialization;
+
     std::shared_ptr<FreeRdpProcess::Abandoned> aliveFlag = backend->alive;
 
     // The freerdp context is released here, exactly once, on the thread that
@@ -646,6 +658,41 @@ void FreeRdpProcess::applyPendingRequests(const std::shared_ptr<FreeRdpBackend> 
     }
 }
 
+namespace
+{
+// Order the abort against the worker's own use of the context: the same lock
+// guards the pointer freeContext() clears and the teardownArmed flag the
+// worker sets before disconnecting. Abort writes to the transport, so once
+// teardown is armed a second abort from here would race the worker's
+// transport_free(); abortRequested keeps it to exactly one call across
+// requestStop() and the stop() that follows it.
+void signalBackendStop(const std::shared_ptr<FreeRdpBackend> &backend)
+{
+    std::unique_lock<std::mutex> lock;
+    rdpContext *context = backend->lockedContext(lock);
+    backend->stopRequested = true;
+    backend->wakeup.signal();
+    if (context && !backend->teardownArmed && !backend->abortRequested) {
+        backend->abortRequested = true;
+        freerdp_abort_connect_context(context);
+    }
+}
+}
+
+void FreeRdpProcess::requestStop()
+{
+    std::shared_ptr<FreeRdpBackend> backend;
+    {
+        std::scoped_lock lock(m_d->mutex);
+        m_d->framesClosed = true;
+        FrameBufferMemory::release(m_d->frame);
+        backend = m_d->backend;
+    }
+
+    if (backend)
+        signalBackendStop(backend);
+}
+
 void FreeRdpProcess::closeAsync(std::shared_ptr<FreeRdpProcess> process)
 {
     if (!process)
@@ -655,6 +702,12 @@ void FreeRdpProcess::closeAsync(std::shared_ptr<FreeRdpProcess> process)
         std::scoped_lock lock(process->m_d->postMutex);
         process->m_d->retired = true;
     }
+
+    // Signal the worker now, on the caller's thread: the background stop()
+    // below may not be scheduled for a while, and until it runs the attempt
+    // would keep connecting - a logon completing in that window is the
+    // disconnected-by-other hazard for whatever replaces this tab.
+    process->requestStop();
 
     if (!process->m_d->worker.joinable())
         return;
@@ -693,18 +746,7 @@ void FreeRdpProcess::stop()
     }
 
     if (backend) {
-        {
-            // Order the abort against the worker's own use of the context:
-            // the same lock guards the pointer freeContext() clears.
-            std::unique_lock<std::mutex> lock;
-            rdpContext *context = backend->lockedContext(lock);
-            backend->stopRequested = true;
-            backend->wakeup.signal();
-            // Abort writes to the transport. Once teardown is armed a second
-            // abort from here would race the worker's transport_free().
-            if (context && !backend->teardownArmed)
-                freerdp_abort_connect_context(context);
-        }
+        signalBackendStop(backend);
 
         // The worker honours stopRequested within one event wait, unless
         // freerdp_disconnect() itself wedges (hung server, half-open TCP).
