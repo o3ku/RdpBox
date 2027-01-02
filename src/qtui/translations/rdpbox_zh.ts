@@ -4,21 +4,21 @@
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../QtMainWindow.cpp" line="283"/>
-        <location filename="../QtMainWindow.cpp" line="348"/>
+        <location filename="../QtMainWindow.cpp" line="166"/>
+        <location filename="../QtMainWindow.cpp" line="231"/>
         <source>Connecting</source>
         <translation>连接中</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="285"/>
-        <location filename="../QtMainWindow.cpp" line="346"/>
+        <location filename="../QtMainWindow.cpp" line="168"/>
+        <location filename="../QtMainWindow.cpp" line="229"/>
         <source>Connected</source>
         <translation>已连接</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="288"/>
-        <location filename="../QtMainWindow.cpp" line="290"/>
-        <location filename="../QtMainWindow.cpp" line="349"/>
+        <location filename="../QtMainWindow.cpp" line="171"/>
+        <location filename="../QtMainWindow.cpp" line="173"/>
+        <location filename="../QtMainWindow.cpp" line="232"/>
         <source>Disconnected</source>
         <translation>已断开</translation>
     </message>
@@ -37,260 +37,260 @@
 <context>
     <name>QtMainWindow</name>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1076"/>
-        <location filename="../QtMainWindow.cpp" line="1116"/>
+        <location filename="../QtMainWindow.cpp" line="959"/>
+        <location filename="../QtMainWindow.cpp" line="999"/>
         <source>Search</source>
         <translation>搜索</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1184"/>
+        <location filename="../QtMainWindow.cpp" line="1067"/>
         <source>Connect</source>
         <translation>连接</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1186"/>
+        <location filename="../QtMainWindow.cpp" line="1069"/>
         <source>Edit</source>
         <translation>编辑</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1187"/>
-        <location filename="../QtMainWindow.cpp" line="2443"/>
+        <location filename="../QtMainWindow.cpp" line="1070"/>
+        <location filename="../QtMainWindow.cpp" line="2326"/>
         <source>Duplicate</source>
         <translation>创建副本</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1189"/>
+        <location filename="../QtMainWindow.cpp" line="1072"/>
         <source>Remove</source>
         <translation>删除</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1070"/>
-        <location filename="../QtMainWindow.cpp" line="1238"/>
+        <location filename="../QtMainWindow.cpp" line="953"/>
+        <location filename="../QtMainWindow.cpp" line="1121"/>
         <source>Toggle connections panel</source>
         <translation>显示/隐藏连接面板</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1078"/>
-        <location filename="../QtMainWindow.cpp" line="1270"/>
+        <location filename="../QtMainWindow.cpp" line="961"/>
+        <location filename="../QtMainWindow.cpp" line="1153"/>
         <source>Connections</source>
         <translation>连接</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1072"/>
-        <location filename="../QtMainWindow.cpp" line="1284"/>
-        <location filename="../QtMainWindow.cpp" line="2050"/>
+        <location filename="../QtMainWindow.cpp" line="955"/>
+        <location filename="../QtMainWindow.cpp" line="1167"/>
+        <location filename="../QtMainWindow.cpp" line="1933"/>
         <source>New connection</source>
         <translation>新建连接</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1074"/>
-        <location filename="../QtMainWindow.cpp" line="1331"/>
-        <location filename="../QtMainWindow.cpp" line="1981"/>
+        <location filename="../QtMainWindow.cpp" line="957"/>
+        <location filename="../QtMainWindow.cpp" line="1214"/>
+        <location filename="../QtMainWindow.cpp" line="1864"/>
         <source>Settings</source>
         <translation>设置</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1349"/>
+        <location filename="../QtMainWindow.cpp" line="1232"/>
         <source>Check for updates</source>
         <translation>检查更新</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1080"/>
-        <location filename="../QtMainWindow.cpp" line="1350"/>
+        <location filename="../QtMainWindow.cpp" line="963"/>
+        <location filename="../QtMainWindow.cpp" line="1233"/>
         <source>Minimize</source>
         <translation>最小化</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1351"/>
-        <location filename="../QtMainWindow.cpp" line="1515"/>
+        <location filename="../QtMainWindow.cpp" line="1234"/>
+        <location filename="../QtMainWindow.cpp" line="1398"/>
         <source>Maximize</source>
         <translation>最大化</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1082"/>
-        <location filename="../QtMainWindow.cpp" line="1352"/>
-        <location filename="../QtMainWindow.cpp" line="2452"/>
+        <location filename="../QtMainWindow.cpp" line="965"/>
+        <location filename="../QtMainWindow.cpp" line="1235"/>
+        <location filename="../QtMainWindow.cpp" line="2335"/>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1515"/>
+        <location filename="../QtMainWindow.cpp" line="1398"/>
         <source>Restore</source>
         <translation>还原</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1680"/>
-        <location filename="../QtMainWindow.cpp" line="1721"/>
-        <location filename="../QtMainWindow.cpp" line="1749"/>
-        <location filename="../QtMainWindow.cpp" line="1766"/>
-        <location filename="../QtMainWindow.cpp" line="1793"/>
-        <location filename="../QtMainWindow.cpp" line="2708"/>
+        <location filename="../QtMainWindow.cpp" line="1563"/>
+        <location filename="../QtMainWindow.cpp" line="1604"/>
+        <location filename="../QtMainWindow.cpp" line="1632"/>
+        <location filename="../QtMainWindow.cpp" line="1649"/>
+        <location filename="../QtMainWindow.cpp" line="1676"/>
+        <location filename="../QtMainWindow.cpp" line="2591"/>
         <source>Connection</source>
         <translation>连接</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1680"/>
-        <location filename="../QtMainWindow.cpp" line="1721"/>
-        <location filename="../QtMainWindow.cpp" line="1766"/>
-        <location filename="../QtMainWindow.cpp" line="1794"/>
+        <location filename="../QtMainWindow.cpp" line="1563"/>
+        <location filename="../QtMainWindow.cpp" line="1604"/>
+        <location filename="../QtMainWindow.cpp" line="1649"/>
+        <location filename="../QtMainWindow.cpp" line="1677"/>
         <source>A connection with this name already exists.</source>
         <translation>已存在同名连接。</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1750"/>
+        <location filename="../QtMainWindow.cpp" line="1633"/>
         <source>Connection settings changed. Reconnect now to apply them?</source>
         <translation>连接设置已更改。立即重新连接以应用？</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1813"/>
+        <location filename="../QtMainWindow.cpp" line="1696"/>
         <source>Delete &quot;%1&quot;?</source>
         <translation>确定删除 &quot;%1&quot;？</translation>
     </message>
     <message numerus="yes">
-        <location filename="../QtMainWindow.cpp" line="1814"/>
+        <location filename="../QtMainWindow.cpp" line="1697"/>
         <source>Delete %n connections?</source>
         <translation>
             <numerusform>确定删除 %n 个连接？</numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1817"/>
+        <location filename="../QtMainWindow.cpp" line="1700"/>
         <source>Delete Connection</source>
         <translation>删除连接</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1990"/>
+        <location filename="../QtMainWindow.cpp" line="1873"/>
         <source>System</source>
         <translation>跟随系统</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1991"/>
+        <location filename="../QtMainWindow.cpp" line="1874"/>
         <source>Light</source>
         <translation>浅色</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1992"/>
+        <location filename="../QtMainWindow.cpp" line="1875"/>
         <source>Dark</source>
         <translation>深色</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="1995"/>
+        <location filename="../QtMainWindow.cpp" line="1878"/>
         <source>English</source>
         <translation>English</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2034"/>
+        <location filename="../QtMainWindow.cpp" line="1917"/>
         <source>Theme</source>
         <translation>主题</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2035"/>
+        <location filename="../QtMainWindow.cpp" line="1918"/>
         <source>Language</source>
         <translation>语言</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2051"/>
+        <location filename="../QtMainWindow.cpp" line="1934"/>
         <source>Open connections</source>
         <translation>打开连接</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2052"/>
+        <location filename="../QtMainWindow.cpp" line="1935"/>
         <source>Toggle full screen</source>
         <translation>切换全屏</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2074"/>
+        <location filename="../QtMainWindow.cpp" line="1957"/>
         <source>Build</source>
         <translation>构建</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2076"/>
+        <location filename="../QtMainWindow.cpp" line="1959"/>
         <source>Repository</source>
         <translation>仓库</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2102"/>
+        <location filename="../QtMainWindow.cpp" line="1985"/>
         <source>General</source>
         <translation>常规</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2103"/>
-        <location filename="../QtMainWindow.cpp" line="2118"/>
+        <location filename="../QtMainWindow.cpp" line="1986"/>
+        <location filename="../QtMainWindow.cpp" line="2001"/>
         <source>Shortcuts</source>
         <translation>快捷键</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2104"/>
+        <location filename="../QtMainWindow.cpp" line="1987"/>
         <source>About</source>
         <translation>关于</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2119"/>
+        <location filename="../QtMainWindow.cpp" line="2002"/>
         <source>Two actions use the same shortcut.</source>
         <translation>两个动作使用了相同的快捷键。</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2283"/>
+        <location filename="../QtMainWindow.cpp" line="2166"/>
         <source>Update Check Failed</source>
         <translation>检查更新失败</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2285"/>
+        <location filename="../QtMainWindow.cpp" line="2168"/>
         <source>Failed to check for updates.</source>
         <translation>检查更新失败。</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2298"/>
+        <location filename="../QtMainWindow.cpp" line="2181"/>
         <source>RdpBox</source>
         <translation>RdpBox</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2298"/>
+        <location filename="../QtMainWindow.cpp" line="2181"/>
         <source>RdpBox is up to date.</source>
         <translation>RdpBox 已是最新版本。</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2331"/>
+        <location filename="../QtMainWindow.cpp" line="2214"/>
         <source>Update Download Failed</source>
         <translation>下载更新失败</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2333"/>
+        <location filename="../QtMainWindow.cpp" line="2216"/>
         <source>Failed to download update.</source>
         <translation>下载更新失败。</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2394"/>
+        <location filename="../QtMainWindow.cpp" line="2277"/>
         <source>Update Downloaded</source>
         <translation>更新已下载</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2406"/>
+        <location filename="../QtMainWindow.cpp" line="2289"/>
         <source>Update Launch Failed</source>
         <translation>启动更新失败</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2406"/>
+        <location filename="../QtMainWindow.cpp" line="2289"/>
         <source>Failed to launch downloaded update.</source>
         <translation>启动已下载的更新失败。</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2441"/>
+        <location filename="../QtMainWindow.cpp" line="2324"/>
         <source>Edit Connection...</source>
         <translation>编辑连接...</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2447"/>
+        <location filename="../QtMainWindow.cpp" line="2330"/>
         <source>Open console session</source>
         <translation>打开控制台会话</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2450"/>
+        <location filename="../QtMainWindow.cpp" line="2333"/>
         <source>Reconnect</source>
         <translation>重新连接</translation>
     </message>
     <message>
-        <location filename="../QtMainWindow.cpp" line="2709"/>
+        <location filename="../QtMainWindow.cpp" line="2592"/>
         <source>Saving profiles failed. Recent changes may be lost on exit, or a password could not be stored (check disk space, locks on profiles.json, or portable mode support).</source>
         <translation>保存连接配置失败。最近的更改可能在退出时丢失，或密码无法存储（请检查磁盘空间、profiles.json 是否被锁定，或便携模式支持）。</translation>
     </message>
@@ -356,7 +356,7 @@
     <message>
         <location filename="../QtProfileDialog.cpp" line="179"/>
         <source>Line %1: &quot;%2&quot; is not a valid address. Use host or host:port.</source>
-        <translation>第 %1 行："%2" 不是有效地址。请使用主机或主机:端口。</translation>
+        <translation>第 %1 行：&quot;%2&quot; 不是有效地址。请使用主机或主机:端口。</translation>
     </message>
     <message>
         <location filename="../QtProfileDialog.cpp" line="193"/>
@@ -376,7 +376,7 @@
     <message>
         <location filename="../QtProfileDialog.cpp" line="210"/>
         <source>A connection named &quot;%1&quot; already exists.</source>
-        <translation>名为 "%1" 的连接已存在。</translation>
+        <translation>名为 &quot;%1&quot; 的连接已存在。</translation>
     </message>
 </context>
 <context>

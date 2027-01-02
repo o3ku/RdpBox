@@ -916,8 +916,8 @@ void ConnectionsTableCtrl::OnMouseMove(UINT flags, CPoint point)
         return;
     }
     if (m_dragCandidateRow >= 0 && (flags & MK_LBUTTON)) {
-        const int thresholdX = ::GetSystemMetrics(SM_CXDRAG);
-        const int thresholdY = ::GetSystemMetrics(SM_CYDRAG);
+        const int thresholdX = ::GetSystemMetricsForDpi(SM_CXDRAG, dpi());
+        const int thresholdY = ::GetSystemMetricsForDpi(SM_CYDRAG, dpi());
         if (std::abs(point.x - m_dragCandidatePoint.x) > thresholdX
             || std::abs(point.y - m_dragCandidatePoint.y) > thresholdY) {
             const int row = m_dragCandidateRow;
