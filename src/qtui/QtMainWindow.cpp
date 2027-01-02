@@ -2281,9 +2281,9 @@ void QtMainWindow::handleUpdateCheckCompleted(std::uint64_t generation,
         if (userInitiated) {
             qtFlatWarning(this,
                                  tr("Update Check Failed"),
-                                 QString::fromStdWString(errorMessage.empty()
-                                     ? std::wstring(L"Failed to check for updates.")
-                                     : errorMessage));
+                                 errorMessage.empty()
+                                     ? tr("Failed to check for updates.")
+                                     : QString::fromStdWString(errorMessage)));
         }
         warnProfilePersistFailed();
         return;
@@ -2329,9 +2329,9 @@ void QtMainWindow::handleUpdateDownloadCompleted(std::uint64_t generation,
     if (!success) {
         qtFlatWarning(this,
                              tr("Update Download Failed"),
-                             QString::fromStdWString(errorMessage.empty()
-                                 ? std::wstring(L"Failed to download update.")
-                                 : errorMessage));
+                             errorMessage.empty()
+                                 ? tr("Failed to download update.")
+                                 : QString::fromStdWString(errorMessage));
         m_updateState = ui::UpdateUiState::Available;
         m_updateDownloadProgress = -1;
         refreshUpdateButton();

@@ -43,19 +43,24 @@ constexpr int kMouseMoveTimerIntervalMs = 16;
 constexpr int kResizeTimerIntervalMs = 200;
 constexpr int kRecoveryTimerIntervalMs = 2500;
 
+// The plain overlay states render through tr() here; the composed texts
+// (connect-sequence list, humanized disconnect error) still come from the
+// common layer in English until it returns keys instead of sentences.
 QString stateText(FreeRdpProcess::State state, bool reconnecting)
 {
     switch (state) {
-    case FreeRdpProcess::State::Idle:
-        return QString::fromStdWString(rdp::session_view::finishedOverlayText({}));
     case FreeRdpProcess::State::Starting:
-        return QString::fromStdWString(rdp::session_view::startOverlayText(reconnecting));
+        return reconnecting
+            ? QCoreApplication::translate("QtRdpSessionWidget", "Reconnecting...")
+            : QCoreApplication::translate("QtRdpSessionWidget", "Connecting...");
     case FreeRdpProcess::State::Running:
         return QString();
+    case FreeRdpProcess::State::Idle:
     case FreeRdpProcess::State::Finished:
-        return QString::fromStdWString(rdp::session_view::finishedOverlayText({}));
+        break;
     }
-    return QString::fromStdWString(rdp::session_view::finishedOverlayText({}));
+    return QCoreApplication::translate("QtRdpSessionWidget",
+                                       "Disconnected - Click to Reconnect");
 }
 
 MouseButton mouseButtonFromQt(Qt::MouseButton button)
@@ -871,7 +876,7 @@ void QtRdpSessionWidget::beginResolutionUpdate()
     m_frameGate.remaining = rdp::session_view::initialFrameDiscardCount(true);
     m_resolutionRecovery.begin(isConnected());
     syncRecoveryTimer();
-    m_overlayText = QString::fromStdWString(rdp::session_view::startOverlayText(true));
+    m_overlayText = QCoreApplication::translate("QtRdpSessionWidget", "Reconnecting...");
     update();
 }
 
