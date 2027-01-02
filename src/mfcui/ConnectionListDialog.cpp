@@ -918,13 +918,21 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
         if (CFont *font = list->GetFont())
             oldFont = dc->SelectObject(font);
         const int oldBkMode = dc->SetBkMode(TRANSPARENT);
+        // Cell rects from the column widths, not GetSubItemRect:
+        // LVM_GETSUBITEMRECT with sub-item 0 returns the whole row's
+        // bounds, so the Name label rect spanned every column and a
+        // long name drew over the Address cell (DT_END_ELLIPSIS only
+        // clips to the rect it is given). itemRect.left already
+        // accounts for horizontal scrolling.
+        int columnLeft = itemRect.left;
         for (int subItem = 0; subItem < kColumnCount; ++subItem) {
-            CRect cellRect;
-            if (!list->GetSubItemRect(itemIndex, subItem, LVIR_BOUNDS, cellRect))
-                continue;
-            CRect labelRect;
-            if (!list->GetSubItemRect(itemIndex, subItem, LVIR_LABEL, labelRect))
-                labelRect = cellRect;
+            const int columnWidth = list->GetColumnWidth(subItem);
+            CRect cellRect(columnLeft, itemRect.top,
+                           columnLeft + columnWidth, itemRect.bottom);
+            columnLeft += columnWidth;
+            CRect labelRect(cellRect);
+            labelRect.left += Win10Theme::scale(8, dpi);
+            labelRect.right -= Win10Theme::scale(4, dpi);
             if (subItem == kColumnName
                 && itemIndex < static_cast<int>(m_currentProfiles.size())) {
                 // Status dot before the name (no status column): green
@@ -973,8 +981,14 @@ void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
             const CString text = list->GetItemText(itemIndex, subItem);
             dc->SetTextColor(subItem == kColumnName
                 ? Win10Theme::kText : Win10Theme::kTextSubtle);
+            // Belt and braces: clip to the cell so no column's text
+            // can ever paint into its neighbour, whatever rect a
+            // future change hands DrawText.
+            const int savedDc = dc->SaveDC();
+            dc->IntersectClipRect(cellRect);
             dc->DrawTextW(text.GetString(), &labelRect,
                           DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            dc->RestoreDC(savedDc);
         }
         dc->SetBkMode(oldBkMode);
         if (oldFont)

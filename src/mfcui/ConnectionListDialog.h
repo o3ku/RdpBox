@@ -50,6 +50,13 @@ private:
 // scrollbar reserve space), so reserve 1px of NC area on those
 // sides in WM_NCCALCSIZE for the frame to sit in.
 //
+// The top side needs the same reservation (found later, header
+// hover): without it the header child sits on the frame's top row,
+// paintFrame draws over the header, and the header's hover repaint
+// white-fills that row -- the top border vanishes under the mouse
+// and returns on leave. Reserving the top pixel puts the frame
+// outside the header's window, where its paint cannot reach.
+//
 // Reserving NC space alone was not enough on a real machine: the
 // left/bottom borders still vanished after hovering the filter
 // (CI's static shot was fine). The frame ring lies inside the
@@ -75,6 +82,7 @@ protected:
                 ? &reinterpret_cast<NCCALCSIZE_PARAMS *>(lParam)->rgrc[0]
                 : reinterpret_cast<RECT *>(lParam);
             client->left += border;
+            client->top += border;
             client->right -= border;
             client->bottom -= border;
             return result;

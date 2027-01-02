@@ -71,6 +71,9 @@ $profiles = @{
     portableMode = $true
     profiles = @(
         @{ name = 'office-pc';   host = '192.168.1.10';  port = 3389;  username = 'alice'; description = 'Desk by the window'; extraAddresses = @('office-pc.lan', '#10.0.0.10') }
+        # Overlong every column: text must ellipsize inside its cell,
+        # never draw over the neighbouring column.
+        @{ name = 'a-very-long-connection-name-that-must-not-overflow'; host = 'a-very-long-hostname.example.com'; port = 3389; username = 'a-very-long-username'; description = 'A very long description that must ellipsize inside the last column instead of overflowing' }
         @{ name = 'build-box';   host = '192.168.1.20';  port = 3389;  username = 'dev' }
         @{ name = 'nas';         host = 'nas.lan';       port = 3389;  username = 'admin' }
         @{ name = 'cloud-vm';    host = 'vm.example.com'; port = 13389; username = 'ubuntu'; description = 'CI runner, do not reboot' }
@@ -186,6 +189,16 @@ try {
         Start-Sleep -Seconds 1
         $bounds = New-Object System.Drawing.Rectangle $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top)
         Save-Screenshot (Join-Path $OutDir 'connections-hover.png') $bounds
+
+        # Header hover regression: park the cursor on the column
+        # header. The table's top border vanished under the mouse
+        # (the header child sat on the frame's top row and its hover
+        # repaint white-filled it); the shot must show the top
+        # border complete with the cursor on the header.
+        [Win32Shot]::SetCursorPos($rect.Left + 200, $rect.Top + 96) | Out-Null
+        [Win32Shot]::mouse_event(0x0001, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Seconds 1
+        Save-Screenshot (Join-Path $OutDir 'connections-header-hover.png') $bounds
     }
 
     # Filter, then Esc: the search text clears AND the full list must
