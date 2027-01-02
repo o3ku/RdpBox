@@ -31,10 +31,14 @@ ui::LayoutPoint toLayoutPoint(CPoint point)
     return { point.x, point.y };
 }
 
-void adjustMaximizedClientRect(RECT &rect)
+void adjustMaximizedClientRect(HWND hwnd, RECT &rect)
 {
-    const int frameX = ::GetSystemMetrics(SM_CXFRAME) + ::GetSystemMetrics(SM_CXPADDEDBORDER);
-    const int frameY = ::GetSystemMetrics(SM_CYFRAME) + ::GetSystemMetrics(SM_CXPADDEDBORDER);
+    // PerMonitorV2: frame metrics are per-DPI, not system-DPI.
+    const UINT dpi = Win10Theme::dpiForWindow(hwnd);
+    const int frameX = ::GetSystemMetricsForDpi(SM_CXFRAME, dpi)
+        + ::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    const int frameY = ::GetSystemMetricsForDpi(SM_CYFRAME, dpi)
+        + ::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
     rect.left += frameX;
     rect.right -= frameX;
     rect.top += frameY;
@@ -179,12 +183,12 @@ LRESULT MainWindow::OnNcCalcSize(WPARAM wParam, LPARAM lParam)
 
         if (!wParam) {
             auto *rect = reinterpret_cast<RECT *>(lParam);
-            adjustMaximizedClientRect(*rect);
+            adjustMaximizedClientRect(GetSafeHwnd(), *rect);
             return 0;
         }
 
         auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(lParam);
-        adjustMaximizedClientRect(params->rgrc[0]);
+        adjustMaximizedClientRect(GetSafeHwnd(), params->rgrc[0]);
     }
 
     return 0;

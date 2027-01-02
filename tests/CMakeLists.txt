@@ -333,6 +333,26 @@ target_include_directories(FrameBufferMemoryTests PRIVATE
 
 add_test(NAME FrameBufferMemoryTests COMMAND FrameBufferMemoryTests)
 
+add_executable(FrameRetentionPolicyTests
+    rdp/FrameRetentionPolicyTests.cpp
+)
+
+target_include_directories(FrameRetentionPolicyTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_test(NAME FrameRetentionPolicyTests COMMAND FrameRetentionPolicyTests)
+
+add_executable(RdpDisplayScaleTests
+    rdp/RdpDisplayScaleTests.cpp
+)
+
+target_include_directories(RdpDisplayScaleTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_test(NAME RdpDisplayScaleTests COMMAND RdpDisplayScaleTests)
+
 add_executable(RdpInputModifiersTests
     rdp/RdpInputModifiersTests.cpp
 )

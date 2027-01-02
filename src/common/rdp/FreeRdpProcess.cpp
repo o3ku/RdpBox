@@ -2,6 +2,8 @@
 
 #include "common/Win32String.h"
 #include "common/rdp/FrameBufferMemory.h"
+#include "common/rdp/FrameRetentionPolicy.h"
+#include "common/rdp/RdpDisplayScale.h"
 #include "common/rdp/RdpFrameDelivery.h"
 #include "common/rdp/RdpWorkerWakeup.h"
 #include "common/rdp/OleThreadInitialization.h"
@@ -266,6 +268,11 @@ struct FreeRdpProcess::Private
     // has caught up; the UI takes the list only on a successful presentation.
     std::vector<RECT> frameDirtyRects;
     std::uint64_t frameDisplayedGeneration = 0;
+    // The view released its displayed frame when the pane hid (see
+    // FrameRetentionPolicy.h), so becoming visible owes it a restore
+    // snapshot even when no paint arrived while hidden. Cleared when a
+    // snapshot is taken, a frame is presented, or the session ends.
+    bool displayedFrameReleased = false;
     SizeI desktopSize;
     CursorInfo cursor;
     bool hasFirstFrame = false;
@@ -318,7 +325,8 @@ void FreeRdpProcess::start(const std::wstring &host,
                            int width,
                            int height,
                            int connectTimeoutMs,
-                           bool consoleSession)
+                           bool consoleSession,
+                           int desktopScalePercent)
 {
     stop();
 
@@ -354,6 +362,8 @@ void FreeRdpProcess::start(const std::wstring &host,
     const std::string usernameUtf8 = utf8FromWide(username);
     const std::string passwordUtf8 = utf8FromWide(password);
     const UINT32 serverPort = static_cast<UINT32>(std::clamp(port, 1, 65535));
+    const rdp::display_scale::DisplayScaleFactors scaleFactors =
+        rdp::display_scale::displayScaleFactors(desktopScalePercent);
 
     const bool configured =
         freerdp_settings_set_string(settings, FreeRDP_ServerHostname, hostUtf8.c_str()) &&
@@ -362,6 +372,10 @@ void FreeRdpProcess::start(const std::wstring &host,
         freerdp_settings_set_string(settings, FreeRDP_Password, passwordUtf8.c_str()) &&
         freerdp_settings_set_uint32(settings, FreeRDP_DesktopWidth, desktopWidth) &&
         freerdp_settings_set_uint32(settings, FreeRDP_DesktopHeight, desktopHeight) &&
+        freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor,
+                                    static_cast<UINT32>(scaleFactors.desktopPercent)) &&
+        freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor,
+                                    static_cast<UINT32>(scaleFactors.devicePercent)) &&
         freerdp_settings_set_uint32(settings, FreeRDP_ColorDepth, 32) &&
         // Deliberate posture: server certificates are not verified and there
         // is no prompt. RdpBox targets known hosts on trusted networks; a
@@ -415,6 +429,7 @@ void FreeRdpProcess::start(const std::wstring &host,
         FrameBufferMemory::release(m_d->frame);
         m_d->frameDirtyRects.clear();
         m_d->frameDisplayedGeneration = 0;
+        m_d->displayedFrameReleased = false;
         m_d->framesClosed = false;
         m_d->desktopSize = SizeI{static_cast<int>(desktopWidth), static_cast<int>(desktopHeight)};
         m_d->hasFirstFrame = false;
@@ -451,9 +466,10 @@ void FreeRdpProcess::start(const std::wstring &host,
 
     {
         char summary[256] = {};
-        std::snprintf(summary, sizeof(summary), "session start %s:%u desktop=%ux%u",
+        std::snprintf(summary, sizeof(summary), "session start %s:%u desktop=%ux%u scale=%d%%",
                       hostUtf8.c_str(), static_cast<unsigned>(serverPort),
-                      static_cast<unsigned>(desktopWidth), static_cast<unsigned>(desktopHeight));
+                      static_cast<unsigned>(desktopWidth), static_cast<unsigned>(desktopHeight),
+                      scaleFactors.desktopPercent);
         sessionLog(summary);
     }
 }
@@ -819,6 +835,7 @@ void FreeRdpProcess::stop()
         m_d->desktopSize = {};
         m_d->hasFirstFrame = false;
         m_d->frameGeneration = 0;
+        m_d->displayedFrameReleased = false;
     }
     destroyCursorInfo(oldCursor);
 
@@ -855,6 +872,7 @@ void FreeRdpProcess::publishFromWorker(FreeRdpBackend &backend, State state, con
         std::scoped_lock lock(m_d->mutex);
         if (state == State::Finished) {
             m_d->framesClosed = true;
+            m_d->displayedFrameReleased = false;
             FrameBufferMemory::release(m_d->frame);
         }
         if (!lastError.empty())
@@ -899,6 +917,7 @@ bool FreeRdpProcess::consumeFrameIfNewer(uint64_t &lastSeenGeneration, FrameBuff
                                                        m_d->frameDirtyRects);
     if (newer && decision.renderFrame) {
         m_d->frameDisplayedGeneration = m_d->frameGeneration;
+        m_d->displayedFrameReleased = false;
         damage = std::move(m_d->frameDirtyRects);
     }
     return newer;
@@ -1126,12 +1145,12 @@ void FreeRdpProcess::sendWheel(PointI angleDelta, PointI pos, SizeI viewSize)
     });
 }
 
-void FreeRdpProcess::requestResize(SizeI size)
+void FreeRdpProcess::requestResize(SizeI size, int desktopScalePercent)
 {
     if (size.width <= 0 || size.height <= 0)
         return;
 
-    submit([size](void *rawContext, FreeRdpBackend &) {
+    submit([size, desktopScalePercent](void *rawContext, FreeRdpBackend &) {
         auto *context = static_cast<rdpContext *>(rawContext);
         const SizeI clamped = rdp::session_view::clampedDesktopSize(size);
 
@@ -1146,10 +1165,20 @@ void FreeRdpProcess::requestResize(SizeI size)
         layout.Width = static_cast<UINT32>((clamped.width + 3) & ~3);
         layout.Height = static_cast<UINT32>(clamped.height);
         layout.Orientation = ORIENTATION_LANDSCAPE;
-        layout.DesktopScaleFactor = 100;
-        layout.DeviceScaleFactor = 100;
-        layout.PhysicalWidth = layout.Width;
-        layout.PhysicalHeight = layout.Height;
+        const rdp::display_scale::DisplayScaleFactors scaleFactors =
+            rdp::display_scale::displayScaleFactors(desktopScalePercent);
+        layout.DesktopScaleFactor = static_cast<UINT32>(scaleFactors.desktopPercent);
+        layout.DeviceScaleFactor = static_cast<UINT32>(scaleFactors.devicePercent);
+        // Physical size is in millimetres; 0 means unknown. (It previously
+        // carried the pixel size, which claimed a metres-wide monitor.)
+        layout.PhysicalWidth = 0;
+        layout.PhysicalHeight = 0;
+        if (context->settings) {
+            freerdp_settings_set_uint32(context->settings, FreeRDP_DesktopScaleFactor,
+                                        layout.DesktopScaleFactor);
+            freerdp_settings_set_uint32(context->settings, FreeRDP_DeviceScaleFactor,
+                                        layout.DeviceScaleFactor);
+        }
 
         nativeContext->disp->SendMonitorLayout(nativeContext->disp, 1, &layout);
     });
@@ -1183,12 +1212,20 @@ void FreeRdpProcess::setFrameVisible(bool visible)
             return;
         m_d->frameVisible = visible;
         if (!visible) {
-            // Keep the last presented frame in the view, not a second full-size copy.
+            // Neither copy stays pinned for a hidden tab: the pending
+            // frame goes here and the view releases its displayed frame
+            // (FrameRetentionPolicy). FreeRDP's GDI primary is the one
+            // remaining copy and the restore source on return.
             FrameBufferMemory::release(m_d->frame);
             m_d->frameDirtyRects.clear();
+            if (m_d->hasFirstFrame && !m_d->framesClosed)
+                m_d->displayedFrameReleased = true;
             return;
         }
-        if (m_d->framesClosed || m_d->frameGeneration == m_d->frameDisplayedGeneration)
+        if (!rdp::session_view::shouldRequestFrameRestore(
+                m_d->framesClosed,
+                m_d->frameGeneration != m_d->frameDisplayedGeneration,
+                m_d->displayedFrameReleased))
             return;
     }
 
@@ -1226,7 +1263,8 @@ void FreeRdpProcess::writeFrameFromContext(void *rawContext, const RECT *dirtyRe
         if (m_d->framesClosed)
             return;
         if (restore && (!m_d->frameVisible || !m_d->frame.empty()
-                        || m_d->frameGeneration == m_d->frameDisplayedGeneration))
+                        || (m_d->frameGeneration == m_d->frameDisplayedGeneration
+                            && !m_d->displayedFrameReleased)))
             return;
 
         // Input mapping follows the decoded size even when pixels stay in FreeRDP.
@@ -1273,8 +1311,13 @@ void FreeRdpProcess::writeFrameFromContext(void *rawContext, const RECT *dirtyRe
 
         desktopSizeChanged = (m_d->desktopSize.width != width || m_d->desktopSize.height != height);
         m_d->desktopSize = desktopSize;
-        if (!restore)
+        if (!restore
+            || rdp::session_view::restoreSnapshotAdvancesGeneration(
+                   m_d->displayedFrameReleased,
+                   m_d->frameGeneration == m_d->frameDisplayedGeneration))
             ++m_d->frameGeneration;
+        if (restore)
+            m_d->displayedFrameReleased = false;
         firstFrameArrived = !m_d->hasFirstFrame;
         m_d->hasFirstFrame = true;
         if (desktopSizeChanged)
@@ -1297,6 +1340,7 @@ void FreeRdpProcess::updateStateFromBackend(State state)
         std::scoped_lock lock(m_d->mutex);
         if (state == State::Finished) {
             m_d->framesClosed = true;
+            m_d->displayedFrameReleased = false;
             FrameBufferMemory::release(m_d->frame);
         }
         if (m_d->state == state)

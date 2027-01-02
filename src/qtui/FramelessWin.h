@@ -200,8 +200,9 @@ inline bool nativeEvent(QWidget* window, const QByteArray& eventType,
         auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
         if (IsZoomed(msg->hwnd))
         {
-            const LONG frame = GetSystemMetrics(SM_CXSIZEFRAME)
-                + GetSystemMetrics(SM_CXPADDEDBORDER);
+            const UINT dpi = GetDpiForWindow(msg->hwnd);
+            const LONG frame = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi ? dpi : 96)
+                + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi ? dpi : 96);
             params->rgrc[0].left += frame;
             params->rgrc[0].top += frame;
             params->rgrc[0].right -= frame;
@@ -215,8 +216,15 @@ inline bool nativeEvent(QWidget* window, const QByteArray& eventType,
         // Hit-test the queried point (lParam), not the live cursor: real
         // mouse input passes the same coordinates, synthetic queries
         // (automation, accessibility) stay correct too.
-        const QPoint pos = window->mapFromGlobal(
-            QPoint(GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam)));
+        // lParam is in physical pixels; widget geometry is logical under
+        // High-DPI scaling, so convert via the window rect instead of
+        // mapFromGlobal (which expects logical global coordinates and
+        // would misplace the hit test by the scale factor).
+        RECT windowRect = {};
+        GetWindowRect(msg->hwnd, &windowRect);
+        const qreal dpr = window->devicePixelRatioF() > 0 ? window->devicePixelRatioF() : 1.0;
+        const QPoint pos(qRound((GET_X_LPARAM(msg->lParam) - windowRect.left) / dpr),
+                         qRound((GET_Y_LPARAM(msg->lParam) - windowRect.top) / dpr));
         const bool x1 = pos.x() < kResizeBorder;
         const bool x2 = pos.x() >= window->width() - kResizeBorder;
         const bool y1 = pos.y() < kResizeBorder;

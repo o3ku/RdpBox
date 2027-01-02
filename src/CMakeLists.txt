@@ -71,6 +71,24 @@ endif()
 
 set(RDPBOX_GITHUB_URL_VALUE "https://github.com/o3ku/RdpBox")
 
+if(MSVC)
+    # Embed resources/app.manifest (PerMonitorV2 DPI awareness + Common
+    # Controls v6) into both Windows executables. CMake merges manifest
+    # sources into the linker-generated manifest, so the MFC #pragma
+    # manifestdependency keeps working; no .rc carries an RT_MANIFEST
+    # resource, so there is no duplicate-resource conflict.
+    function(rdpbox_embed_app_manifest target)
+        # The .manifest must be a target source only: with Ninja, CMake
+        # builds the mt.exe merge rule from manifest sources (a bare
+        # /MANIFESTINPUT link option is not parsed into that rule, and
+        # adding /MANIFEST:EMBED on top duplicates the MANIFEST
+        # resource, CVT1100).
+        target_sources(${target} PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest"
+        )
+    endfunction()
+endif()
+
 # Framework-free sources shared by both UI frontends. Listed exactly once:
 # a file belongs here only if it compiles without Qt and without MFC, on
 # every platform the Qt build targets.
@@ -95,6 +113,7 @@ set(RDPBOX_COMMON_SOURCES
     common/profiles/ProfileRepository.h
     common/profiles/ProfileRepository.cpp
     common/rdp/FrameBufferMemory.h
+    common/rdp/FrameRetentionPolicy.h
     common/rdp/RdpFrameDelivery.h
     common/rdp/RdpFrameDirtyCopy.h
     common/rdp/RdpFrameDirtyCopy.cpp
@@ -111,6 +130,7 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/RdpClipboardBridge.h
     common/rdp/RdpClipboardBridge.cpp
     common/rdp/RdpCursorClassifier.h
+    common/rdp/RdpDisplayScale.h
     common/rdp/RdpCursorClassifier.cpp
     common/rdp/RdpPointerAlpha.h
     common/rdp/RdpPointerAlpha.cpp
@@ -187,6 +207,8 @@ set(RDPBOX_QT_SOURCES
     ${RDPBOX_COMMON_SOURCES}
     qtui/FramelessWin.h
     qtui/QtMain.cpp
+    qtui/QtCaptionIcons.h
+    qtui/QtCaptionIcons.cpp
     qtui/QtMainWindow.h
     qtui/QtMainWindow.cpp
     qtui/QtRdpSessionWidget.h
@@ -289,6 +311,10 @@ if(RDPBOX_BUILD_QT)
         AUTORCC ON
         OUTPUT_NAME "RdpBoxQt"
     )
+
+    if(MSVC)
+        rdpbox_embed_app_manifest(RdpBox)
+    endif()
 
     target_compile_definitions(RdpBox PRIVATE
         RDPBOX_VERSION=L"${RDPBOX_DISPLAY_VERSION}"
@@ -415,6 +441,7 @@ if(RDPBOX_BUILD_LEGACY)
             OUTPUT_NAME "RdpBox"
             LINK_FLAGS "/ENTRY:WinMainCRTStartup"
         )
+        rdpbox_embed_app_manifest(RdpBoxLegacy)
     endif()
 endif()
 

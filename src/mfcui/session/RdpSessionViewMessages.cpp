@@ -4,6 +4,8 @@
 #include "common/rdp/RdpInputEventUtil.h"
 #include "common/ui/MainWindowShortcuts.h"
 #include "mfcui/session/RdpProcessEventBehavior.h"
+#include "common/rdp/FrameBufferMemory.h"
+#include "common/rdp/FrameRetentionPolicy.h"
 #include "common/rdp/RdpFrameDirtyCopy.h"
 
 #include <utility>
@@ -99,8 +101,18 @@ LRESULT CRdpSessionView::OnRdpCursorUpdated(WPARAM, LPARAM generation)
 
 LRESULT CRdpSessionView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
-    if (message == WM_SHOWWINDOW && m_process)
-        m_process->setFrameVisible(wParam != FALSE);
+    if (message == WM_SHOWWINDOW && m_process) {
+        const bool visible = wParam != FALSE;
+        m_process->setFrameVisible(visible);
+        // A hidden live tab must not pin a full-size displayed frame; the
+        // restore snapshot repaints it on return. A finished session's
+        // frame is the disconnected backdrop and stays.
+        const bool sessionLive = m_process->state() == FreeRdpProcess::State::Running
+            || m_process->state() == FreeRdpProcess::State::Starting;
+        if (rdp::session_view::frameRetentionOnVisibilityChange(visible, sessionLive)
+            == rdp::session_view::FrameRetention::ReleaseDisplayedFrame)
+            FrameBufferMemory::release(m_cachedFrame);
+    }
     if (message == WM_MOUSEACTIVATE) {
         setFocusToFreeRdp();
         return MA_ACTIVATE;
