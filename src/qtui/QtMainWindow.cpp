@@ -953,9 +953,12 @@ bool QtMainWindow::eventFilter(QObject *object, QEvent *event)
                         showMaximized();
                 } else {
                     ::ReleaseCapture();
-                    const QPoint global = QCursor::pos();
+                    // WM_NCLBUTTONDOWN takes physical screen coordinates;
+                    // QCursor::pos() is logical under High-DPI scaling.
+                    POINT cursor = {};
+                    ::GetCursorPos(&cursor);
                     ::PostMessage(reinterpret_cast<HWND>(winId()), WM_NCLBUTTONDOWN, HTCAPTION,
-                                  MAKELPARAM(global.x(), global.y()));
+                                  MAKELPARAM(cursor.x, cursor.y));
                 }
                 return true;
             }
@@ -1589,10 +1592,29 @@ bool QtMainWindow::restoreWindowState()
 
     // Apply through Qt (not SetWindowPlacement): Qt re-applies its own
     // geometry record on show(), which silently reverted the size.
-    const QRect geometry(restoredRect.left,
-                         restoredRect.top,
-                         restoredRect.right - restoredRect.left,
-                         restoredRect.bottom - restoredRect.top);
+    // restoredRect/monitorRect are physical pixels; Qt geometry is
+    // logical, so scale the offset within the monitor and re-anchor at
+    // that screen's logical origin (mixed-DPI desktops do not share one
+    // physical-to-logical mapping).
+    QScreen *screen = nullptr;
+    for (QScreen *candidate : QGuiApplication::screens()) {
+        if (candidate->name().toStdWString() == state.monitorDeviceName) {
+            screen = candidate;
+            break;
+        }
+    }
+    if (!screen)
+        screen = QGuiApplication::screenAt(QCursor::pos());
+    if (!screen)
+        screen = QGuiApplication::primaryScreen();
+    const qreal dpr = screen && screen->devicePixelRatio() > 0
+        ? screen->devicePixelRatio() : 1.0;
+    const QPoint origin = screen ? screen->geometry().topLeft() : QPoint();
+    const QRect geometry(
+        origin.x() + qRound((restoredRect.left - monitorRect.left) / dpr),
+        origin.y() + qRound((restoredRect.top - monitorRect.top) / dpr),
+        qRound((restoredRect.right - restoredRect.left) / dpr),
+        qRound((restoredRect.bottom - restoredRect.top) / dpr));
     setGeometry(geometry);
 #else
     QScreen *screen = nullptr;

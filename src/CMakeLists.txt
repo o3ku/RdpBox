@@ -71,6 +71,27 @@ endif()
 
 set(RDPBOX_GITHUB_URL_VALUE "https://github.com/o3ku/RdpBox")
 
+if(MSVC)
+    # Embed resources/app.manifest (PerMonitorV2 DPI awareness + Common
+    # Controls v6) into both Windows executables. /MANIFESTINPUT merges it
+    # into the linker-generated manifest instead of replacing it, so the
+    # MFC #pragma manifestdependency and any Qt static-lib dependency keep
+    # working; no .rc carries an RT_MANIFEST resource, so there is no
+    # duplicate-resource conflict with app_icon.rc / qt_resources.qrc.
+    # (Adding the .manifest as a source only embeds under the VS
+    # generator; the presets/CI use Ninja.) LINK_DEPENDS makes a manifest
+    # edit relink, which the link option alone would not.
+    function(rdpbox_embed_app_manifest target)
+        target_link_options(${target} PRIVATE
+            "/MANIFEST:EMBED"
+            "/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest"
+        )
+        set_target_properties(${target} PROPERTIES
+            LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.manifest"
+        )
+    endfunction()
+endif()
+
 # Framework-free sources shared by both UI frontends. Listed exactly once:
 # a file belongs here only if it compiles without Qt and without MFC, on
 # every platform the Qt build targets.
@@ -289,6 +310,10 @@ if(RDPBOX_BUILD_QT)
         OUTPUT_NAME "RdpBoxQt"
     )
 
+    if(MSVC)
+        rdpbox_embed_app_manifest(RdpBox)
+    endif()
+
     target_compile_definitions(RdpBox PRIVATE
         RDPBOX_VERSION=L"${RDPBOX_DISPLAY_VERSION}"
         RDPBOX_GITHUB_URL=L"${RDPBOX_GITHUB_URL_VALUE}"
@@ -414,6 +439,7 @@ if(RDPBOX_BUILD_LEGACY)
             OUTPUT_NAME "RdpBox"
             LINK_FLAGS "/ENTRY:WinMainCRTStartup"
         )
+        rdpbox_embed_app_manifest(RdpBoxLegacy)
     endif()
 endif()
 

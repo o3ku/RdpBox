@@ -456,6 +456,14 @@ int main(int argc, char *argv[])
 
     // No "?" context-help button on any dialog.
     QCoreApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
+    // Per-monitor DPI (the embedded manifest declares PerMonitorV2):
+    // scale the UI instead of letting Windows bitmap-stretch it, and use
+    // the exact factor (125% stays 1.25) rather than Qt 5's default
+    // rounding to whole multiples, which would collapse 125% to 1.0.
+    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
+    QGuiApplication::setHighDpiScaleFactorRoundingPolicy(
+        Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 
     QApplication application(argc, argv);
     QApplication::setApplicationName(QStringLiteral("RdpBox"));
