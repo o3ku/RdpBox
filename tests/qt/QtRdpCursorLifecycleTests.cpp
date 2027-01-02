@@ -168,6 +168,10 @@ struct RdpCursorLifecycleTestAccess
             }
         } tracker;
         QApplication::processEvents();
+        // Flush any pending full-widget update (show/restore) before
+        // tracking, or it coalesces into the damage paints below and the
+        // region legitimately contains the center.
+        QApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
         widget.installEventFilter(&tracker);
         const RECT left = {1, 2, 4, 5};
         const RECT right = {70, 52, 75, 59};
