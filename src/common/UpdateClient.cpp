@@ -72,6 +72,33 @@ std::vector<int> parseVersionComponents(const std::wstring &tag)
 
 namespace updater::detail
 {
+std::wstring versionedReleaseAssetName(const std::wstring &assetName,
+                                       const std::wstring &tagName)
+{
+    if (assetName.empty() || tagName.empty())
+        return assetName;
+    // Release assets are named with the full tag ("RdpBox-v2.6.9.exe");
+    // normalize a bare version so the constructed name still matches.
+    const std::wstring tag = (tagName.front() == L'v' || tagName.front() == L'V')
+        ? tagName
+        : L"v" + tagName;
+    const std::size_t dot = assetName.rfind(L'.');
+    if (dot == std::wstring::npos || dot == 0)
+        return assetName + L"-" + tag;
+    return assetName.substr(0, dot) + L"-" + tag + assetName.substr(dot);
+}
+
+std::vector<std::wstring> releaseAssetNameCandidates(const std::wstring &assetName,
+                                                     const std::wstring &tagName)
+{
+    std::vector<std::wstring> candidates;
+    const std::wstring versioned = versionedReleaseAssetName(assetName, tagName);
+    if (versioned != assetName)
+        candidates.push_back(versioned);
+    candidates.push_back(assetName);
+    return candidates;
+}
+
 std::string expectedSha256FromSums(const std::string &sumsText, const std::string &assetName)
 {
     // Line format: "<hex>  <name>" (sha256sum output, optional '*' marker,
@@ -443,10 +470,16 @@ bool winhttp_detail::sendHttpRequestOnce(const std::wstring &url,
                        &redirectPolicy,
                        sizeof(redirectPolicy));
 
+    // no-cache: an update check/download must never be answered from a
+    // proxy or mirror cache holding the previous release (the unversioned
+    // asset name made that possible; versioned names plus revalidation
+    // close both halves of the hole).
     const std::wstring headers =
         L"User-Agent: RdpBox\r\n"
         L"Accept: application/vnd.github+json\r\n"
-        L"X-GitHub-Api-Version: 2022-11-28\r\n";
+        L"X-GitHub-Api-Version: 2022-11-28\r\n"
+        L"Cache-Control: no-cache\r\n"
+        L"Pragma: no-cache\r\n";
     if (!::WinHttpSendRequest(static_cast<HINTERNET>(request.get()),
                               headers.c_str(),
                               static_cast<DWORD>(headers.size()),
@@ -699,22 +732,32 @@ bool fetchLatestRelease(const std::wstring &owner,
         return false;
     }
 
-    for (const auto &item : *assetsIt) {
-        if (!item.is_object())
-            continue;
+    // Prefer the versioned asset ("RdpBox-v2.6.9.exe") over the stable
+    // unversioned name: a cache keyed by file name served the previous
+    // release's exe under the new tag, and every source then failed the
+    // SHA-256 gate. The versioned name is unique per release, so no cache
+    // can hold stale bytes for it. Unversioned stays as a fallback for
+    // releases that predate the versioned copies.
+    const std::vector<std::wstring> candidates =
+        detail::releaseAssetNameCandidates(assetName, wideFromUtf8(tagName));
+    for (const std::wstring &candidate : candidates) {
+        for (const auto &item : *assetsIt) {
+            if (!item.is_object())
+                continue;
 
-        const std::string currentAssetName = item.value("name", "");
-        if (wideFromUtf8(currentAssetName) != assetName)
-            continue;
+            const std::string currentAssetName = item.value("name", "");
+            if (wideFromUtf8(currentAssetName) != candidate)
+                continue;
 
-        const std::string browserDownloadUrl = item.value("browser_download_url", "");
-        if (browserDownloadUrl.empty())
-            continue;
+            const std::string browserDownloadUrl = item.value("browser_download_url", "");
+            if (browserDownloadUrl.empty())
+                continue;
 
-        asset.tagName = wideFromUtf8(tagName);
-        asset.assetName = wideFromUtf8(currentAssetName);
-        asset.downloadUrl = wideFromUtf8(browserDownloadUrl);
-        return true;
+            asset.tagName = wideFromUtf8(tagName);
+            asset.assetName = wideFromUtf8(currentAssetName);
+            asset.downloadUrl = wideFromUtf8(browserDownloadUrl);
+            return true;
+        }
     }
 
     errorMessage = L"Expected release asset was not found.";
@@ -771,13 +814,19 @@ bool sha256BytesHex(const std::vector<std::uint8_t> &bytes, std::string &hexOut,
 
 bool findReleaseAssetDownloadUrl(const std::wstring &owner,
                                  const std::wstring &repository,
+                                 const std::wstring &tagName,
                                  const std::wstring &assetName,
                                  std::wstring &downloadUrl,
                                  std::wstring &errorMessage,
                                  updater::DownloadCancellation *cancellation)
 {
+    // Pin to the release the asset came from, not "latest": a release
+    // published (or a cache expiring) between the update check and the
+    // download would otherwise pair the asset with another release's sums.
     const std::wstring url =
-        L"https://api.github.com/repos/" + owner + L"/" + repository + L"/releases/latest";
+        L"https://api.github.com/repos/" + owner + L"/" + repository
+        + (tagName.empty() ? std::wstring(L"/releases/latest")
+                           : L"/releases/tags/" + tagName);
     const wchar_t *acceptTypes[] = { L"*/*", nullptr };
     std::vector<std::uint8_t> responseBytes;
     if (!winhttp_detail::sendHttpRequest(url, acceptTypes, responseBytes, errorMessage, {}, cancellation))
@@ -813,13 +862,14 @@ bool findReleaseAssetDownloadUrl(const std::wstring &owner,
 // does not kill an otherwise downloadable update.
 bool fetchExpectedSha256(const std::wstring &owner,
                          const std::wstring &repository,
+                         const std::wstring &tagName,
                          const std::wstring &assetName,
                          std::string &expectedHex,
                          std::wstring &errorMessage,
                          updater::DownloadCancellation *cancellation)
 {
     std::wstring sumsUrl;
-    if (!findReleaseAssetDownloadUrl(owner, repository, L"SHA256SUMS.txt", sumsUrl, errorMessage, cancellation))
+    if (!findReleaseAssetDownloadUrl(owner, repository, tagName, L"SHA256SUMS.txt", sumsUrl, errorMessage, cancellation))
         return false;
 
     const wchar_t *acceptTypes[] = { L"*/*", nullptr };
@@ -854,7 +904,7 @@ bool downloadAndVerifyReleaseAsset(const std::wstring &owner,
                                    DownloadCancellation *cancellation)
 {
     std::string expectedHex;
-    if (!fetchExpectedSha256(owner, repository, asset.assetName, expectedHex, errorMessage, cancellation))
+    if (!fetchExpectedSha256(owner, repository, asset.tagName, asset.assetName, expectedHex, errorMessage, cancellation))
         return false;
 
     // The digest check lives inside the candidate loop: a mirror can return

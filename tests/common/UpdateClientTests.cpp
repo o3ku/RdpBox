@@ -11,6 +11,25 @@ int main()
     assert(!updater::isNewerReleaseTag(L"v1.9.3", L"v1.9.2"));
     assert(!updater::isNewerReleaseTag(L"v1.9.3", L"v1.9"));
 
+    // Versioned asset names: the updater must download the per-release
+    // name so no file-name-keyed cache can serve the previous release.
+    assert(updater::detail::versionedReleaseAssetName(L"RdpBox.exe", L"v2.6.9")
+           == L"RdpBox-v2.6.9.exe");
+    assert(updater::detail::versionedReleaseAssetName(L"RdpBoxQt.exe", L"v2.6.9")
+           == L"RdpBoxQt-v2.6.9.exe");
+    assert(updater::detail::versionedReleaseAssetName(L"RdpBox.exe", L"2.6.9")
+           == L"RdpBox-v2.6.9.exe");
+    assert(updater::detail::versionedReleaseAssetName(L"RdpBox.exe", L"") == L"RdpBox.exe");
+    assert(updater::detail::versionedReleaseAssetName(L"", L"v2.6.9").empty());
+    const auto candidates =
+        updater::detail::releaseAssetNameCandidates(L"RdpBox.exe", L"v2.6.9");
+    assert(candidates.size() == 2);
+    assert(candidates[0] == L"RdpBox-v2.6.9.exe");
+    assert(candidates[1] == L"RdpBox.exe");
+    const auto noTagCandidates =
+        updater::detail::releaseAssetNameCandidates(L"RdpBox.exe", L"");
+    assert(noTagCandidates.size() == 1 && noTagCandidates[0] == L"RdpBox.exe");
+
     const std::string sums =
         "aaaa1111  RdpBox.exe\r\n"
         "bbbb2222 *RdpBoxQt.exe\n"
