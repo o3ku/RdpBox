@@ -790,6 +790,17 @@ target_include_directories(ConnectionListBehaviorTests PRIVATE
 
 add_test(NAME ConnectionListBehaviorTests COMMAND ConnectionListBehaviorTests)
 
+add_executable(ConnectionsTableGeometryTests
+    ui/ConnectionsTableGeometryTests.cpp
+    ${CMAKE_SOURCE_DIR}/src/common/ui/ConnectionsTableGeometry.cpp
+)
+
+target_include_directories(ConnectionsTableGeometryTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_test(NAME ConnectionsTableGeometryTests COMMAND ConnectionsTableGeometryTests)
+
 add_executable(ProfileEditBehaviorTests
     ui/ProfileEditBehaviorTests.cpp
     ${CMAKE_SOURCE_DIR}/src/common/ui/ProfileEditBehavior.cpp
