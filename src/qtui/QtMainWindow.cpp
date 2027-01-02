@@ -2166,7 +2166,7 @@ void QtMainWindow::handleUpdateCheckCompleted(std::uint64_t generation,
                                  tr("Update Check Failed"),
                                  errorMessage.empty()
                                      ? tr("Failed to check for updates.")
-                                     : QString::fromStdWString(errorMessage)));
+                                     : QString::fromStdWString(errorMessage));
         }
         warnProfilePersistFailed();
         return;

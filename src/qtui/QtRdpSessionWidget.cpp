@@ -22,6 +22,7 @@
 #include <QPainter>
 #include <QRegion>
 #include <QResizeEvent>
+#include <QScreen>
 #include <QTimer>
 #include <QSharedPointer>
 #include <QApplication>
