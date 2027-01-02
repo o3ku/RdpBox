@@ -40,7 +40,7 @@ protected:
         }
         const LRESULT result = CEdit::WindowProc(message, wParam, lParam);
         if (message == WM_PAINT || message == WM_ERASEBKGND) {
-            // Same defence as ModernListCtrl: a parent erase or a
+            // Same defence as the Connections table border: a parent erase or a
             // themed client paint must not leave the border erased
             // (the dialogs also set WS_CLIPCHILDREN, see below).
             paintFrame();

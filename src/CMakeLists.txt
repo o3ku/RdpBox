@@ -148,6 +148,8 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/WindowsClipboardBehavior.h
     common/ui/ConnectionListBehavior.h
     common/ui/ConnectionListBehavior.cpp
+    common/ui/ConnectionsTableGeometry.h
+    common/ui/ConnectionsTableGeometry.cpp
     common/ui/ProfileEditBehavior.h
     common/ui/ProfileEditBehavior.cpp
     common/ui/MainWindowTabBehavior.h
@@ -246,6 +248,8 @@ set(RDPBOX_SOURCES
     mfcui/ProfileEditDialog.cpp
     mfcui/ConnectionListDialog.h
     mfcui/ConnectionListDialog.cpp
+    mfcui/ConnectionsTableCtrl.h
+    mfcui/ConnectionsTableCtrl.cpp
     mfcui/BrowserTabBar.h
     mfcui/BrowserTabBar.cpp
     mfcui/MainWindowLayoutBehavior.h

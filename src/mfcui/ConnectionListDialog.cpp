@@ -11,7 +11,6 @@
 #include "resources/resource.h"
 
 #include <uxtheme.h>
-#include <windowsx.h>
 
 #include <algorithm>
 #include <cwchar>
@@ -19,96 +18,6 @@
 #include <iterator>
 
 IMPLEMENT_DYNAMIC(ConnectionListDialog, CDialogEx)
-
-BEGIN_MESSAGE_MAP(ModernListHeader, CHeaderCtrl)
-    ON_WM_PAINT()
-    ON_WM_ERASEBKGND()
-    ON_MESSAGE(HDM_LAYOUT, &ModernListHeader::OnLayout)
-END_MESSAGE_MAP()
-
-LRESULT ModernListHeader::OnLayout(WPARAM wParam, LPARAM lParam)
-{
-    const LRESULT result = Default();
-    auto *layout = reinterpret_cast<HDLAYOUT *>(lParam);
-    if (layout && layout->pwpos && layout->prc) {
-        // Taller than the themed default so the labels breathe; going
-        // through HDM_LAYOUT (not just SetWindowPos) keeps the list
-        // view's first-row offset in step with the header height.
-        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-        const int height = Win10Theme::scale(28, dpi);
-        layout->prc->top += height - layout->pwpos->cy;
-        layout->pwpos->cy = height;
-    }
-    return result;
-}
-
-BOOL ModernListHeader::OnEraseBkgnd(CDC *dc)
-{
-    UNREFERENCED_PARAMETER(dc);
-    return TRUE;  // OnPaint fills everything
-}
-
-void ModernListHeader::OnPaint()
-{
-    CPaintDC dc(this);
-    CRect clientRect;
-    GetClientRect(&clientRect);
-    dc.FillSolidRect(clientRect, Win10Theme::kSurface);
-
-    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    if (CFont *font = GetFont())
-        dc.SelectObject(font);
-    dc.SetBkMode(TRANSPARENT);
-    dc.SetTextColor(Win10Theme::kTextSubtle);
-
-    const int count = GetItemCount();
-    for (int i = 0; i < count; ++i) {
-        CRect itemRect;
-        if (!GetItemRect(i, &itemRect))
-            continue;
-        HDITEM item = {};
-        wchar_t text[128] = {};
-        item.mask = HDI_TEXT | HDI_FORMAT;
-        item.pszText = text;
-        item.cchTextMax = static_cast<int>(std::size(text));
-        if (!GetItem(i, &item))
-            continue;
-        // Small-caps feel: header labels render uppercase in the
-        // secondary color, quieter than the row text below.
-        for (wchar_t *p = text; *p; ++p)
-            *p = static_cast<wchar_t>(std::towupper(*p));
-        CRect textRect(itemRect);
-        textRect.left += Win10Theme::scale(8, dpi);
-        textRect.right -= Win10Theme::scale(4, dpi);
-        dc.DrawTextW(text, &textRect,
-                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        if (i == m_sortColumn) {
-            // Small filled triangle at the column's right edge.
-            const int cx = itemRect.right - Win10Theme::scale(10, dpi);
-            const int cy = itemRect.CenterPoint().y;
-            const int half = Win10Theme::scale(4, dpi);
-            const int dir = m_sortAscending ? -1 : 1;
-            CBrush brush(Win10Theme::kTextSubtle);
-            CBrush *oldBrush = dc.SelectObject(&brush);
-            CPen pen(PS_SOLID, 1, Win10Theme::kTextSubtle);
-            CPen *oldPen = dc.SelectObject(&pen);
-            const CPoint points[3] = {
-                CPoint(cx - half, cy - dir * half / 2),
-                CPoint(cx + half, cy - dir * half / 2),
-                CPoint(cx, cy + dir * half / 2),
-            };
-            dc.Polygon(points, 3);
-            dc.SelectObject(oldPen);
-            dc.SelectObject(oldBrush);
-        }
-    }
-
-    CPen bottom(PS_SOLID, 1, Win10Theme::kBorder);
-    CPen *oldPen = dc.SelectObject(&bottom);
-    dc.MoveTo(clientRect.left, clientRect.bottom - 1);
-    dc.LineTo(clientRect.right, clientRect.bottom - 1);
-    dc.SelectObject(oldPen);
-}
 
 namespace
 {
@@ -128,43 +37,16 @@ const int kDefaultColumnWidths[kColumnCount] = {150, 170, 100, 150};
 // Narrowest the stretch column may be squeezed to when the dialog
 // shrinks (DPI change); below that a horizontal scrollbar is honest.
 constexpr int kMinimumDescriptionWidth = 60;
-constexpr int kHeaderHeight = 28;   // at 96 dpi
-constexpr int kRowHeight = 25;      // at 96 dpi
 
-// Width the columns may occupy without a horizontal scrollbar or a
-// blank strip on the right: the list window minus its 1px borders,
-// minus the vertical scrollbar when the rows overflow. Computed
-// from the item count rather than the client rect, whose width
-// depends on whether the scrollbar has already appeared.
-int listAvailableWidth(CListCtrl &list, UINT dpi)
-{
-    CRect windowRect;
-    list.GetWindowRect(&windowRect);
-    int width = windowRect.Width() - 2;
-    CRect clientRect;
-    list.GetClientRect(&clientRect);
-    const int contentHeight = Win10Theme::scale(kHeaderHeight, dpi)
-        + list.GetItemCount() * Win10Theme::scale(kRowHeight, dpi);
-    if (contentHeight > clientRect.Height())
-        width -= ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi);
-    return width;
-}
 }
 
 BEGIN_MESSAGE_MAP(ConnectionListDialog, CDialogEx)
     ON_EN_CHANGE(IDC_CONNECTION_SEARCH, &ConnectionListDialog::OnSearchChanged)
-    ON_NOTIFY(NM_DBLCLK, IDC_CONNECTION_LIST, &ConnectionListDialog::OnItemDoubleClicked)
-    ON_NOTIFY(NM_RCLICK, IDC_CONNECTION_LIST, &ConnectionListDialog::OnItemRightClicked)
-    ON_NOTIFY(LVN_BEGINDRAG, IDC_CONNECTION_LIST, &ConnectionListDialog::OnBeginDragList)
-    ON_NOTIFY(LVN_COLUMNCLICK, IDC_CONNECTION_LIST, &ConnectionListDialog::OnColumnClicked)
-    ON_NOTIFY(LVN_GETINFOTIP, IDC_CONNECTION_LIST, &ConnectionListDialog::OnGetInfoTip)
-    ON_NOTIFY(NM_CUSTOMDRAW, IDC_CONNECTION_LIST, &ConnectionListDialog::OnCustomDrawList)
     ON_BN_CLICKED(IDC_CONNECTION_NEW, &ConnectionListDialog::OnNewClicked)
     ON_BN_CLICKED(IDC_CONNECTION_EDIT, &ConnectionListDialog::OnEditClicked)
     ON_BN_CLICKED(IDC_CONNECTION_DELETE, &ConnectionListDialog::OnDeleteClicked)
     ON_BN_CLICKED(IDC_CONNECTION_CONNECT, &ConnectionListDialog::OnConnectClicked)
     ON_BN_CLICKED(IDC_CONNECTION_DUPLICATE, &ConnectionListDialog::OnDuplicateClicked)
-    ON_NOTIFY(LVN_ITEMCHANGED, IDC_CONNECTION_LIST, &ConnectionListDialog::OnItemChanged)
     ON_WM_MOUSEMOVE()
     ON_WM_LBUTTONUP()
     ON_WM_TIMER()
@@ -277,51 +159,59 @@ BOOL ConnectionListDialog::OnInitDialog()
     DialogStyle::makeFlatOwnerDraw(m_btnConnect, true);
     m_btnDelete.setDanger(true);
 
-    const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-
-    CListCtrl *list = static_cast<CListCtrl*>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (list) {
-        // Flat: no sunken WS_EX_CLIENTEDGE; the outer border is
-        // self-painted by ModernListCtrl (themed WS_BORDER vanished
-        // on white).
-        (m_listCtrl.SubclassWindow)(list->GetSafeHwnd());
-        list->ModifyStyleEx(WS_EX_CLIENTEDGE, 0, SWP_FRAMECHANGED);
-        list->ModifyStyle(LVS_SINGLESEL, 0);
-        // No LVS_EX_DOUBLEBUFFER: with the Explorer theme and our
-        // per-cell custom-draw repaint it dropped cells on one row
-        // (CI screenshots showed a half-blank row); full-row custom
-        // paint does not flicker noticeably without it.
-        list->SetExtendedStyle(list->GetExtendedStyle()
-            | LVS_EX_FULLROWSELECT
-            | LVS_EX_HEADERINALLVIEWS
-            | LVS_EX_INFOTIP);
-        // Explorer theme for the scrollbar: with the theme stripped
-        // (SetWindowTheme(L"", L"")) the list fell back to the classic
-        // chunky scrollbar, at odds with the flat dialog. Selection
-        // and row colors still come from custom draw below, which
-        // repaints every cell, so the themed selection never shows.
-        ::SetWindowTheme(list->GetSafeHwnd(), L"Explorer", nullptr);
-        if (CToolTipCtrl *tips = list->GetToolTips())
-            DialogStyle::styleTooltip(*tips);
-        list->SetBkColor(Win10Theme::kSurface);
-        list->SetTextBkColor(CLR_NONE);
-        list->SetTextColor(Win10Theme::kText);
-        // Taller rows via a placeholder small image list (the list view
-        // sizes rows to it); no actual icons are shown.
-        if (m_rowHeightImages.Create(Win10Theme::scale(8, dpi), Win10Theme::scale(kRowHeight, dpi),
-                                     ILC_COLOR32, 1, 0)) {
-            list->SetImageList(&m_rowHeightImages, LVSIL_SMALL);
-        }
-        if (CHeaderCtrl *header = list->GetHeaderCtrl()) {
-            // Parenthesized: windowsx.h defines a SubclassWindow macro.
-            (m_listHeader.SubclassWindow)(header->GetSafeHwnd());
-            header->SetWindowPos(nullptr, 0, 0, 0, Win10Theme::scale(kHeaderHeight, dpi),
-                                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        }
-        list->InsertColumn(kColumnName, L"Name", LVCFMT_LEFT, kDefaultColumnWidths[kColumnName]);
-        list->InsertColumn(kColumnAddress, L"Address", LVCFMT_LEFT, kDefaultColumnWidths[kColumnAddress]);
-        list->InsertColumn(kColumnUser, L"User", LVCFMT_LEFT, kDefaultColumnWidths[kColumnUser]);
-        list->InsertColumn(kColumnDescription, L"Description", LVCFMT_LEFT, kDefaultColumnWidths[kColumnDescription]);
+    if (CWnd *placeholder = GetDlgItem(IDC_CONNECTION_LIST)) {
+        // Owner-drawn table over the placeholder Static: header, rows
+        // and border in one double-buffered paint (see
+        // ConnectionsTableCtrl). Explorer theme only for the native
+        // scrollbars' flat look.
+        (m_table.SubclassWindow)(placeholder->GetSafeHwnd());
+        ::SetWindowTheme(m_table.GetSafeHwnd(), L"Explorer", nullptr);
+        m_table.setColumns(
+            {L"Name", L"Address", L"User", L"Description"},
+            {kDefaultColumnWidths[kColumnName],
+             kDefaultColumnWidths[kColumnAddress],
+             kDefaultColumnWidths[kColumnUser],
+             kDefaultColumnWidths[kColumnDescription]});
+        m_table.onSelectionChanged = [this]() { updateButtonStates(); };
+        m_table.onColumnClicked = [this](int column) {
+            onTableColumnClicked(column);
+        };
+        m_table.onItemDoubleClicked = [this](int row) {
+            UNREFERENCED_PARAMETER(row);
+            OnConnectClicked();
+        };
+        m_table.onItemRightClicked = [this](int row, CPoint screenPoint) {
+            UNREFERENCED_PARAMETER(row);
+            enum
+            {
+                kMenuConnect = 1,
+                kMenuEdit,
+                kMenuDuplicate,
+                kMenuDelete
+            };
+            CMenu menu;
+            if (!menu.CreatePopupMenu())
+                return;
+            menu.AppendMenu(MF_STRING, kMenuConnect, L"Connect");
+            menu.AppendMenu(MF_SEPARATOR);
+            menu.AppendMenu(MF_STRING, kMenuEdit, L"Edit");
+            menu.AppendMenu(MF_STRING, kMenuDuplicate, L"Duplicate");
+            menu.AppendMenu(MF_STRING, kMenuDelete, L"Delete");
+            switch (menu.TrackPopupMenu(TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                        screenPoint.x, screenPoint.y, this)) {
+            case kMenuConnect: OnConnectClicked(); break;
+            case kMenuEdit: OnEditClicked(); break;
+            case kMenuDuplicate: OnDuplicateClicked(); break;
+            case kMenuDelete: OnDeleteClicked(); break;
+            default: break;
+            }
+        };
+        m_table.onBeginDrag = [this](int row, CPoint screenPoint) {
+            beginListDrag(row, screenPoint);
+        };
+        m_table.tooltipText = [this](int row, int column) {
+            return tableTooltipText(row, column);
+        };
     }
 
     // No native cue banner: SearchEdit draws its own placeholder so it
@@ -375,63 +265,6 @@ void ConnectionListDialog::OnSearchChanged()
     if (m_repo)
         refreshList(m_repo->search(m_searchText.GetString()));
     selectProfilesByName(selectedNames);
-}
-
-void ConnectionListDialog::OnItemDoubleClicked(NMHDR *notify, LRESULT *result)
-{
-    UNREFERENCED_PARAMETER(result);
-    auto *nmItem = reinterpret_cast<NMITEMACTIVATE*>(notify);
-    if (nmItem && nmItem->iItem >= 0)
-        OnConnectClicked();
-}
-
-void ConnectionListDialog::OnItemRightClicked(NMHDR *notify, LRESULT *result)
-{
-    UNREFERENCED_PARAMETER(notify);
-    *result = 0;
-
-    auto *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
-        return;
-
-    // NM_RCLICK gives no coordinates; use the message cursor position.
-    const DWORD cursorPos = GetMessagePos();
-    const CPoint screenPoint(GET_X_LPARAM(cursorPos), GET_Y_LPARAM(cursorPos));
-    CPoint clientPoint(screenPoint);
-    list->ScreenToClient(&clientPoint);
-
-    LVHITTESTINFO hit = {};
-    hit.pt = clientPoint;
-    const int item = ListView_HitTest(list->GetSafeHwnd(), &hit);
-    if (item < 0)
-        return;
-
-    // Menu actions act on the current selection; move it to the row clicked.
-    selectSingleRow(item);
-
-    enum
-    {
-        kMenuConnect = 1,
-        kMenuEdit,
-        kMenuDuplicate,
-        kMenuDelete
-    };
-    CMenu menu;
-    if (!menu.CreatePopupMenu())
-        return;
-    menu.AppendMenu(MF_STRING, kMenuConnect, L"Connect");
-    menu.AppendMenu(MF_SEPARATOR);
-    menu.AppendMenu(MF_STRING, kMenuEdit, L"Edit");
-    menu.AppendMenu(MF_STRING, kMenuDuplicate, L"Duplicate");
-    menu.AppendMenu(MF_STRING, kMenuDelete, L"Delete");
-    switch (menu.TrackPopupMenu(TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                                screenPoint.x, screenPoint.y, this)) {
-    case kMenuConnect: OnConnectClicked(); break;
-    case kMenuEdit: OnEditClicked(); break;
-    case kMenuDuplicate: OnDuplicateClicked(); break;
-    case kMenuDelete: OnDeleteClicked(); break;
-    default: break;
-    }
 }
 
 std::vector<std::wstring> ConnectionListDialog::existingNames() const
@@ -518,9 +351,8 @@ void ConnectionListDialog::OnDeleteClicked()
         m_repo->removeProfile(name);
 
     refreshList(m_repo->search(m_searchText.GetString()));
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (list && list->GetItemCount() > 0)
-        selectSingleRow(std::min(indices.front(), list->GetItemCount() - 1));
+    if (m_table.itemCount() > 0)
+        selectSingleRow(std::min(indices.front(), m_table.itemCount() - 1));
 }
 
 void ConnectionListDialog::OnConnectClicked()
@@ -574,38 +406,6 @@ void ConnectionListDialog::OnDuplicateClicked()
     selectProfilesByName(createdNames);
 }
 
-void ConnectionListDialog::OnItemChanged(NMHDR *notify, LRESULT *result)
-{
-    UNREFERENCED_PARAMETER(result);
-    // Repaint rows whose focused state flipped so the current-row marker
-    // (drawn in OnCustomDrawList) never lingers on the previous row.
-    if (notify) {
-        const auto *listView = reinterpret_cast<const NMLISTVIEW *>(notify);
-        if (listView->iItem >= 0 && (listView->uChanged & LVIF_STATE)
-            && ((listView->uOldState ^ listView->uNewState) & LVIS_FOCUSED)) {
-            if (CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST))) {
-                CRect itemRect;
-                if (list->GetItemRect(listView->iItem, &itemRect, LVIR_BOUNDS))
-                    list->InvalidateRect(itemRect, FALSE);
-            }
-        }
-    }
-    updateButtonStates();
-}
-
-void ConnectionListDialog::OnBeginDragList(NMHDR *notify, LRESULT *result)
-{
-    auto *drag = reinterpret_cast<NMLISTVIEW *>(notify);
-    if (result)
-        *result = 0;
-    if (!drag || drag->iItem < 0)
-        return;
-
-    CPoint point;
-    ::GetCursorPos(&point);
-    beginListDrag(drag->iItem, point);
-}
-
 std::vector<std::wstring> ConnectionListDialog::selectedProfileNames() const
 {
     return m_selectedProfileNames;
@@ -613,10 +413,6 @@ std::vector<std::wstring> ConnectionListDialog::selectedProfileNames() const
 
 void ConnectionListDialog::refreshList(const std::vector<Profile> &profiles)
 {
-    CListCtrl *list = static_cast<CListCtrl*>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
-        return;
-
     m_currentProfiles = profiles;
     if (m_sortColumn >= 0) {
         // View-only sort; repository order (drag/keyboard reorder)
@@ -627,32 +423,34 @@ void ConnectionListDialog::refreshList(const std::vector<Profile> &profiles)
             m_sortAscending);
     }
     m_shiftSelection = {};
-    list->SetRedraw(FALSE);
-    list->DeleteAllItems();
-
-    for (int idx = 0; idx < static_cast<int>(m_currentProfiles.size()); ++idx) {
-        const auto &p = m_currentProfiles[static_cast<std::size_t>(idx)];
-        list->InsertItem(idx, p.name.c_str());
+    std::vector<ConnectionsTableCtrl::Row> rows;
+    rows.reserve(m_currentProfiles.size());
+    for (const Profile &profile : m_currentProfiles) {
+        ConnectionsTableCtrl::Row row;
+        row.cells[kColumnName] = profile.name;
         // First enabled address (port only when non-default) plus a
         // (+N) count of further enabled fallbacks.
-        list->SetItemText(idx, kColumnAddress, profileAddressSummary(p).c_str());
-        list->SetItemText(idx, kColumnUser, p.username.c_str());
-        list->SetItemText(idx, kColumnDescription, p.description.c_str());
-        list->SetItemData(idx, static_cast<DWORD_PTR>(idx));
+        row.cells[kColumnAddress] = profileAddressSummary(profile);
+        row.cells[kColumnUser] = profile.username;
+        row.cells[kColumnDescription] = profile.description;
+        // Status dot before the name (no status column): green
+        // connected, orange connecting, gray otherwise. The exact
+        // state is the Name cell's tooltip.
+        const ConnectionSessionPhase phase =
+            connectionListPhaseForProfile(profile.name, m_sessionStates);
+        row.dotColor = Win10Theme::kStatusDisconnected;
+        if (phase == ConnectionSessionPhase::Connected)
+            row.dotColor = Win10Theme::kStatusConnected;
+        else if (phase == ConnectionSessionPhase::Connecting)
+            row.dotColor = Win10Theme::kStatusConnecting;
+        rows.push_back(std::move(row));
     }
-
-    if (list->GetItemCount() > 0 && list->GetSelectedCount() == 0) {
-        list->SetItemState(0,
-                           LVIS_SELECTED | LVIS_FOCUSED,
-                           LVIS_SELECTED | LVIS_FOCUSED);
-        list->SetSelectionMark(0);
-    }
-
-    list->SetRedraw(TRUE);
-    // Full repaint: with the Explorer theme + double buffering, a
-    // row that was below the fold during the rebuild can otherwise
-    // keep a stale half-painted cell (seen in CI screenshots).
-    list->Invalidate(FALSE);
+    m_table.setEmptyHint(m_searchText.IsEmpty()
+        ? L"No connections yet \u2014 click New to add one."
+        : L"No connections match the search.");
+    m_table.setRows(std::move(rows));
+    if (m_table.itemCount() > 0 && m_table.selectedCount() == 0)
+        selectSingleRow(0);
     // Row count changes can toggle the vertical scrollbar, which
     // would leave a blank strip (or a horizontal scrollbar) unless
     // the last column absorbs its width.
@@ -683,19 +481,13 @@ void ConnectionListDialog::updateButtonStates()
 
 Profile ConnectionListDialog::currentProfile() const
 {
-    CListCtrl *list = static_cast<CListCtrl*>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
+    const std::vector<int> indices = selectedIndices();
+    if (indices.empty())
         return {};
-
-    POSITION pos = list->GetFirstSelectedItemPosition();
-    if (!pos)
-        return {};
-
-    const int idx = list->GetNextSelectedItem(pos);
+    const int idx = indices.front();
     if (idx < 0 || idx >= static_cast<int>(m_currentProfiles.size()))
         return {};
-
-    return m_currentProfiles[idx];
+    return m_currentProfiles[static_cast<std::size_t>(idx)];
 }
 
 void ConnectionListDialog::showNameConflictMessage(const CString &name)
@@ -707,17 +499,7 @@ void ConnectionListDialog::showNameConflictMessage(const CString &name)
 
 std::vector<int> ConnectionListDialog::selectedIndices() const
 {
-    std::vector<int> indices;
-    CListCtrl *list = static_cast<CListCtrl*>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
-        return indices;
-
-    POSITION pos = list->GetFirstSelectedItemPosition();
-    while (pos) {
-        const int idx = list->GetNextSelectedItem(pos);
-        indices.push_back(idx);
-    }
-    return indices;
+    return m_table.selectedIndices();
 }
 
 void ConnectionListDialog::OnMouseMove(UINT flags, CPoint point)
@@ -746,15 +528,10 @@ void ConnectionListDialog::beginListDrag(int itemIndex, CPoint point)
 {
     if (!m_repo || itemIndex < 0 || itemIndex >= static_cast<int>(m_currentProfiles.size()))
         return;
-
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
-        return;
-
     m_draggingList = true;
     m_dragSourceIndex = itemIndex;
     m_dragInsertIndex = itemIndex;
-    m_dragImage = list->CreateDragImage(itemIndex, nullptr);
+    m_dragImage = m_table.createDragImage(itemIndex);
     if (m_dragImage) {
         m_dragImage->BeginDrag(0, CPoint(12, 12));
         m_dragImage->DragEnter(GetDesktopWindow(), point);
@@ -766,44 +543,18 @@ void ConnectionListDialog::beginListDrag(int itemIndex, CPoint point)
 
 void ConnectionListDialog::updateListDrag(CPoint screenPoint)
 {
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list || !m_draggingList)
+    if (!m_draggingList)
         return;
-
     m_dragInsertIndex = insertIndexForScreenPoint(screenPoint);
     if (m_dragImage)
         m_dragImage->DragMove(screenPoint);
     ::SetCursor(::LoadCursor(nullptr, IDC_SIZEALL));
-    list->Invalidate(FALSE);
-
-    LVINSERTMARK mark = {};
-    if (list->GetItemCount() <= 0) {
-        ListView_SetInsertMark(list->GetSafeHwnd(), &mark);
-        return;
-    }
-
-    if (m_dragInsertIndex <= 0) {
-        mark.iItem = 0;
-        mark.dwFlags = 0;
-    } else if (m_dragInsertIndex >= list->GetItemCount()) {
-        mark.iItem = list->GetItemCount() - 1;
-        mark.dwFlags = LVIM_AFTER;
-    } else {
-        mark.iItem = m_dragInsertIndex;
-        mark.dwFlags = 0;
-    }
-
-    ListView_SetInsertMark(list->GetSafeHwnd(), &mark);
+    m_table.setDragState(m_dragSourceIndex, m_dragInsertIndex);
 }
 
 void ConnectionListDialog::endListDrag(bool commit)
 {
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (list) {
-        LVINSERTMARK clearMark = {};
-        ListView_SetInsertMark(list->GetSafeHwnd(), &clearMark);
-        list->Invalidate(FALSE);
-    }
+    m_table.setDragState(-1, -1);
 
     if (m_dragImage) {
         m_dragImage->DragLeave(GetDesktopWindow());
@@ -838,204 +589,32 @@ void ConnectionListDialog::endListDrag(bool commit)
     m_dragInsertIndex = -1;
 }
 
-void ConnectionListDialog::OnCustomDrawList(NMHDR *notify, LRESULT *result)
-{
-    auto *customDraw = reinterpret_cast<NMLVCUSTOMDRAW *>(notify);
-    if (!customDraw || !result)
-        return;
-
-    *result = CDRF_DODEFAULT;
-    if (customDraw->nmcd.dwDrawStage == CDDS_PREPAINT) {
-        *result = CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
-        return;
-    }
-
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
-        return;
-    if (customDraw->nmcd.dwDrawStage == CDDS_POSTPAINT) {
-        CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
-        if (!dc)
-            return;
-        if (list->GetItemCount() == 0) {
-            // Empty-state hint in the blank area below the header.
-            CRect clientRect;
-            list->GetClientRect(&clientRect);
-            if (CHeaderCtrl *header = list->GetHeaderCtrl()) {
-                CRect headerRect;
-                header->GetWindowRect(&headerRect);
-                list->ScreenToClient(&headerRect);
-                clientRect.top = headerRect.bottom;
-            }
-            CFont *oldFont = nullptr;
-            if (CFont *font = list->GetFont())
-                oldFont = dc->SelectObject(font);
-            const int oldBkMode = dc->SetBkMode(TRANSPARENT);
-            const COLORREF oldTextColor = dc->SetTextColor(Win10Theme::kTextDisabled);
-            const bool searching = !m_searchText.IsEmpty();
-            dc->DrawTextW(searching ? L"No connections match the search."
-                                    : L"No connections yet \u2014 click New to add one.",
-                          &clientRect,
-                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            dc->SetTextColor(oldTextColor);
-            dc->SetBkMode(oldBkMode);
-            if (oldFont)
-                dc->SelectObject(oldFont);
-        }
-        if (m_draggingList)
-            drawDragInsertMarker(*dc, *list);
-        return;
-    }
-    const int itemIndex = static_cast<int>(customDraw->nmcd.dwItemSpec);
-    if (itemIndex < 0 || itemIndex >= list->GetItemCount())
-        return;
-    const UINT itemState = list->GetItemState(itemIndex, LVIS_SELECTED | LVIS_FOCUSED);
-    const bool isSelected = (itemState & LVIS_SELECTED) != 0;
-    // The current (focused) row gets a permanent marker, focus or not:
-    // Space toggles selection from the search box, and without a visible
-    // current row the toggle looks like it did nothing (the row was
-    // pre-selected, so the first Space silently deselected it).
-    const bool isCurrentRow = (itemState & LVIS_FOCUSED) != 0;
-    const bool isDragSource = m_draggingList && itemIndex == m_dragSourceIndex;
-    const COLORREF rowBackground =
-        isSelected ? Win10Theme::kBrandAccentLight : Win10Theme::kSurface;
-
-    if (customDraw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
-        // Draw the whole row ourselves and skip default painting:
-        // with the Explorer theme (kept for its flat scrollbar) the
-        // default hot-row painting erased most cells of the row
-        // under the mouse, and unfocused selection painting fought
-        // the row fill. One owner-drawn pass avoids both.
-        CDC *dc = CDC::FromHandle(customDraw->nmcd.hdc);
-        if (!dc)
-            return;
-        CRect itemRect;
-        if (!list->GetItemRect(itemIndex, &itemRect, LVIR_BOUNDS))
-            return;
-        dc->FillSolidRect(itemRect, rowBackground);
-        const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-        CFont *oldFont = nullptr;
-        if (CFont *font = list->GetFont())
-            oldFont = dc->SelectObject(font);
-        const int oldBkMode = dc->SetBkMode(TRANSPARENT);
-        for (int subItem = 0; subItem < kColumnCount; ++subItem) {
-            CRect cellRect;
-            if (!list->GetSubItemRect(itemIndex, subItem, LVIR_BOUNDS, cellRect))
-                continue;
-            CRect labelRect;
-            if (!list->GetSubItemRect(itemIndex, subItem, LVIR_LABEL, labelRect))
-                labelRect = cellRect;
-            if (subItem == kColumnName
-                && itemIndex < static_cast<int>(m_currentProfiles.size())) {
-                // Status dot before the name (no status column): green
-                // connected, orange connecting, gray otherwise. The
-                // exact state is the Name cell's tooltip.
-                const ConnectionSessionPhase phase = connectionListPhaseForProfile(
-                    m_currentProfiles[static_cast<std::size_t>(itemIndex)].name,
-                    m_sessionStates);
-                COLORREF dotColor = Win10Theme::kStatusDisconnected;
-                if (phase == ConnectionSessionPhase::Connected)
-                    dotColor = Win10Theme::kStatusConnected;
-                else if (phase == ConnectionSessionPhase::Connecting)
-                    dotColor = Win10Theme::kStatusConnecting;
-                const int dotRadius = Win10Theme::scale(5, dpi);
-                const int dotCx = cellRect.left + Win10Theme::scale(12, dpi);
-                const int dotCy = cellRect.CenterPoint().y;
-                // GDI Ellipse at ~10px lands on integer coordinates and
-                // reads as a square with nubs, not a dot. Stamp a
-                // supersampled circle blended over the row fill instead;
-                // at this size that is cheaper than GDI+ startup.
-                for (int y = dotCy - dotRadius; y < dotCy + dotRadius; ++y) {
-                    for (int x = dotCx - dotRadius; x < dotCx + dotRadius; ++x) {
-                        int coverage = 0;
-                        for (int sy = 0; sy < 4; ++sy) {
-                            for (int sx = 0; sx < 4; ++sx) {
-                                const double dx = x + (sx + 0.5) / 4.0 - dotCx;
-                                const double dy = y + (sy + 0.5) / 4.0 - dotCy;
-                                if (dx * dx + dy * dy <= dotRadius * dotRadius)
-                                    ++coverage;
-                            }
-                        }
-                        if (coverage == 0)
-                            continue;
-                        const auto blend = [coverage](int fg, int bg) {
-                            return (fg * coverage + bg * (16 - coverage)) / 16;
-                        };
-                        dc->FillSolidRect(x, y, 1, 1, RGB(
-                            blend(GetRValue(dotColor), GetRValue(rowBackground)),
-                            blend(GetGValue(dotColor), GetGValue(rowBackground)),
-                            blend(GetBValue(dotColor), GetBValue(rowBackground))));
-                    }
-                }
-                labelRect.left = dotCx + dotRadius + Win10Theme::scale(6, dpi);
-                labelRect.right = cellRect.right - Win10Theme::scale(4, dpi);
-            }
-            const CString text = list->GetItemText(itemIndex, subItem);
-            dc->SetTextColor(subItem == kColumnName
-                ? Win10Theme::kText : Win10Theme::kTextSubtle);
-            dc->DrawTextW(text.GetString(), &labelRect,
-                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-        }
-        dc->SetBkMode(oldBkMode);
-        if (oldFont)
-            dc->SelectObject(oldFont);
-        // Hairline row separator under every row.
-        CPen separator(PS_SOLID, 1, Win10Theme::kBorderSubtle);
-        CPen *oldPen = dc->SelectObject(&separator);
-        dc->MoveTo(itemRect.left, itemRect.bottom - 1);
-        dc->LineTo(itemRect.right, itemRect.bottom - 1);
-        dc->SelectObject(oldPen);
-        if (isDragSource) {
-            CBrush frameBrush(Win10Theme::kBrandAccent);
-            dc->FrameRect(itemRect, &frameBrush);
-        } else if (isCurrentRow) {
-            // Current-row marker without a four-sided border (the
-            // selected row is just the light fill): a short brand
-            // bar at the left edge, visible whether or not the row
-            // is selected, so Space toggling still shows which row
-            // it acts on.
-            CRect bar(itemRect.left, itemRect.top,
-                      itemRect.left + Win10Theme::scale(3, dpi),
-                      itemRect.bottom);
-            dc->FillSolidRect(bar, Win10Theme::kBrandAccent);
-        }
-        *result = CDRF_SKIPDEFAULT;
-        return;
-    }
-
-}
-
 int ConnectionListDialog::insertIndexForScreenPoint(CPoint screenPoint) const
 {
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list || list->GetItemCount() <= 0)
+    if (m_table.itemCount() <= 0)
         return 0;
-
     CPoint clientPoint(screenPoint);
-    list->ScreenToClient(&clientPoint);
-
-    LVHITTESTINFO hit = {};
-    hit.pt = clientPoint;
-    const int item = ListView_HitTest(list->GetSafeHwnd(), &hit);
-    if (item < 0) {
-        if (clientPoint.y < 0)
+    ::ScreenToClient(m_table.GetSafeHwnd(), &clientPoint);
+    int row = -1;
+    int column = -1;
+    m_table.hitTest(clientPoint, row, column);
+    if (row < 0) {
+        CRect firstRect;
+        if (m_table.rowRect(0, firstRect) && clientPoint.y < firstRect.top)
             return 0;
-        return list->GetItemCount();
+        return m_table.itemCount();
     }
-
     CRect itemRect;
-    list->GetItemRect(item, &itemRect, LVIR_BOUNDS);
+    m_table.rowRect(row, itemRect);
     const int topThreshold = itemRect.top + itemRect.Height() / 3;
     const int bottomThreshold = itemRect.bottom - itemRect.Height() / 3;
-
     if (m_dragSourceIndex >= 0) {
-        if (item > m_dragSourceIndex)
-            return clientPoint.y < topThreshold ? item : item + 1;
-        if (item < m_dragSourceIndex)
-            return clientPoint.y > bottomThreshold ? item + 1 : item;
+        if (row > m_dragSourceIndex)
+            return clientPoint.y < topThreshold ? row : row + 1;
+        if (row < m_dragSourceIndex)
+            return clientPoint.y > bottomThreshold ? row + 1 : row;
     }
-
-    return clientPoint.y < itemRect.CenterPoint().y ? item : item + 1;
+    return clientPoint.y < itemRect.CenterPoint().y ? row : row + 1;
 }
 
 std::size_t ConnectionListDialog::repositoryTargetIndexForVisibleInsertIndex(int insertIndex) const
@@ -1064,12 +643,8 @@ void ConnectionListDialog::OnTimer(UINT_PTR eventId)
 
 void ConnectionListDialog::applyInitialColumnWidths()
 {
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list || list->GetHeaderCtrl() == nullptr
-        || list->GetHeaderCtrl()->GetItemCount() < kColumnCount)
-        return;
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    const int available = listAvailableWidth(*list, dpi);
+    const int available = m_table.availableColumnWidth();
 
     int persisted[kColumnCount];
     bool hasPersisted = true;
@@ -1096,12 +671,12 @@ void ConnectionListDialog::applyInitialColumnWidths()
             if (col == kColumnDescription)
                 width = std::max(width, Win10Theme::scale(
                     kMinimumDescriptionWidth, dpi));
-            list->SetColumnWidth(col, width);
+            m_table.setColumnWidth(col, width);
             total += width;
         }
         if (total < available)
-            list->SetColumnWidth(kColumnDescription,
-                list->GetColumnWidth(kColumnDescription) + (available - total));
+            m_table.setColumnWidth(kColumnDescription,
+                m_table.columnWidth(kColumnDescription) + (available - total));
     } else {
         // First run (or widths saved by an older version that never
         // filled the width): scale the default proportions so the
@@ -1113,37 +688,31 @@ void ConnectionListDialog::applyInitialColumnWidths()
         for (int col = 0; col < kColumnCount - 1; ++col) {
             const int width = ::MulDiv(kDefaultColumnWidths[col],
                                        available, defaultTotal);
-            list->SetColumnWidth(col, width);
+            m_table.setColumnWidth(col, width);
             assigned += width;
         }
-        list->SetColumnWidth(kColumnDescription, available - assigned);
+        m_table.setColumnWidth(kColumnDescription, available - assigned);
     }
     m_columnsReady = true;
 }
 
 void ConnectionListDialog::fitLastColumnToWidth(bool scrollbarToggleOnly)
 {
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
-        return;
     const UINT dpi = Win10Theme::dpiForWindow(GetSafeHwnd());
-    const int available = listAvailableWidth(*list, dpi);
+    const int available = m_table.availableColumnWidth();
     int total = 0;
     for (int col = 0; col < kColumnCount; ++col)
-        total += list->GetColumnWidth(col);
+        total += m_table.columnWidth(col);
     const int delta = available - total;
     if (delta == 0)
         return;
-    // On refresh only absorb scrollbar-sized deltas; anything larger
-    // is the user having dragged a column, which stands until the
-    // dialog itself resizes.
     if (scrollbarToggleOnly
         && std::abs(delta) > ::GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) + 2)
         return;
-    const int descriptionWidth = list->GetColumnWidth(kColumnDescription) + delta;
+    const int descriptionWidth = m_table.columnWidth(kColumnDescription) + delta;
     const int minimum = Win10Theme::scale(kMinimumDescriptionWidth, dpi);
     if (descriptionWidth >= minimum)
-        list->SetColumnWidth(kColumnDescription, descriptionWidth);
+        m_table.setColumnWidth(kColumnDescription, descriptionWidth);
 }
 
 void ConnectionListDialog::OnSize(UINT type, int cx, int cy)
@@ -1159,12 +728,10 @@ void ConnectionListDialog::OnDestroy()
 {
     KillTimer(kStatusTimerId);
     if (CWinApp *app = AfxGetApp()) {
-        if (CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST))) {
-            for (int col = 0; col < kColumnCount; ++col) {
-                CString key;
-                key.Format(L"ColV2_%d", col);
-                app->WriteProfileInt(L"Connections", key, list->GetColumnWidth(col));
-            }
+        for (int col = 0; col < kColumnCount; ++col) {
+            CString key;
+            key.Format(L"ColV2_%d", col);
+            app->WriteProfileInt(L"Connections", key, m_table.columnWidth(col));
         }
     }
     CDialogEx::OnDestroy();
@@ -1172,118 +739,89 @@ void ConnectionListDialog::OnDestroy()
 
 void ConnectionListDialog::refreshStatusDots(const std::vector<ConnectionSessionState> &previous)
 {
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
-        return;
-
-    const int count = std::min(list->GetItemCount(),
+    const int count = std::min(m_table.itemCount(),
                                static_cast<int>(m_currentProfiles.size()));
     for (int i = 0; i < count; ++i) {
         const auto &name = m_currentProfiles[static_cast<std::size_t>(i)].name;
-        if (connectionListPhaseForProfile(name, m_sessionStates)
-            != connectionListPhaseForProfile(name, previous)) {
-            CRect itemRect;
-            if (list->GetItemRect(i, &itemRect, LVIR_BOUNDS))
-                list->InvalidateRect(itemRect, FALSE);
+        const ConnectionSessionPhase phase =
+            connectionListPhaseForProfile(name, m_sessionStates);
+        if (phase != connectionListPhaseForProfile(name, previous)) {
+            COLORREF dotColor = Win10Theme::kStatusDisconnected;
+            if (phase == ConnectionSessionPhase::Connected)
+                dotColor = Win10Theme::kStatusConnected;
+            else if (phase == ConnectionSessionPhase::Connecting)
+                dotColor = Win10Theme::kStatusConnecting;
+            m_table.setRowDotColor(i, dotColor);
         }
     }
     updateButtonStates();
 }
 
-void ConnectionListDialog::OnColumnClicked(NMHDR *notify, LRESULT *result)
+void ConnectionListDialog::onTableColumnClicked(int column)
 {
-    *result = 0;
-    const auto *listView = reinterpret_cast<const NMLISTVIEW *>(notify);
-    if (!listView || listView->iSubItem < 0 || listView->iSubItem >= kColumnCount)
+    if (column < 0 || column >= kColumnCount)
         return;
-    if (m_sortColumn == listView->iSubItem)
+    if (m_sortColumn == column)
         m_sortAscending = !m_sortAscending;
     else {
-        m_sortColumn = listView->iSubItem;
+        m_sortColumn = column;
         m_sortAscending = true;
     }
-    m_listHeader.setSortIndicator(m_sortColumn, m_sortAscending);
+    m_table.setSortIndicator(m_sortColumn, m_sortAscending);
     const std::vector<std::wstring> selectedNames = visibleSelectedNames();
     if (m_repo)
         refreshList(m_repo->search(m_searchText.GetString()));
     selectProfilesByName(selectedNames);
 }
 
-void ConnectionListDialog::OnGetInfoTip(NMHDR *notify, LRESULT *result)
+std::wstring ConnectionListDialog::tableTooltipText(int row, int column) const
 {
-    *result = 0;
-    auto *infoTip = reinterpret_cast<NMLVGETINFOTIPW *>(notify);
-    if (!infoTip || !infoTip->pszText || infoTip->cchTextMax <= 0
-        || infoTip->iItem < 0
-        || infoTip->iItem >= static_cast<int>(m_currentProfiles.size()))
-        return;
-    const Profile &profile =
-        m_currentProfiles[static_cast<std::size_t>(infoTip->iItem)];
-    std::wstring tip;
-    switch (infoTip->iSubItem) {
+    if (row < 0 || row >= static_cast<int>(m_currentProfiles.size()))
+        return {};
+    const Profile &profile = m_currentProfiles[static_cast<std::size_t>(row)];
+    switch (column) {
     case kColumnName: {
-        // The dot's exact state.
-        tip = connectionListStatusText(profile.name, m_sessionStates);
-        if (tip.empty())
-            tip = L"Disconnected";
-        break;
+        std::wstring tip = connectionListStatusText(profile.name, m_sessionStates);
+        return tip.empty() ? L"Disconnected" : tip;
     }
-    case kColumnAddress:
-        // Every address line in try order, disabled keeping '#'.
+    case kColumnAddress: {
+        std::wstring tip;
         for (const std::wstring &line : profileAddressLines(profile)) {
             if (!tip.empty())
                 tip += L"\r\n";
             tip += line;
         }
-        break;
-    case kColumnUser:
-        tip = profile.username;
-        break;
-    case kColumnDescription:
-        tip = profile.description;
-        break;
-    default:
-        break;
+        return tip;
     }
-    wcsncpy_s(infoTip->pszText, static_cast<std::size_t>(infoTip->cchTextMax),
-              tip.c_str(), _TRUNCATE);
+    case kColumnUser:
+        return profile.username;
+    case kColumnDescription:
+        return profile.description;
+    default:
+        return {};
+    }
 }
 
 void ConnectionListDialog::selectProfilesByName(const std::vector<std::wstring> &names)
 {
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
-        return;
-
     const std::vector<int> rows = retainedSelectionRowsForProfiles(m_currentProfiles, names);
     if (rows.empty())
         return;
-
-    for (int i = 0; i < list->GetItemCount(); ++i)
-        list->SetItemState(i, 0, LVIS_SELECTED | LVIS_FOCUSED);
-
+    m_table.clearSelection();
     for (int row : rows)
-        list->SetItemState(row, LVIS_SELECTED, LVIS_SELECTED);
-    list->SetItemState(rows.back(), LVIS_FOCUSED, LVIS_FOCUSED);
-    list->SetSelectionMark(rows.back());
-    list->EnsureVisible(rows.back(), FALSE);
+        m_table.setSelected(row, true);
+    m_table.setCurrentRow(rows.back());
+    m_table.setSelectionMark(rows.back());
+    m_table.ensureVisible(rows.back());
     updateButtonStates();
 }
 
 void ConnectionListDialog::selectSingleRow(int row)
 {
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list || row < 0 || row >= list->GetItemCount())
+    if (row < 0 || row >= m_table.itemCount())
         return;
-
-    for (int i = 0; i < list->GetItemCount(); ++i)
-        list->SetItemState(i, 0, LVIS_SELECTED | LVIS_FOCUSED);
-
-    list->SetItemState(row,
-                       LVIS_SELECTED | LVIS_FOCUSED,
-                       LVIS_SELECTED | LVIS_FOCUSED);
-    list->SetSelectionMark(row);
-    list->EnsureVisible(row, FALSE);
+    m_table.selectOnlyRow(row);
+    m_table.ensureVisible(row);
     updateButtonStates();
 }
 
@@ -1333,62 +871,26 @@ std::vector<std::wstring> ConnectionListDialog::visibleSelectedNames() const
     return names;
 }
 
-void ConnectionListDialog::drawDragInsertMarker(CDC &dc, CListCtrl &list) const
+int ConnectionListDialog::currentRowIndex() const
 {
-    if (m_dragInsertIndex < 0)
-        return;
-
-    CRect clientRect;
-    list.GetClientRect(&clientRect);
-    if (clientRect.IsRectEmpty())
-        return;
-
-    int y = clientRect.top + 2;
-    const int itemCount = list.GetItemCount();
-    if (itemCount > 0) {
-        if (m_dragInsertIndex <= 0) {
-            CRect itemRect;
-            list.GetItemRect(0, &itemRect, LVIR_BOUNDS);
-            y = itemRect.top + 1;
-        } else if (m_dragInsertIndex >= itemCount) {
-            CRect itemRect;
-            list.GetItemRect(itemCount - 1, &itemRect, LVIR_BOUNDS);
-            y = itemRect.bottom - 1;
-        } else {
-            CRect itemRect;
-            list.GetItemRect(m_dragInsertIndex, &itemRect, LVIR_BOUNDS);
-            y = itemRect.top;
-        }
-    }
-
-    const COLORREF markerColor = Win10Theme::kBrandAccent;
-    CBrush brush(markerColor);
-    CRect lineRect(clientRect.left, y - 1, clientRect.right, y + 2);
-    dc.FillRect(&lineRect, &brush);
-}
-
-int ConnectionListDialog::currentRowIndex(CListCtrl &list) const
-{
-    int currentIndex = list.GetNextItem(-1, LVNI_FOCUSED);
+    int currentIndex = m_table.currentRow();
     if (currentIndex < 0)
-        currentIndex = list.GetSelectionMark();
+        currentIndex = m_table.selectionMark();
     if (currentIndex < 0) {
-        POSITION pos = list.GetFirstSelectedItemPosition();
-        if (pos)
-            currentIndex = list.GetNextSelectedItem(pos);
+        const std::vector<int> indices = selectedIndices();
+        if (!indices.empty())
+            currentIndex = indices.front();
     }
     return currentIndex;
 }
 
-void ConnectionListDialog::setCurrentRowOnly(CListCtrl &list, int row)
+void ConnectionListDialog::setCurrentRowOnly(int row)
 {
-    // Focused state and selection mark move; LVIS_SELECTED is untouched,
+    // Current row and selection mark move; selection is untouched,
     // so a Space-built multi-selection survives Ctrl+Up/Down.
-    for (int i = 0; i < list.GetItemCount(); ++i)
-        list.SetItemState(i, 0, LVIS_FOCUSED);
-    list.SetItemState(row, LVIS_FOCUSED, LVIS_FOCUSED);
-    list.SetSelectionMark(row);
-    list.EnsureVisible(row, FALSE);
+    m_table.setCurrentRow(row);
+    m_table.setSelectionMark(row);
+    m_table.ensureVisible(row);
 }
 
 bool ConnectionListDialog::moveCurrentSelectionBy(int delta)
@@ -1396,12 +898,11 @@ bool ConnectionListDialog::moveCurrentSelectionBy(int delta)
     if (delta == 0)
         return false;
 
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list || list->GetItemCount() <= 0)
+    if (m_table.itemCount() <= 0)
         return false;
 
     const std::optional<int> targetIndex = targetSelectionIndex(
-        currentRowIndex(*list), static_cast<int>(m_currentProfiles.size()), delta);
+        currentRowIndex(), static_cast<int>(m_currentProfiles.size()), delta);
     if (!targetIndex.has_value())
         return false;
 
@@ -1411,22 +912,10 @@ bool ConnectionListDialog::moveCurrentSelectionBy(int delta)
 
 void ConnectionListDialog::toggleCurrentRowSelection()
 {
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
-        return;
-
-    const int currentIndex = list->GetNextItem(-1, LVNI_FOCUSED);
+    const int currentIndex = m_table.currentRow();
     if (currentIndex < 0)
         return;
-
-    const bool selected = (list->GetItemState(currentIndex, LVIS_SELECTED) & LVIS_SELECTED) != 0;
-    // SetItemState sends LVN_ITEMCHANGED, which refreshes button states
-    // via OnItemChanged; update explicitly as well so the state is right
-    // even if the notification is coalesced.
-    list->SetItemState(currentIndex, selected ? 0 : LVIS_SELECTED, LVIS_SELECTED);
-    CRect itemRect;
-    if (list->GetItemRect(currentIndex, &itemRect, LVIR_BOUNDS))
-        list->InvalidateRect(itemRect, FALSE);
+    m_table.setSelected(currentIndex, !m_table.isSelected(currentIndex));
     updateButtonStates();
 }
 
@@ -1462,13 +951,9 @@ bool ConnectionListDialog::handleListKey(ConnectionListKey key,
     if (action == ConnectionListKeyAction::None)
         return false;
 
-    CListCtrl *list = static_cast<CListCtrl *>(GetDlgItem(IDC_CONNECTION_LIST));
-    if (!list)
-        return true;
-
-    const int itemCount = list->GetItemCount();
-    const int currentRow = currentRowIndex(*list);
-    const int pageSize = std::max(1, list->GetCountPerPage());
+    const int itemCount = m_table.itemCount();
+    const int currentRow = currentRowIndex();
+    const int pageSize = m_table.countPerPage();
 
     // Target row for navigation actions. Up/Down single-select keeps
     // the old no-clamp behavior (at the edge nothing changes, including
@@ -1494,25 +979,24 @@ bool ConnectionListDialog::handleListKey(ConnectionListKey key,
         break;
     case ConnectionListKeyAction::MoveCurrentOnly:
         if (targetRow >= 0 && targetRow < itemCount)
-            setCurrentRowOnly(*list, targetRow);
+            setCurrentRowOnly(targetRow);
         break;
     case ConnectionListKeyAction::ExtendSelection: {
         const auto result =
             extendConnectionListSelection(m_shiftSelection, currentRow, itemCount, targetRow);
         if (result.has_value()) {
             m_shiftSelection = result->state;
-            for (int i = 0; i < itemCount; ++i)
-                list->SetItemState(i, 0, LVIS_SELECTED);
+            m_table.clearSelection();
             for (int row : result->selectedRows)
-                list->SetItemState(row, LVIS_SELECTED, LVIS_SELECTED);
-            setCurrentRowOnly(*list, result->targetRow);
+                m_table.setSelected(row, true);
+            setCurrentRowOnly(result->targetRow);
             updateButtonStates();
         }
         break;
     }
     case ConnectionListKeyAction::SelectAllVisible:
         for (int i = 0; i < itemCount; ++i)
-            list->SetItemState(i, LVIS_SELECTED, LVIS_SELECTED);
+            m_table.setSelected(i, true);
         updateButtonStates();
         break;
     case ConnectionListKeyAction::ReorderProfile: {
