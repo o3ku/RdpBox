@@ -2,6 +2,8 @@
 
 #include "qtui/QtRdpKeyboardInput.h"
 #include "common/rdp/FreeRdpProcessNative.h"
+#include "common/rdp/FrameBufferMemory.h"
+#include "common/rdp/FrameRetentionPolicy.h"
 #include "common/rdp/RdpCursorClassifier.h"
 #include "common/rdp/RdpFrameDirtyCopy.h"
 #include "common/rdp/RdpInputEventUtil.h"
@@ -294,8 +296,18 @@ bool QtRdpSessionWidget::event(QEvent *event)
     // release, but a deactivated or hidden window is never told about it, and
     // the remote button would stay pressed.
     if (event) {
-        if (m_process && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
-            m_process->setFrameVisible(event->type() == QEvent::Show);
+        if (m_process && (event->type() == QEvent::Show || event->type() == QEvent::Hide)) {
+            const bool visible = event->type() == QEvent::Show;
+            m_process->setFrameVisible(visible);
+            // A hidden live tab must not pin a full-size displayed frame;
+            // the restore snapshot repaints it on return. A finished
+            // session's frame is the disconnected backdrop and stays.
+            const bool sessionLive = m_process->state() == FreeRdpProcess::State::Running
+                || m_process->state() == FreeRdpProcess::State::Starting;
+            if (rdp::session_view::frameRetentionOnVisibilityChange(visible, sessionLive)
+                == rdp::session_view::FrameRetention::ReleaseDisplayedFrame)
+                FrameBufferMemory::release(m_frame);
+        }
         switch (event->type()) {
         case QEvent::UngrabMouse:
         case QEvent::WindowDeactivate:

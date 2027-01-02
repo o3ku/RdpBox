@@ -51,7 +51,9 @@ struct RdpCursorLifecycleTestAccess
             view.ShowWindow(SW_HIDE);
             std::fill(pixels.begin(), pixels.end(), 0x55);
             view.m_process->writeFrameFromContext(&context);
-            assert(frameWakes == 0 && view.m_cachedFrame.pixels.front() == 0xFF);
+            // A hidden live tab pins no displayed frame (issue #34 item 8).
+            assert(frameWakes == 0 && view.m_cachedFrame.empty()
+                   && view.m_cachedFrame.pixels.capacity() == 0);
             view.ShowWindow(SW_SHOWNOACTIVATE);
             // A tiny first delta after showing must also restore the rest of the primary.
             const RECT dirty = {0, 0, 1, 1};
@@ -109,6 +111,11 @@ struct RdpCursorLifecycleTestAccess
             assert(view.m_cachedFrame.pixels.data() == storage);
             view.stopProcess(true);
             assert(!view.m_process && view.m_cachedFrame.pixels == displayed);
+            // The disconnected pane's backdrop survives tab switches.
+            view.ShowWindow(SW_HIDE);
+            assert(view.m_cachedFrame.pixels == displayed);
+            view.ShowWindow(SW_SHOWNOACTIVATE);
+            assert(view.m_cachedFrame.pixels == displayed);
             view.RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
             HDC dc = ::GetDC(view.GetSafeHwnd());
             assert(dc);

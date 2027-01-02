@@ -134,12 +134,24 @@ struct RdpCursorLifecycleTestAccess
         assert(widget.m_frameWakeup->request()); // no frame wake queued while hidden
         assert(widget.m_frameWakeup->beginProcessing());
         widget.consumeFrame();
-        assert(widget.m_frameGeneration == beforeHide && widget.m_frame.pixels.front() == 0xFF);
+        // A hidden live tab pins no displayed frame (issue #34 item 8);
+        // only the GDI primary in this fixture still holds the pixels.
+        assert(widget.m_frameGeneration == beforeHide && widget.m_frame.empty()
+               && widget.m_frame.pixels.capacity() == 0);
         widget.show();
         // No network worker in this fixture: replay the local primary as the worker would.
         widget.m_process->writeFrameFromContext(&context, nullptr, 0, true);
         QApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
         assert(widget.m_frameGeneration == beforeHide + 1000 && widget.m_frame.pixels.front() == 0x44);
+        // Static desktop: hide and return with no paint in between. The
+        // restore snapshot of the already-presented generation must still
+        // be consumed, not discarded as already seen.
+        widget.hide();
+        assert(widget.m_frame.empty() && widget.m_frame.pixels.capacity() == 0);
+        widget.show();
+        widget.m_process->writeFrameFromContext(&context, nullptr, 0, true);
+        QApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+        assert(widget.m_frameGeneration == beforeHide + 1001 && widget.m_frame.pixels.front() == 0x44);
         std::fill(pixels.begin(), pixels.end(), 0xFF);
         widget.m_process->writeFrameFromContext(&context);
         QApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
@@ -193,6 +205,12 @@ struct RdpCursorLifecycleTestAccess
         widget.render(&rendered);
         assert(rendered.pixelColor(0, 0) == QColor(Qt::white));
         widget.stopProcess(true);
+        assert(widget.m_frame.pixels == shown);
+        // The disconnected pane's backdrop survives tab switches.
+        widget.hide();
+        assert(widget.m_frame.pixels == shown);
+        widget.show();
+        QApplication::processEvents();
         assert(widget.m_frame.pixels == shown);
         // A fresh binding does not revive an old queued wake or frozen process.
         const auto oldWake = widget.m_frameWakeup;
