@@ -140,6 +140,7 @@ private:
     void syncMouseModifiers(UINT mouseFlags);
     RdpKeyboardPhysicalState currentKeyboardPhysicalState() const;
     SizeI currentViewSize() const;
+    int desktopScalePercent() const;
     void releaseCursorHandle();
     void drawOverlay(CDC &dc, const CRect &rect);
     void flushPendingMouseMove();
@@ -163,6 +164,8 @@ private:
     std::function<void()> m_connectedCallback;
     RdpSessionKeyboardState m_keyboardState;
     RdpResizeBurstTracker m_resizeBurstTracker;
+    // Scale last sent with start/resize; see QtRdpSessionWidget.
+    int m_lastSentScalePercent = 0;
     RdpResolutionRecovery m_resolutionRecovery;
     RdpResumeRecovery m_resumeRecovery;
     Profile m_profile;

@@ -319,6 +319,16 @@ target_include_directories(FrameRetentionPolicyTests PRIVATE
 
 add_test(NAME FrameRetentionPolicyTests COMMAND FrameRetentionPolicyTests)
 
+add_executable(RdpDisplayScaleTests
+    rdp/RdpDisplayScaleTests.cpp
+)
+
+target_include_directories(RdpDisplayScaleTests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+add_test(NAME RdpDisplayScaleTests COMMAND RdpDisplayScaleTests)
+
 add_executable(RdpInputModifiersTests
     rdp/RdpInputModifiersTests.cpp
 )

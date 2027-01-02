@@ -132,6 +132,7 @@ set(RDPBOX_COMMON_SOURCES
     common/rdp/RdpClipboardBridge.h
     common/rdp/RdpClipboardBridge.cpp
     common/rdp/RdpCursorClassifier.h
+    common/rdp/RdpDisplayScale.h
     common/rdp/RdpCursorClassifier.cpp
     common/rdp/RdpPointerAlpha.h
     common/rdp/RdpPointerAlpha.cpp

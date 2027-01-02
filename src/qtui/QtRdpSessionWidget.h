@@ -14,6 +14,7 @@
 #include "common/rdp/RdpResolutionRecovery.h"
 
 #include <QPixmap>
+#include <QPointer>
 #include <QWidget>
 
 #include <chrono>
@@ -23,6 +24,7 @@
 
 class QLabel;
 class QTimer;
+class QWindow;
 
 class QtRdpSessionWidget : public QWidget, public rdp::session_view_input::RdpSystemKeyTarget
 {
@@ -99,10 +101,15 @@ private:
     void handleResizeTimer();
     void flushPendingMouseMove();
     void handleMouseMoveTimer();
+    // Logical (device-independent) size; only for mapping frame damage
+    // back to widget coordinates.
     SizeI viewSize() const;
-    // viewSize() for anything that is reported on behalf of the session
-    // (pointer, resize): zero while the pane is not laid out.
+    // Physical size for anything reported on behalf of the session
+    // (desktop size, pointer mapping): the remote desktop is sized in
+    // physical pixels and scaled by desktopScalePercent(). Zero while
+    // the pane is not laid out.
     SizeI reportedViewSize() const;
+    int desktopScalePercent() const;
     PointI pointFromMouseEvent(const QMouseEvent *event) const;
     unsigned int mouseFlagsFromEvent(const QMouseEvent *event) const;
     void syncMouseModifiers(unsigned int mouseFlags);
@@ -130,6 +137,11 @@ private:
     RdpKeyboardInputRouter m_keyboardRouter;
     RdpSessionMouseState m_mouseState;
     RdpResizeBurstTracker m_resizeBurstTracker;
+    // Scale last sent with start/resize; a change alone (dragging to a
+    // different-DPI monitor at the same physical size) must re-send the
+    // monitor layout, which the size-only burst tracker would suppress.
+    int m_lastSentScalePercent = 0;
+    QPointer<QWindow> m_screenChangeWindow;
     RdpResolutionRecovery m_resolutionRecovery;
     QTimer *m_mouseMoveTimer = nullptr;
     QTimer *m_resizeTimer = nullptr;

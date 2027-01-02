@@ -79,7 +79,8 @@ public:
                int width = 0,
                int height = 0,
                int connectTimeoutMs = 15000,
-               bool consoleSession = false);
+               bool consoleSession = false,
+               int desktopScalePercent = 100);
     void stop();
 
     // UI thread only. Retire a closed tab after disconnecting its callbacks;
@@ -118,7 +119,9 @@ public:
     void sendMouseMove(PointI pos, SizeI viewSize);
     void sendMouseButton(MouseButton button, bool down, PointI pos, SizeI viewSize);
     void sendWheel(PointI angleDelta, PointI pos, SizeI viewSize);
-    void requestResize(SizeI size);
+    // size is physical pixels; desktopScalePercent is the local monitor
+    // scale (125 for a 125% display) sent with the monitor layout.
+    void requestResize(SizeI size, int desktopScalePercent = 100);
     void requestRefresh();
 
     ConnectionInfo connectionInfo() const;

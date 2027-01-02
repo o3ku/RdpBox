@@ -2,6 +2,7 @@
 
 #include "common/rdp/FrameBufferMemory.h"
 #include "common/rdp/RdpCursorClassifier.h"
+#include "common/rdp/RdpDisplayScale.h"
 #include "common/rdp/RdpKeyboardPhysicalProbing.h"
 #include "mfcui/session/RdpFocusNotification.h"
 #include "mfcui/session/RdpProcessEventQueueBehavior.h"
@@ -195,7 +196,8 @@ void CRdpSessionView::flushPendingResize()
     m_hasPendingResize = false;
     m_resizeBurstTracker.reset();
     beginResolutionUpdate();
-    m_process->requestResize(m_pendingResize);
+    m_lastSentScalePercent = desktopScalePercent();
+    m_process->requestResize(m_pendingResize, m_lastSentScalePercent);
 }
 
 void CRdpSessionView::handleHostResume(bool autoReconnect)
@@ -322,6 +324,7 @@ void CRdpSessionView::startProcess()
     SetTimer(kConnectElapsedTimerId, 1000, nullptr);
 
     const SizeI viewSize = currentViewSize();
+    m_lastSentScalePercent = desktopScalePercent();
     m_process->setFrameVisible((GetStyle() & WS_VISIBLE) != 0);
     m_process->start(candidate->host,
                      candidate->port,
@@ -330,7 +333,8 @@ void CRdpSessionView::startProcess()
                      viewSize.width,
                      viewSize.height,
                      m_sequence.currentConnectTimeoutMs(),
-                     m_sequence.settings().consoleSession);
+                     m_sequence.settings().consoleSession,
+                     m_lastSentScalePercent);
 }
 
 // All candidates failed: the overlay keeps the per-address errors and gains the
@@ -623,9 +627,16 @@ void CRdpSessionView::syncRecoveryTimer()
 
 SizeI CRdpSessionView::currentViewSize() const
 {
+    // PerMonitorV2: the client rect is already physical pixels.
     CRect rect;
     GetClientRect(&rect);
     return rdp::session_view::normalizedViewSize(rect.Width(), rect.Height());
+}
+
+int CRdpSessionView::desktopScalePercent() const
+{
+    return rdp::display_scale::scalePercentForDpi(
+        static_cast<int>(Win10Theme::dpiForWindow(GetSafeHwnd())));
 }
 
 void CRdpSessionView::releaseCursorHandle()
@@ -676,6 +687,8 @@ void CRdpSessionView::OnSize(UINT type, int cx, int cy)
         return;
     }
 
+    if (m_lastSentScalePercent != 0 && desktopScalePercent() != m_lastSentScalePercent)
+        m_resizeBurstTracker.reset(); // scale-only change still re-sends
     if (m_resizeBurstTracker.onResize(size))
         SetTimer(kResizeTimerId, 200, nullptr); // trailing debounce: WM_TIMER sends
 
@@ -743,7 +756,8 @@ void CRdpSessionView::OnTimer(UINT_PTR timerId)
     SizeI requested{};
     if (m_resizeBurstTracker.onTimeout(currentViewSize(), requested)) {
         beginResolutionUpdate();
-        m_process->requestResize(requested);
+        m_lastSentScalePercent = desktopScalePercent();
+        m_process->requestResize(requested, m_lastSentScalePercent);
         return;
     }
 

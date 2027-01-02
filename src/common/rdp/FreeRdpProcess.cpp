@@ -3,6 +3,7 @@
 #include "common/Win32String.h"
 #include "common/rdp/FrameBufferMemory.h"
 #include "common/rdp/FrameRetentionPolicy.h"
+#include "common/rdp/RdpDisplayScale.h"
 #include "common/rdp/RdpFrameDelivery.h"
 #include "common/rdp/RdpWorkerWakeup.h"
 #include "common/rdp/RdpFrameDirtyCopy.h"
@@ -320,7 +321,8 @@ void FreeRdpProcess::start(const std::wstring &host,
                            int width,
                            int height,
                            int connectTimeoutMs,
-                           bool consoleSession)
+                           bool consoleSession,
+                           int desktopScalePercent)
 {
     stop();
 
@@ -356,6 +358,8 @@ void FreeRdpProcess::start(const std::wstring &host,
     const std::string usernameUtf8 = utf8FromWide(username);
     const std::string passwordUtf8 = utf8FromWide(password);
     const UINT32 serverPort = static_cast<UINT32>(std::clamp(port, 1, 65535));
+    const rdp::display_scale::DisplayScaleFactors scaleFactors =
+        rdp::display_scale::displayScaleFactors(desktopScalePercent);
 
     const bool configured =
         freerdp_settings_set_string(settings, FreeRDP_ServerHostname, hostUtf8.c_str()) &&
@@ -364,6 +368,10 @@ void FreeRdpProcess::start(const std::wstring &host,
         freerdp_settings_set_string(settings, FreeRDP_Password, passwordUtf8.c_str()) &&
         freerdp_settings_set_uint32(settings, FreeRDP_DesktopWidth, desktopWidth) &&
         freerdp_settings_set_uint32(settings, FreeRDP_DesktopHeight, desktopHeight) &&
+        freerdp_settings_set_uint32(settings, FreeRDP_DesktopScaleFactor,
+                                    static_cast<UINT32>(scaleFactors.desktopPercent)) &&
+        freerdp_settings_set_uint32(settings, FreeRDP_DeviceScaleFactor,
+                                    static_cast<UINT32>(scaleFactors.devicePercent)) &&
         freerdp_settings_set_uint32(settings, FreeRDP_ColorDepth, 32) &&
         // Deliberate posture: server certificates are not verified and there
         // is no prompt. RdpBox targets known hosts on trusted networks; a
@@ -454,9 +462,10 @@ void FreeRdpProcess::start(const std::wstring &host,
 
     {
         char summary[256] = {};
-        std::snprintf(summary, sizeof(summary), "session start %s:%u desktop=%ux%u",
+        std::snprintf(summary, sizeof(summary), "session start %s:%u desktop=%ux%u scale=%d%%",
                       hostUtf8.c_str(), static_cast<unsigned>(serverPort),
-                      static_cast<unsigned>(desktopWidth), static_cast<unsigned>(desktopHeight));
+                      static_cast<unsigned>(desktopWidth), static_cast<unsigned>(desktopHeight),
+                      scaleFactors.desktopPercent);
         sessionLog(summary);
     }
 }
@@ -1094,12 +1103,12 @@ void FreeRdpProcess::sendWheel(PointI angleDelta, PointI pos, SizeI viewSize)
     });
 }
 
-void FreeRdpProcess::requestResize(SizeI size)
+void FreeRdpProcess::requestResize(SizeI size, int desktopScalePercent)
 {
     if (size.width <= 0 || size.height <= 0)
         return;
 
-    submit([size](void *rawContext, FreeRdpBackend &) {
+    submit([size, desktopScalePercent](void *rawContext, FreeRdpBackend &) {
         auto *context = static_cast<rdpContext *>(rawContext);
         const SizeI clamped = rdp::session_view::clampedDesktopSize(size);
 
@@ -1114,10 +1123,20 @@ void FreeRdpProcess::requestResize(SizeI size)
         layout.Width = static_cast<UINT32>((clamped.width + 3) & ~3);
         layout.Height = static_cast<UINT32>(clamped.height);
         layout.Orientation = ORIENTATION_LANDSCAPE;
-        layout.DesktopScaleFactor = 100;
-        layout.DeviceScaleFactor = 100;
-        layout.PhysicalWidth = layout.Width;
-        layout.PhysicalHeight = layout.Height;
+        const rdp::display_scale::DisplayScaleFactors scaleFactors =
+            rdp::display_scale::displayScaleFactors(desktopScalePercent);
+        layout.DesktopScaleFactor = static_cast<UINT32>(scaleFactors.desktopPercent);
+        layout.DeviceScaleFactor = static_cast<UINT32>(scaleFactors.devicePercent);
+        // Physical size is in millimetres; 0 means unknown. (It previously
+        // carried the pixel size, which claimed a metres-wide monitor.)
+        layout.PhysicalWidth = 0;
+        layout.PhysicalHeight = 0;
+        if (context->settings) {
+            freerdp_settings_set_uint32(context->settings, FreeRDP_DesktopScaleFactor,
+                                        layout.DesktopScaleFactor);
+            freerdp_settings_set_uint32(context->settings, FreeRDP_DeviceScaleFactor,
+                                        layout.DeviceScaleFactor);
+        }
 
         nativeContext->disp->SendMonitorLayout(nativeContext->disp, 1, &layout);
     });

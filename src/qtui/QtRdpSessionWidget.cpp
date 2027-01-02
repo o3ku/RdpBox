@@ -5,6 +5,7 @@
 #include "common/rdp/FrameBufferMemory.h"
 #include "common/rdp/FrameRetentionPolicy.h"
 #include "common/rdp/RdpCursorClassifier.h"
+#include "common/rdp/RdpDisplayScale.h"
 #include "common/rdp/RdpFrameDirtyCopy.h"
 #include "common/rdp/RdpInputEventUtil.h"
 #include "common/rdp/RdpInputModifiers.h"
@@ -26,6 +27,7 @@
 #include <QApplication>
 
 #include <QWheelEvent>
+#include <QWindow>
 
 #include <algorithm>
 
@@ -222,7 +224,8 @@ const rdp::ConnectCandidate *QtRdpSessionWidget::prepareCandidate()
 
 void QtRdpSessionWidget::startCandidate(const rdp::ConnectCandidate &candidate)
 {
-    const SizeI size = viewSize();
+    const SizeI size = reportedViewSize();
+    m_lastSentScalePercent = desktopScalePercent();
     m_process->setFrameVisible(isVisible());
     m_process->start(candidate.host,
                      candidate.port,
@@ -231,7 +234,8 @@ void QtRdpSessionWidget::startCandidate(const rdp::ConnectCandidate &candidate)
                      size.width,
                      size.height,
                      m_sequence.currentConnectTimeoutMs(),
-                     m_sequence.settings().consoleSession);
+                     m_sequence.settings().consoleSession,
+                     m_lastSentScalePercent);
 }
 
 void QtRdpSessionWidget::reconnect()
@@ -307,6 +311,14 @@ bool QtRdpSessionWidget::event(QEvent *event)
             if (rdp::session_view::frameRetentionOnVisibilityChange(visible, sessionLive)
                 == rdp::session_view::FrameRetention::ReleaseDisplayedFrame)
                 FrameBufferMemory::release(m_frame);
+        }
+        if (event->type() == QEvent::Show && windowHandle()
+            && m_screenChangeWindow != windowHandle()) {
+            // Moving to a different-DPI monitor may not resize the pane
+            // logically; the scale change still has to reach the session.
+            m_screenChangeWindow = windowHandle();
+            connect(windowHandle(), &QWindow::screenChanged, this,
+                    [this](QScreen *) { requestResize(); });
         }
         switch (event->type()) {
         case QEvent::UngrabMouse:
@@ -461,7 +473,9 @@ void QtRdpSessionWidget::wheelEvent(QWheelEvent *event)
 
     flushPendingMouseMove();
     const QPoint position = event->position().toPoint();
-    m_mouseState.notePointerPosition(PointI{position.x(), position.y()});
+    const PointI physical = rdp::display_scale::physicalPointForLogical(
+        PointI{position.x(), position.y()}, devicePixelRatioF());
+    m_mouseState.notePointerPosition(physical);
     unsigned int mouseFlags = ModifierNone;
     if ((event->modifiers() & Qt::ControlModifier) != 0)
         mouseFlags |= MK_CONTROL;
@@ -469,9 +483,7 @@ void QtRdpSessionWidget::wheelEvent(QWheelEvent *event)
         mouseFlags |= MK_SHIFT;
     syncMouseModifiers(mouseFlags);
     const QPoint delta = event->angleDelta();
-    m_process->sendWheel(PointI{delta.x(), delta.y()},
-                         PointI{position.x(), position.y()},
-                         viewSize());
+    m_process->sendWheel(PointI{delta.x(), delta.y()}, physical, reportedViewSize());
 }
 
 void QtRdpSessionWidget::keyPressEvent(QKeyEvent *event)
@@ -713,7 +725,7 @@ void QtRdpSessionWidget::consumeFrame()
             update();
         } else if (frameDecision.renderFrame) {
             QRegion region;
-            const SizeI view = viewSize();
+            const SizeI view = viewSize(); // logical: damage -> widget rects
             for (const RECT &rect : damage) {
                 const auto area = rdp::session_view::frameRectInView(rect, {m_frame.width, m_frame.height}, view);
                 region += QRect(area.left, area.top, area.right - area.left, area.bottom - area.top);
@@ -793,9 +805,16 @@ void QtRdpSessionWidget::setSessionCursor(const CursorInfo &cursor)
             if (iconInfo.hbmMask)
                 DeleteObject(iconInfo.hbmMask);
             if (!pixels.isNull()) {
-                setCursor(QCursor(QPixmap::fromImage(pixels),
-                                  static_cast<int>(iconInfo.xHotspot),
-                                  static_cast<int>(iconInfo.yHotspot)));
+                // Cursor pixels arrive at the desktop's physical scale;
+                // tagging the pixmap with the ratio keeps its logical
+                // size (and hotspot) matching the local cursor size.
+                QPixmap pixmap = QPixmap::fromImage(pixels);
+                pixmap.setDevicePixelRatio(devicePixelRatioF());
+                const PointI hotspot = rdp::display_scale::physicalPointForLogical(
+                    PointI{static_cast<int>(iconInfo.xHotspot),
+                           static_cast<int>(iconInfo.yHotspot)},
+                    devicePixelRatioF() > 0 ? 1.0 / devicePixelRatioF() : 1.0);
+                setCursor(QCursor(pixmap, hotspot.x, hotspot.y));
                 return;
             }
         } else {
@@ -887,6 +906,8 @@ void QtRdpSessionWidget::requestResize()
         return;
 
     const SizeI size = reportedViewSize();
+    if (m_lastSentScalePercent != 0 && desktopScalePercent() != m_lastSentScalePercent)
+        m_resizeBurstTracker.reset(); // scale-only change still re-sends
     if (m_resizeBurstTracker.onResize(size) && m_resizeTimer)
         m_resizeTimer->start(); // trailing debounce: the tick sends
 }
@@ -903,7 +924,8 @@ void QtRdpSessionWidget::handleResizeTimer()
     SizeI requested{};
     if (m_resizeBurstTracker.onTimeout(reportedViewSize(), requested)) {
         beginResolutionUpdate();
-        m_process->requestResize(requested);
+        m_lastSentScalePercent = desktopScalePercent();
+        m_process->requestResize(requested, m_lastSentScalePercent);
         return;
     }
 
@@ -953,7 +975,13 @@ SizeI QtRdpSessionWidget::reportedViewSize() const
     // and rounding a hidden one's stray size would scale the pointer wrong.
     if (width() <= 0 || height() <= 0)
         return SizeI{};
-    return viewSize();
+    return rdp::display_scale::physicalSizeForLogical(viewSize(), devicePixelRatioF());
+}
+
+int QtRdpSessionWidget::desktopScalePercent() const
+{
+    return rdp::display_scale::normalizedDesktopScalePercent(
+        qRound(devicePixelRatioF() * 100.0));
 }
 
 SizeI QtRdpSessionWidget::viewSize() const
@@ -967,7 +995,8 @@ PointI QtRdpSessionWidget::pointFromMouseEvent(const QMouseEvent *event) const
         return {};
 
     const QPoint pos = event->pos();
-    return PointI{pos.x(), pos.y()};
+    return rdp::display_scale::physicalPointForLogical(
+        PointI{pos.x(), pos.y()}, devicePixelRatioF());
 }
 
 unsigned int QtRdpSessionWidget::mouseFlagsFromEvent(const QMouseEvent *event) const
@@ -1015,7 +1044,7 @@ void QtRdpSessionWidget::sendMouseButton(QMouseEvent *event, bool down)
 
     m_mouseState.notePointerPosition(pointFromMouseEvent(event));
     syncMouseModifiers(mouseFlagsFromEvent(event));
-    m_process->sendMouseButton(button, down, m_mouseState.currentPointerPosition(), viewSize());
+    m_process->sendMouseButton(button, down, m_mouseState.currentPointerPosition(), reportedViewSize());
 
     m_mouseState.noteButton(button, down);
 
